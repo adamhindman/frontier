@@ -51,9 +51,15 @@ function addHorizonFog(shader: { uniforms: object; fragmentShader: string }) {
     .replace('#include <fog_fragment>', '');
 }
 
-export function createTreeMaterial(): THREE.Material {
+// skylight scales the light reaching shaded faces.
+export function createModelMaterial(skylight = 1): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  mat.onBeforeCompile = addHorizonFog;
+  mat.onBeforeCompile = shader => {
+    addHorizonFog(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
+      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${skylight.toFixed(2)};`);
+  };
+  mat.customProgramCacheKey = () => `model-${skylight}`;
   return mat;
 }
 

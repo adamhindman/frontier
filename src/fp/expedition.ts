@@ -136,6 +136,18 @@ export class Expedition {
     return null;
   }
 
+  // Surveying stops the clock, as in the 2D game.
+  surveyRefusal(): string | null {
+    return isDaylight(this.stats.daysTraveled) || this.stats.worklightOn ? null : 'It’s too dark to survey.';
+  }
+
+  startSurvey(x: number, y: number): string | null {
+    const refusal = this.surveyRefusal();
+    if (refusal) return refusal;
+    this.begin(x, y, { id: 'survey', label: 'Surveying', durationDays: Infinity, progressDays: 0 });
+    return null;
+  }
+
   cancelAction() {
     this.stats.activeAction = null;
     this.fires = this.fires.filter(f => f.litDays !== null);

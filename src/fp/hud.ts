@@ -1,28 +1,34 @@
 // First-person HUD: vitals, clock and weather, prompts and messages. Markup and
 // styles live in first-person.html.
 
-import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL, MILES_PER_TILE } from '../playerStats';
+import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL } from '../playerStats';
 import { formatTime } from '../survival';
-import { compassLabel } from '../worldQueries';
+import { compassLabel, formatApproxLocationCompact, formatElapsedGameTime } from '../worldQueries';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { Expedition } from './expedition';
+import type { Journey } from './journey';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
 
 export interface HudState {
   x: number; y: number;
-  startX: number; startY: number;
   headingDeg: number;
   flying: boolean;
+  // While surveying: the bearing taken, and what's under the crosshair.
+  survey: { reading: string; target: string } | null;
 }
+
+// A name floating over a place in the world.
+export interface Label { id: string; text: string; x: number; y: number; editable: boolean }
 
 export interface HudControls {
   act(code: string): void; // same codes as the keyboard
   pause(): void;
+  rename(placeId: string): void;
 }
 
-export function createHud(expedition: Expedition, controls: HudControls) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -40,7 +46,12 @@ export function createHud(expedition: Expedition, controls: HudControls) {
       el.title = refusal ?? '';
     };
   };
-  const forage = button('G', 'forage'), campfire = button('C', 'build_campfire'), rest = button('R', 'rest');
+  const forage = button('G', 'forage'), campfire = button('C', 'build_campfire');
+  const rest = button('R', 'rest'), survey = button('V', 'survey');
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
+    $(id).addEventListener('mousedown', e => e.preventDefault());
+    $(id).addEventListener('click', () => controls.act(code));
+  }
   $('pause').addEventListener('click', controls.pause);
 
   const vitals = $('vitals');
@@ -60,6 +71,22 @@ export function createHud(expedition: Expedition, controls: HudControls) {
 
   const messages: { el: HTMLElement; until: number }[] = [];
   let updatedAt = -1;
+  const labels = new Map<string, HTMLElement>();
+
+  function fillJournal(x: number, y: number) {
+    const line = (title: string, detail: string) => {
+      const el = document.createElement('div');
+      el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
+      return el;
+    };
+    const goals = journey.activeQuests.map(q => line(q.title, q.description));
+    if (journey.capitalUnlocked && !journey.find('capital')) goals.push(line('Find the ancient capital', journey.lodestoneReading(x, y) ?? ''));
+    if (!goals.length) goals.push(line('The capital is named', 'Your expedition is complete.'));
+    $('goals').replaceChildren(...goals);
+    $('clues').textContent = `${journey.namedRuins} of 4 ruins named`;
+    $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
+      line(p.name, p.id === 'start' ? 'where you began' : `${p.bearing} of camp · ${p.elevationFt.toLocaleString()} ft · ${p.biome.replace('_', ' ')}`)));
+  }
 
   return {
     say(text: string) {
@@ -78,11 +105,18 @@ export function createHud(expedition: Expedition, controls: HudControls) {
       progress.hidden = !action;
       if (action) {
         const finite = Number.isFinite(action.durationDays);
+        progress.hidden = action.id === 'survey'; // the spyglass says it
         progress.querySelector('span')!.textContent = `${action.label}…`;
         (progress.querySelector('i') as HTMLElement).hidden = !finite;
         if (finite) progress.querySelector('b')!.style.width = `${100 * action.progressDays / action.durationDays}%`;
       }
       $('asleep').style.opacity = action?.id === 'rest' ? '1' : '0';
+
+      $('spyglass').hidden = !s.survey;
+      if (s.survey) {
+        $('reading').textContent = s.survey.reading;
+        $('target').textContent = s.survey.target;
+      }
 
       if (now - updatedAt < 150) return;
       updatedAt = now;
@@ -98,16 +132,46 @@ export function createHud(expedition: Expedition, controls: HudControls) {
       campfire('Campfire', grounded ?? expedition.fireRefusal(s.x, s.y));
       rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
 
+      survey('Survey', grounded ?? expedition.surveyRefusal());
+      const ruin = s.flying ? null : journey.nameableAt(s.x, s.y);
+      $('name').hidden = !ruin;
+      if (ruin) $('name').querySelector('span')!.textContent = ruin.id === 'capital' ? 'Name the capital' : 'Name these ruins';
+      $('lantern').hidden = stats.worklightLantern <= 0;
+      $('lantern').classList.toggle('active', stats.worklightOn);
+      if (!$('journal').hidden) fillJournal(s.x, s.y);
+
       const { tempF, weather } = expedition.conditions(s.x, s.y);
-      const dx = s.x - s.startX, dy = s.y - s.startY, miles = Math.hypot(dx, dy) * MILES_PER_TILE;
-      const from = miles < 0.1 ? 'at start' : `${miles.toFixed(1)} mi ${compassLabel(Math.atan2(dx, -dy) * 180 / Math.PI)} of start`;
+      // Only a survey tells you where you are.
+      const from = !stats.hasSurveyed ? 'survey to find your position'
+        : stats.lastSurveyMiles < 0.1 ? 'surveyed at camp'
+        : `${formatApproxLocationCompact(stats.lastSurveyMiles, stats.lastSurveyBearingDeg)} of camp, ${formatElapsedGameTime(stats.daysTraveled - stats.lastSurveyDaysTraveled)}${stats.daysTraveled - stats.lastSurveyDaysTraveled > 0.5 / 24 ? ' ago' : ''}`;
       $('clock').textContent = `${formatTime(stats.daysTraveled)} · ${getSeasonLabel(stats.daysTraveled)}`;
       $('sky').textContent = `${Math.round(tempF)}°F · ${weatherLabel(weather)} · next: ${weatherLabel(expedition.forecast(tempF))}`;
       $('place').textContent = `Facing ${compassLabel(s.headingDeg)} · ${from}${s.flying ? ' · flying, survival paused' : ''}`;
+      $('lodestone').textContent = journey.lodestoneReading(s.x, s.y) ?? '';
 
       // Edges redden as health fails and frost over as you freeze.
       const hurt = Math.max(0, 1 - stats.health / 40), cold = Math.max(0, 1 - stats.warmth / 40);
       $('edges').style.boxShadow = `inset 0 0 18vmin rgba(150,10,10,${hurt * 0.7}), inset 0 0 24vmin rgba(190,220,255,${cold * 0.65})`;
+    },
+
+    toggleJournal() { $('journal').hidden = !$('journal').hidden; },
+
+    // Called every frame with the labels now in view.
+    updateLabels(visible: Label[]) {
+      for (const [id, el] of labels) if (!visible.some(l => l.id === id)) { el.remove(); labels.delete(id); }
+      for (const l of visible) {
+        let el = labels.get(l.id);
+        if (!el) {
+          el = document.createElement(l.editable ? 'button' : 'div');
+          el.className = 'label';
+          if (l.editable) { el.title = 'Rename'; el.addEventListener('click', () => controls.rename(l.id)); }
+          $('labels').append(el);
+          labels.set(l.id, el);
+        }
+        if (el.textContent !== l.text) el.textContent = l.text;
+        el.style.transform = `translate(-50%, -100%) translate(${l.x}px, ${l.y}px)`;
+      }
     },
 
     showDeath(onContinue: (() => void) | null, onRestart: () => void) {

@@ -27,7 +27,23 @@
       #hud button:hover { background: #000b; }
       #hud button.active { background: #f1e8d4; color: #222; text-shadow: none; }
       #hud button.unavailable { color: #fff7; }
-      #pause { position: absolute; top: 0; right: 0; }
+      #menu { position: absolute; top: 0; right: 0; display: flex; gap: 8px; }
+      #name { font-size: 16px; }
+      #lodestone { color: #ffd98a; }
+      #journal { position: absolute; top: 56px; right: 0; width: 380px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
+      #journal h2 { font-size: 13px; font-weight: 400; color: #ffd98a; }
+      #journal strong, #journal span { display: block; }
+      #journal span { opacity: 0.75; }
+      #goals, #places { display: grid; gap: 8px; }
+      #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+      .label { position: absolute; top: 0; left: 0; padding: 4px 10px !important; border: 0; border-bottom: 2px solid #ffd98a; border-radius: 3px 3px 0 0; background: #0009; white-space: nowrap; }
+      button.label { pointer-events: auto; }
+      #spyglass { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, #0000 43vmin, #000d 44.5vmin); }
+      #spyglass::before { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); background: linear-gradient(#fffa, #fffa) center / 22px 1px no-repeat, linear-gradient(#fffa, #fffa) center / 1px 22px no-repeat; }
+      #spyglass div { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px #000; }
+      #reading { top: 14%; font-size: 17px; }
+      #target { top: calc(50% + 22px); }
+      #hint { bottom: 12%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
       #centre { position: absolute; bottom: 18%; left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
       #messages { display: grid; gap: 4px; font-size: 16px; }
@@ -35,7 +51,11 @@
       .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
       .cover h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
       #start { cursor: pointer; }
-      #death { background: #000c; gap: 12px; }
+      #death, #modal { background: #000c; gap: 14px; }
+      #modal { justify-items: center; }
+      #modal-text { display: grid; gap: 12px; max-width: 520px; text-align: left; }
+      #modal-field, #modal-buttons { display: flex; gap: 8px; justify-content: center; }
+      #modal-input { font: inherit; color: inherit; padding: 10px 14px; width: 280px; border: 1px solid #fff5; border-radius: 6px; background: #0006; }
       button { font: inherit; color: inherit; padding: 10px 28px; border: 1px solid #fff5; border-radius: 6px; background: #fff1; cursor: pointer; }
       button:hover { background: #fff3; }
       #debug { margin-top: 24px; opacity: 0.7; white-space: pre; }
@@ -44,14 +64,29 @@
   <body>
     <div id="edges"></div>
     <div id="asleep"></div>
+    <div id="labels"></div>
+    <div id="spyglass" hidden>
+      <div id="reading"></div>
+      <div id="target"></div>
+      <div id="hint">Drag to look · scroll to zoom · click a spot to name it · V or walk to stop</div>
+    </div>
     <div id="hud">
-      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div></div>
+      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div><div id="lodestone"></div></div>
       <div id="centre">
         <div id="messages"></div>
+        <button id="name" hidden><kbd>E</kbd><span></span></button>
         <div id="action" hidden><span></span><i><b></b></i></div>
       </div>
       <div id="vitals"></div>
-      <button id="pause"><kbd>P</kbd>Pause</button>
+      <div id="menu">
+        <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
+        <button id="journal-button"><kbd>Q</kbd>Journal</button>
+        <button id="pause"><kbd>P</kbd>Pause</button>
+      </div>
+      <div id="journal" hidden>
+        <h2>Goal</h2><div id="goals"></div><div id="clues"></div>
+        <h2>Known places</h2><div id="places"></div>
+      </div>
       <div id="actions"></div>
     </div>
     <div id="start" class="cover">
@@ -59,6 +94,7 @@
       <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
       <p>M to look without dragging (M or Esc to get the cursor back)</p>
       <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
+      <p>V to survey with your spyglass · Q for your journal</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>
     </div>
@@ -67,6 +103,12 @@
       <p id="epitaph"></p>
       <button id="continue">Continue from last save</button>
       <button id="restart">Start over</button>
+    </div>
+    <div id="modal" class="cover" hidden>
+      <h1 id="modal-title"></h1>
+      <div id="modal-text"></div>
+      <div id="modal-field"><input id="modal-input" maxlength="40" aria-label="Name" /><button id="modal-random">Suggest</button></div>
+      <div id="modal-buttons"><button id="modal-cancel">Cancel</button><button id="modal-ok"></button></div>
     </div>
     <script type="module" src="/src/fp/main.ts"></script>
   </body>

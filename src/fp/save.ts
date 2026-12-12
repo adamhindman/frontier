@@ -1,6 +1,7 @@
 // One autosave per seed, separate from the 2D game's save.
 
 import type { ExpeditionSave } from './expedition';
+import type { JourneySave } from './journey';
 
 const VERSION = 1;
 const key = (seed: string) => `frontier-fp:${seed}`;
@@ -11,6 +12,7 @@ export interface FirstPersonSave {
   startX: number; startY: number;
   yaw: number;
   expedition: ExpeditionSave;
+  journey?: JourneySave; // absent in saves from before quests
 }
 
 export function saveFirstPerson(seed: string, data: Omit<FirstPersonSave, 'version'>): void {

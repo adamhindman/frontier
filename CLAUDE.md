@@ -268,11 +268,17 @@ A separate page, in progress, that renders the same world in first-person 3D. Th
 - `terrainMesh.ts` — quadtree level-of-detail mesh. Geometry is in tile units horizontally and metres vertically; the parent group's scale converts to metres.
 - `expedition.ts` — headless survival simulation wrapping `updateStats()`. A day is 600 real seconds here, 120 in 2D.
 - `environment.ts`, `weatherFx.ts`, `campfires.ts`, `trees.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
+- `journey.ts` — headless quest state: ruins chain, known places, naming, clues, survey fixes, lodestone. Legs here are 10, 25, 35, 50, then 80 miles to the capital (`RUINS_LEG_MILES`, `CAPITAL_LEG_MILES`), shorter than 2D because walking is slower. Only artifacts that work in first person are awarded (`WORKING_ARTIFACTS`).
+- `ruinSites.ts` — ruins as lists of blocks used for both the mesh and collision. `sight.ts` — ray-to-ground and line-of-sight tests.
+- `modal.ts` — queued dialogs for story text and naming; the game pauses while one is open.
+- Surveying (`V`) zooms the camera as a spyglass. High ground gives a rough bearing on the next ruins, looking at ruins marks them as spotted, and clicking the ground names a landmark. `E` names ruins you have reached, `Q` opens the journal, `L` lights the lantern.
 - `save.ts` — own autosave key per seed, independent of the 2D save.
 
 Position is continuous tile space rather than tile steps. The cursor stays visible: dragging looks around, and M toggles captured-mouse look. Losing window focus pauses. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
 
-Not yet ported: canoes, structures other than campfires, quests, survey, animals, hunting, settlements.
+Test URL params: `near=ruins_0` (or `capital`) starts beside a site, `away` sets how many metres south of it.
+
+Not yet ported: canoes, structures other than campfires, animals, hunting, settlements, rivals, and the robot and coil artifacts.
 
 ## Key constants
 

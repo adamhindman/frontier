@@ -93,3 +93,15 @@ export function createTerrain(seed: string) {
 }
 
 export type Terrain = ReturnType<typeof createTerrain>;
+
+// Nearest dry ground next to water, spiralling out from the 2D game's default tile.
+export function findStart(terrain: Terrain): { x: number; y: number } {
+  for (let r = 0; r < 3000; r += 4) {
+    for (let a = 0; a < 24; a++) {
+      const x = 24 + Math.cos(a * Math.PI / 12) * r, y = 12 + Math.sin(a * Math.PI / 12) * r;
+      const { wet, elev } = terrain.sample(x, y);
+      if (wet > -0.6 && wet < -0.2 && elev > 0.42 && elev < 0.5) return { x, y };
+    }
+  }
+  return { x: 24, y: 12 };
+}

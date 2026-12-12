@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Biome } from '../biomes';
 import { type Terrain } from './terrain';
-import { createTreeMaterial } from './environment';
+import { createModelMaterial } from './environment';
 
 const CELL = 16;         // tiles
 const RADIUS = 7;        // cells in each direction
@@ -42,11 +42,12 @@ function rng(cx: number, cy: number) {
 export class Trees {
   readonly group = new THREE.Group();
   private cells = new Map<string, THREE.InstancedMesh | null>();
-  private material = createTreeMaterial();
+  private material = createModelMaterial();
 
   // scale is the parent group's scale, undone per instance so trees keep their
   // real-world size whatever the terrain scale is.
-  constructor(private terrain: Terrain, private scale: THREE.Vector3) {}
+  // isCleared marks ground to keep free of trees.
+  constructor(private terrain: Terrain, private scale: THREE.Vector3, private isCleared: (x: number, y: number) => boolean) {}
 
   update(px: number, py: number, budgetMs: number) {
     const deadline = performance.now() + budgetMs;
@@ -89,6 +90,7 @@ export class Trees {
       const s = this.terrain.sample(cx * CELL + x, cy * CELL + y);
       if (s.wet > -0.2 || s.elev > 0.75) continue;
       if (keep > (PER_TILE[this.terrain.biomeOf(s)] ?? 0)) continue;
+      if (this.isCleared(cx * CELL + x, cy * CELL + y)) continue;
       matrices.push(new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)
         .multiply(new THREE.Matrix4().makeRotationY(turn))
         .multiply(new THREE.Matrix4().makeScale(size, size, size)));

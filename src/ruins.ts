@@ -5,14 +5,16 @@ import { MILES_PER_TILE } from './playerStats';
 import { formatApproxLocation } from './worldQueries';
 
 export interface Tile { tileX: number; tileY: number }
-// True where a site can't go. `from` is the previous stop on the chain.
-export type SiteFilter = (tileX: number, tileY: number, from: Tile) => boolean;
+// True where a site can't go. `from` is the previous stop on the chain. urgency
+// climbs from 0 to 1 as candidates run out, so a filter can relax its tastes.
+export type SiteFilter = (tileX: number, tileY: number, from: Tile, urgency: number) => boolean;
 
 // How many ruins must be named before the capital's location is revealed.
 export const RUINS_IN_CHAIN = 4;
 export const CAPITAL_REVEAL_RADIUS_TILES = 40;
 
 const SITE_ATTEMPTS = 2000;
+const CAPITAL_ATTEMPTS = 200;
 const LEG_VARIANCE  = 0.15; // each leg is its target length ±15%
 const CONE_HALF_DEG = 30;   // how far each leg may veer from the last one's heading
 
@@ -47,7 +49,7 @@ function findSiteInCone(from: Tile, headingDeg: number, targetMiles: number, rng
     const dist = (min + rng() * (max - min)) / MILES_PER_TILE;
     const tileX = Math.round(from.tileX + Math.sin(rad) * dist);
     const tileY = Math.round(from.tileY - Math.cos(rad) * dist);
-    if (!isBlocked(tileX, tileY, from)) return { tileX, tileY };
+    if (!isBlocked(tileX, tileY, from, attempt / SITE_ATTEMPTS)) return { tileX, tileY };
   }
   return from;
 }
@@ -77,7 +79,7 @@ export function planRuinsChain(opts: {
     const dist = (min + rng() * (max - min)) / MILES_PER_TILE;
     const tileX = Math.round(start.tileX + Math.cos(angle) * dist);
     const tileY = Math.round(start.tileY + Math.sin(angle) * dist);
-    if (!isBlocked(tileX, tileY, start)) { first = { tileX, tileY }; break; }
+    if (!isBlocked(tileX, tileY, start, attempt / SITE_ATTEMPTS)) { first = { tileX, tileY }; break; }
   }
 
   const sites = [first];
@@ -85,7 +87,10 @@ export function planRuinsChain(opts: {
   let headingDeg = bearingOf(first.tileX - start.tileX, first.tileY - start.tileY);
   for (let i = 1; i < legMiles.length; i++) {
     const prev = sites[i - 1];
-    const next = known?.(i) ?? findSiteInCone(prev, headingDeg, legMiles[i], chainRng, isBlocked);
+    // Roll even when the site is known: skipping it would shift the random
+    // sequence, and reloading would move every site after this one.
+    const rolled = findSiteInCone(prev, headingDeg, legMiles[i], chainRng, isBlocked);
+    const next = known?.(i) ?? rolled;
     headingDeg = bearingOf(next.tileX - prev.tileX, next.tileY - prev.tileY);
     sites.push(next);
   }
@@ -112,7 +117,7 @@ export function planCapital(opts: {
     };
   };
   let site = roll();
-  for (let attempt = 0; attempt < 200 && isBlocked(site.tileX, site.tileY, lastRuins); attempt++) site = roll();
+  for (let attempt = 0; attempt < CAPITAL_ATTEMPTS && isBlocked(site.tileX, site.tileY, lastRuins, attempt / CAPITAL_ATTEMPTS); attempt++) site = roll();
   return { site, rng };
 }
 
