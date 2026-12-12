@@ -185,7 +185,7 @@ document.addEventListener('pointermove', e => {
 });
 
 // --- Tuning panel ---
-const gui = new GUI({ title: 'Tuning' });
+const gui = new GUI({ title: 'Tuning' }).close();
 const rescale = () => { applyScale(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
