@@ -6,8 +6,8 @@
 import type { Tile } from '../ruins';
 import { METRES_PER_TILE, type Terrain } from './terrain';
 
-// How far off a feature can be recognised, and so what it's good for:
-// far = steer toward it, mid = turn at it, near = confirm you're right.
+// How far off a feature can be recognised. Directions use far and mid; near ones
+// are too small to search for.
 export type Reach = 'far' | 'mid' | 'near';
 
 export interface LandmarkKind {

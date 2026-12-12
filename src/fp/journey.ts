@@ -11,7 +11,7 @@ import {
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
 import type { Landmark } from './landmarks';
-import { GOOD_SCORE, isApproachable, planRoute, sightline, type Route } from './route';
+import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
 
 // Miles from start to ruins 0, then ruin to ruin, then on to the capital. The
@@ -260,8 +260,7 @@ export class Journey {
     // Ruins in plain view of the last stop would make directions pointless.
     if (urgency < 0.7 && Math.hypot(x - from.tileX, y - from.tileY) < 500
       && sightline(this.terrain, { x: from.tileX, y: from.tileY }, { x, y }, 24)) return false;
-
-    if (urgency < 0.8 && !isApproachable(this.terrain, { tileX: x, tileY: y }, from)) return false;
+    if (urgency < 0.9 && !hasCover(this.terrain, { tileX: x, tileY: y }, from)) return false;
 
     const dist = Math.hypot(x - from.tileX, y - from.tileY), STEP = 4;
     let swim = 0;

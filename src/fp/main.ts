@@ -334,7 +334,7 @@ overlay.addEventListener('click', () => {
         'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
         'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
         ...journey.letters[0].text,
-        'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it. The compass also counts the miles you walk; press T at each landmark to start again from zero.',
+        'The letter is in your journal (Q). It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
       ],
     }).then(() => hud.toggleJournal());
   }
