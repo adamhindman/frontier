@@ -177,7 +177,7 @@ Named locations placed during survey mode. Each `MapPin` stores `{id, tileX, til
 
 Lightweight event-driven quest engine. `QuestManager.notify(eventType, payload)` dispatches to all active quests; handlers registered with `registerQuestType(type, handler)` check completion. Built-in type: `find_and_name` — completes when a specific map pin is renamed. Quest panel toggled with `Q`. Quests are saved/restored.
 
-**Ruins quest chain:** Quests to find and name ruins escalate in distance: leg 1 = ~15 mi, leg N = `15 * 3^(N-1)` miles, each with a ±15% band. `ruinsQuestCount` is derived on load from existing quest IDs (`quest_ruins_N` pattern) so the chain resumes correctly after save/reload. The next quest is placed immediately on completion (before showing the congratulations screen) so hot-reload can't break the chain.
+**Ruins quest chain:** Four nameless ruins, then the capital. Legs are 25, 125, 150, 200 and 500 miles (each ±15%, within 30° of the previous heading), laid out up front from the world seed by `planRuinsChain()` / `planCapital()` in `ruins.ts`. Quests are revealed one at a time: `ruinsQuestCount` is derived on load from existing quest IDs (`quest_ruins_N` pattern), and the next quest is placed immediately on completion (before the congratulations screen) so hot-reload can't break the chain. `ruins.ts` also holds ruin names, clue text and survey-fix error, shared with the first-person version.
 
 **Congratulations screen** (`showQuestComplete`): displays the explored city name ("You explored [name]"), then a two-column stat table — miles traveled with overland/portaging/canoe breakdown (sub-rows omitted if zero), plus food consumed/spoiled and water consumed. Layout uses `justify-content: space-between` flex rows.
 

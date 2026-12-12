@@ -68,6 +68,7 @@ import {
   getTravel,
   restUntilDawnDays,
 } from "./survival";
+import { CAPITAL_REVEAL_RADIUS_TILES, jitteredBearingDeg, planCapital, planRuinsChain, randomRuinName, ruinsClue, type Tile } from "./ruins";
 import { MapPinManager } from "./mapPins";
 import { QuestManager } from "./quests";
 import { createQuestPanel } from "./questPanel";
@@ -80,7 +81,7 @@ import { TraderManager } from "./traders";
 import { MANEATER_QUEST_EXPIRE_DAYS } from "./manEaterQuests";
 import { createDebugPanel } from "./debugPanel";
 import { PLAYER_SPEED } from "./constants";
-import { computeAmbientTemp, canWadeShallowWater, createWorldQueries, formatApproxLocation, formatApproxLocationCompact, formatElapsedGameTime, COMPASS_DIRS } from "./worldQueries";
+import { computeAmbientTemp, canWadeShallowWater, createWorldQueries, formatApproxLocation, formatApproxLocationCompact, formatElapsedGameTime } from "./worldQueries";
 import { createRivalParties, tickRivalParties, getNewsReport, RIVAL_TOTAL_RUINS, CAPITAL_LEG_MILES as RIVAL_CAPITAL_LEG_MILES } from "./rivalParties";
 import type { RivalParty } from "./rivalParties";
 import { RivalSpriteManager } from "./rivalSprites";
@@ -889,32 +890,6 @@ function updateDailyRecap(daysTraveled: number) {
   }
 }
 
-// --- Random ruin name generator ---
-// Names draw from Quechua and Sanskrit phonetics to evoke a lost ancient civilization.
-const RUIN_ROOTS_A = [
-  'Pacha', 'Huayna', 'Inti', 'Qori', 'Saxa', 'Rumi', 'Puma', 'Cusi',
-  'Wira', 'Yana', 'Tupa', 'Vica', 'Urco', 'Paucar', 'Tampu', 'Caxas',
-  'Maha', 'Vara', 'Naga', 'Soma', 'Deva', 'Mani', 'Surya', 'Hema',
-  'Jaya', 'Chandra', 'Kavi', 'Indra', 'Patta', 'Dhara',
-];
-const RUIN_ROOTS_B = [
-  'camac', 'marca', 'tambo', 'cocha', 'pampa', 'cancha', 'bamba',
-  'huasi', 'picchu', 'pura', 'vati', 'giri', 'nagar', 'kota',
-  'pur', 'puram', 'garh', 'nath', 'wadi', 'yoc',
-];
-function randomRuinName(): string {
-  const pick = <T>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
-  const cap  = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const a = pick(RUIN_ROOTS_A);
-  const b = pick(RUIN_ROOTS_B);
-  const r = Math.random();
-  if (r < 0.55) return `${a}${b}`;          // compound: "Pachacamac"
-  if (r < 0.85) return `${a} ${cap(b)}`;    // two words: "Huayna Tambo"
-  // three parts: two A-roots fused + B-suffix
-  const a2 = pick(RUIN_ROOTS_A);
-  return `${a}${a2.toLowerCase()} ${cap(b)}`;
-}
-
 // --- Stats & HUD ---
 
 // --- Race state ---
@@ -1083,51 +1058,13 @@ function lowerLeadingAbout(text: string): string {
   return text.startsWith("About ") ? `about ${text.slice(6)}` : text;
 }
 
-// Deterministic pseudo-random value in [0,1) from an integer seed — a common
-// shader-style hash, not cryptographic, just stable and well-mixed enough
-// that nearby seeds don't produce visibly-correlated outputs.
-function pseudoRandom01(seed: number): number {
-  const x = Math.sin(seed) * 43758.5453;
-  return x - Math.floor(x);
-}
-
-// A survey fix's bearing gets randomly jittered, more so the farther away the
-// target is — a compass wedge (22.5°) is only ~4 miles wide at 10 miles out
-// but ~390 miles wide at 1000, so an exact bearing at long range would be an
-// unrealistic freebie, while telling the player nothing at all (the old hard
-// cutoff) left a huge dead zone of pure guessing. Capped at 55° so even a very
-// distant fix still narrows things down to "roughly that side of the map"
-// rather than being useless, and floored at 5° so it doesn't read as fake
-// precision once you're close enough that the real fix would be tight anyway.
-const SURVEY_JITTER_MIN_DEG = 5;
-const SURVEY_JITTER_MAX_DEG = 55;
-const SURVEY_JITTER_MILES_TO_DEG = 0.08;
-// Prominence (see computeElevationAdvantage/SURVEY_FIX_MIN_PROMINENCE) also
-// tightens the reading, ceteris paribus — the higher you stand above your
-// surroundings, the better the fix, up to a point. PROMINENCE_MAX_BENEFIT is
-// the advantage value at which this bonus maxes out (well above the bare
-// SURVEY_FIX_MIN_PROMINENCE needed to get a fix at all); PROMINENCE_MIN_FACTOR
-// is the floor — even a towering vantage doesn't fully eliminate the jitter,
-// distance still matters.
+// Prominence (see computeElevationAdvantage/SURVEY_FIX_MIN_PROMINENCE) at which
+// a survey fix is as accurate as it gets.
 const PROMINENCE_MAX_BENEFIT = 0.20;
-const PROMINENCE_MIN_FACTOR = 0.4;
 
-// Seeded by the player's (bucketed) position and the target's location, so
-// re-surveying from about the same spot gives the same reading (can't just
-// spam-survey and average away the noise) but the reading shifts once you've
-// actually traveled somewhere new.
-function jitteredBearingDeg(trueDeg: number, miles: number, prominence: number, fromTileX: number, fromTileY: number, targetTileX: number, targetTileY: number): number {
-  const baseJitterDeg = Math.min(SURVEY_JITTER_MAX_DEG, Math.max(SURVEY_JITTER_MIN_DEG, miles * SURVEY_JITTER_MILES_TO_DEG));
-  const prominenceT = Math.min(1, Math.max(0,
-    (prominence - SURVEY_FIX_MIN_PROMINENCE) / (PROMINENCE_MAX_BENEFIT - SURVEY_FIX_MIN_PROMINENCE)));
-  const prominenceFactor = 1 - prominenceT * (1 - PROMINENCE_MIN_FACTOR);
-  const jitterDeg = baseJitterDeg * prominenceFactor;
-  const BUCKET_TILES = 20; // ~1 mile — stable across small movements, shifts once you've actually gone somewhere
-  const bx = Math.round(fromTileX / BUCKET_TILES);
-  const by = Math.round(fromTileY / BUCKET_TILES);
-  const seed = bx * 374761393 + by * 668265263 + targetTileX * 2654435761 + targetTileY * 2246822519;
-  const rand = pseudoRandom01(seed) * 2 - 1; // [-1, 1)
-  return trueDeg + rand * jitterDeg;
+function surveyBearingDeg(from: Tile, to: Tile, prominence: number): number {
+  const vantage = (prominence - SURVEY_FIX_MIN_PROMINENCE) / (PROMINENCE_MAX_BENEFIT - SURVEY_FIX_MIN_PROMINENCE);
+  return jitteredBearingDeg(from, to, Math.min(1, Math.max(0, vantage)));
 }
 
 // Shared by the lodestone and the on-survey fix: the nearest known
@@ -1137,13 +1074,13 @@ function jitteredBearingDeg(trueDeg: number, miles: number, prominence: number, 
 // (jitter=false) is always exactly accurate at any distance — that's its
 // whole advantage, and what it costs pelts for. Survey (jitter=true) instead
 // always gives a reading, but a distance-scaled random one (see
-// jitteredBearingDeg) rather than a hard range cutoff.
+// surveyBearingDeg) rather than a hard range cutoff.
 function nearestRuinOrCapitalClue(fromTileX: number, fromTileY: number, jitter: boolean, prominence = 0): string | null {
   if (capitalUnlocked) {
     const dx = capitalTileX - fromTileX, dy = capitalTileY - fromTileY;
     const trueDeg = ((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
     const miles = Math.sqrt(dx * dx + dy * dy) * MILES_PER_TILE;
-    const deg = jitter ? jitteredBearingDeg(trueDeg, miles, prominence, fromTileX, fromTileY, capitalTileX, capitalTileY) : trueDeg;
+    const deg = jitter ? surveyBearingDeg({ tileX: fromTileX, tileY: fromTileY }, { tileX: capitalTileX, tileY: capitalTileY }, prominence) : trueDeg;
     return `Capital is ${lowerLeadingAbout(approxBearingText(miles, deg))}`;
   }
   const pins = mapPins.getAll();
@@ -1158,92 +1095,8 @@ function nearestRuinOrCapitalClue(fromTileX: number, fromTileY: number, jitter: 
   const dx = bestTileX - fromTileX, dy = bestTileY - fromTileY;
   const trueDeg = ((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
   const miles = Math.sqrt(dx * dx + dy * dy) * MILES_PER_TILE;
-  const deg = jitter ? jitteredBearingDeg(trueDeg, miles, prominence, fromTileX, fromTileY, bestTileX, bestTileY) : trueDeg;
+  const deg = jitter ? surveyBearingDeg({ tileX: fromTileX, tileY: fromTileY }, { tileX: bestTileX, tileY: bestTileY }, prominence) : trueDeg;
   return `Ruins are ${lowerLeadingAbout(approxBearingText(miles, deg))}`;
-}
-
-function buildCapitalClue(
-  ruinIndex: number,
-  fromX: number,
-  fromY: number,
-  hasLodestone: boolean,
-  nextRuinsX?: number,
-  nextRuinsY?: number,
-): string[] {
-  const dx = capitalTileX - fromX, dy = capitalTileY - fromY;
-  const deg = ((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) % 360;
-  const bearingIdx = Math.round(deg / 22.5) % 16;
-  const bearing = COMPASS_DIRS[bearingIdx];
-
-  let capitalHint: string;
-  if (ruinIndex === 0) {
-    const lo = COMPASS_DIRS[(bearingIdx + 14) % 16];
-    const hi = COMPASS_DIRS[(bearingIdx + 2) % 16];
-    capitalHint = `The inscriptions suggest the capital lies somewhere between ${lo} and ${hi}.`;
-  } else if (ruinIndex === 1) {
-    capitalHint = `The artifacts point clearly to the ${bearing}.`;
-  } else if (ruinIndex === 2) {
-    const distMi = Math.sqrt(dx * dx + dy * dy) * MILES_PER_TILE;
-    capitalHint = `The capital lies ${formatApproxLocation(distMi, deg)}.`;
-  } else {
-    capitalHint = hasLodestone
-      ? `Your lodestone now points toward the ancient capital. Tap it to check your bearing.`
-      : `Among the rubble you find a Lodestone Amulet. It now guides you to the capital — tap it to check your bearing.`;
-  }
-
-  const ordinals = ['first', 'second', 'third', 'fourth'];
-  const ordinal = ordinals[ruinIndex] ?? `${ruinIndex + 1}th`;
-  const isFinal = ruinIndex === RIVAL_TOTAL_RUINS - 1;
-  const paragraphs: string[] = [
-    isFinal
-      ? `You've found the fourth and final clue about the location of the ancient capital.`
-      : `You've found the ${ordinal} of four clues about the location of the ancient capital.`,
-  ];
-
-  if (nextRuinsX !== undefined && nextRuinsY !== undefined) {
-    const ndx = nextRuinsX - startTileX, ndy = nextRuinsY - startTileY;
-    const ndeg = ((Math.atan2(ndx, -ndy) * 180 / Math.PI) + 360) % 360;
-    const nDist = Math.sqrt(ndx * ndx + ndy * ndy) * MILES_PER_TILE;
-    paragraphs.push(`Another clue can be found at nameless ruins ${formatApproxLocation(nDist, ndeg)} of your starting location.`);
-  } else {
-    paragraphs.push(capitalHint);
-  }
-
-  return paragraphs;
-}
-
-// Finds a non-water tile within CONE_HALF_DEG of forwardBearingDeg, at a
-// distance randomized around targetMiles (±15%) — shared by the up-front
-// ruins-chain computation and (via an injected rng) reused deterministically
-// there. bearingDeg follows the same "compass degrees, 0=north" convention as
-// the rest of the ruins/capital placement code: sin(rad) → tileX offset,
-// -cos(rad) → tileY offset.
-function findRuinsTileInCone(
-  fromTileX: number,
-  fromTileY: number,
-  forwardBearingDeg: number,
-  targetMiles: number,
-  rng: () => number,
-): { tileX: number; tileY: number } {
-  const RUINS_MIN_MILES = targetMiles * 0.85;
-  const RUINS_MAX_MILES = targetMiles * 1.15;
-  const CONE_HALF_DEG = 30;
-  const WATER_BIOMES = new Set(['deep_water', 'shallow_water']);
-
-  let rtx = fromTileX, rty = fromTileY;
-  for (let attempt = 0; attempt < 2000; attempt++) {
-    const bearingDeg = forwardBearingDeg + (rng() * CONE_HALF_DEG * 2 - CONE_HALF_DEG);
-    const bearingRad = (bearingDeg * Math.PI) / 180;
-    const dist = (RUINS_MIN_MILES + rng() * (RUINS_MAX_MILES - RUINS_MIN_MILES)) / MILES_PER_TILE;
-    const cx = Math.round(fromTileX + Math.sin(bearingRad) * dist);
-    const cy = Math.round(fromTileY - Math.cos(bearingRad) * dist);
-    const re = sampleElevation(cx, cy, elevation);
-    const rm = sampleMoisture(cx, cy, moisture);
-    const rr = sampleRiver(cx, cy, river);
-    const rl = sampleLake(cx, cy, river);
-    if (!WATER_BIOMES.has(getBiome(re, rm, rr, rl))) { rtx = cx; rty = cy; break; }
-  }
-  return { tileX: rtx, tileY: rty };
 }
 
 // Freezes the simulation (see effectiveDelta in tick()) while any full-screen
@@ -1374,23 +1227,18 @@ const quests = new QuestManager({
     if (q.type !== 'find_and_name') return;
 
     const completedPin = mapPins.findById(q.data.pinId as string);
-    const curX = completedPin?.tileX ?? lastRuinsTileX;
-    const curY = completedPin?.tileY ?? lastRuinsTileY;
 
     const m = q.id.match(/^quest_ruins_(\d+)$/);
     const completedIndex = m ? parseInt(m[1]) : -1;
 
-    let nextRuinsX: number | undefined;
-    let nextRuinsY: number | undefined;
+    let nextRuins: Tile | undefined;
 
     if (completedIndex >= 0 && completedIndex < RIVAL_TOTAL_RUINS - 1) {
       // Reveal the next ruins quest immediately — not gated on screen
       // dismissal. Its location was already computed up front (see
       // ruinsChainTiles), so this just surfaces it; no rolling here.
-      const next = ruinsChainTiles[ruinsQuestCount];
-      revealRuinsQuest(next.tileX, next.tileY, ruinsQuestCount++);
-      nextRuinsX = lastRuinsTileX;
-      nextRuinsY = lastRuinsTileY;
+      nextRuins = ruinsChainTiles[ruinsQuestCount];
+      revealRuinsQuest(nextRuins.tileX, nextRuins.tileY, ruinsQuestCount++);
     } else if (completedIndex === RIVAL_TOTAL_RUINS - 1) {
       // Final ruin — activate capital navigation.
       capitalUnlocked = true;
@@ -1399,7 +1247,12 @@ const quests = new QuestManager({
     }
 
     const clue = completedIndex >= 0
-      ? buildCapitalClue(completedIndex, curX, curY, stats.lodestone > 0, nextRuinsX, nextRuinsY)
+      ? ruinsClue({
+          index: completedIndex,
+          start: { tileX: startTileX, tileY: startTileY },
+          next: nextRuins,
+          finalHint: 'Your lodestone now points toward the ancient capital. Tap it to check your bearing.',
+        })
       : null;
     const artifact = completedIndex >= 0 ? awardRandomArtifact() : null;
 
@@ -1616,56 +1469,30 @@ if (save?.mapPins === undefined) {
   });
 }
 
-// Full ruins chain, computed up front so the capital (see "Capital tile"
-// block) can be anchored to the chain's actual final heading instead of
-// guessing off the first ruin alone — the chain can drift up to 30° per leg
-// (see findRuinsTileInCone), so a guess anchored only to leg 1 could point
-// well outside the direction three more legs of random drift actually ended
-// up taking the player, forcing a long backtrack to reach the capital.
-// ruinsChainTiles[i] is the location of ruins_i; all deterministic per world
-// seed. Quests/pins for ruins_1.. are still only revealed one at a time as
-// the player completes the previous one (see quests.onComplete and
-// revealRuinsQuest below) — only the underlying geometry is computed early.
-const ruinsChainTiles: { tileX: number; tileY: number }[] = [];
-let finalChainBearingDeg = 0;
+// Leg distances: start -> ruin 0 -> 1 -> 2 -> 3. Cumulative from start this puts
+// ruins at 25/150/300/500 mi, then the capital at ~1000 mi. Kept in sync with
+// RUIN_MILE_THRESHOLDS in rivalParties.ts.
+const RUINS_LEG_MILES = [25, 125, 150, 200];
 
-// Compute the ruins tile — always deterministic per world seed.
+// The chain's geometry is computed up front (see planRuinsChain). Quests/pins
+// for ruins_1.. are still only revealed one at a time as the player completes
+// the previous one (see quests.onComplete and revealRuinsQuest below).
+const {
+  sites: ruinsChainTiles,
+  headingDeg: finalChainBearingDeg,
+  rng: firstRuinsRng,
+} = planRuinsChain({
+  seed: currentSeed,
+  start: { tileX: startTileX, tileY: startTileY },
+  legMiles: RUINS_LEG_MILES,
+  isBlocked: isWaterBiome,
+  known: (i) => mapPins.findById(`ruins_${i}`),
+});
+
 // Sprites are placed every load; pin + quest only on fresh game.
 {
-  let ruinsSeed = 0;
-  for (let i = 0; i < currentSeed.length; i++)
-    ruinsSeed = (ruinsSeed * 31 + currentSeed.charCodeAt(i)) >>> 0;
-  const rng = () => {
-    ruinsSeed ^= ruinsSeed << 13;
-    ruinsSeed ^= ruinsSeed >>> 17;
-    ruinsSeed ^= ruinsSeed << 5;
-    return (ruinsSeed >>> 0) / 0x100000000;
-  };
-
-  const RUINS_MIN_MILES = 25 * 0.85;
-  const RUINS_MAX_MILES = 25 * 1.15;
-  const WATER_BIOMES = new Set(["deep_water", "shallow_water"]);
-  let rtx = startTileX,
-    rty = startTileY;
-  for (let attempt = 0; attempt < 2000; attempt++) {
-    const angle = rng() * Math.PI * 2;
-    const dist =
-      (RUINS_MIN_MILES + rng() * (RUINS_MAX_MILES - RUINS_MIN_MILES)) /
-      MILES_PER_TILE;
-    const cx = Math.round(startTileX + Math.cos(angle) * dist);
-    const cy = Math.round(startTileY + Math.sin(angle) * dist);
-    const re = sampleElevation(cx, cy, elevation);
-    const rm = sampleMoisture(cx, cy, moisture);
-    const rr = sampleRiver(cx, cy, river);
-    const rl = sampleLake(cx, cy, river);
-    const rb = getBiome(re, rm, rr, rl);
-    if (!WATER_BIOMES.has(rb)) {
-      rtx = cx;
-      rty = cy;
-      break;
-    }
-  }
-  ruinsChainTiles.push({ tileX: rtx, tileY: rty });
+  const rng = firstRuinsRng;
+  const { tileX: rtx, tileY: rty } = ruinsChainTiles[0];
 
   // Always place the visual sprites.
   const spriteCount = 3 + Math.floor(rng() * 4); // 3–6
@@ -1709,46 +1536,6 @@ let finalChainBearingDeg = 0;
     });
   }
 
-  // Continue the chain deterministically for ruins 1..N-1. Prefer whatever a
-  // restored save already placed (so already-revealed ruins keep their exact
-  // stored locations) and roll the rest with a dedicated seeded generator —
-  // distinct from the ruin-0 one above — so a fresh game is fully
-  // reproducible from the world seed alone.
-  let chainSeed = 0;
-  for (let i = 0; i < currentSeed.length; i++)
-    chainSeed = (chainSeed * 31 + currentSeed.charCodeAt(i) + 0x5eed) >>> 0;
-  const chainRng = () => {
-    chainSeed ^= chainSeed << 13;
-    chainSeed ^= chainSeed >>> 17;
-    chainSeed ^= chainSeed << 5;
-    return (chainSeed >>> 0) / 0x100000000;
-  };
-
-  // Leg distances ruin-to-ruin (ruin 0 -> 1 -> 2 -> 3) — cumulative from start
-  // this puts ruins at 25/150/300/500 mi, then the capital (see
-  // CAPITAL_LEG_MILES below) at ~1000 mi. Kept in sync with
-  // RUIN_MILE_THRESHOLDS/CAPITAL_LEG_MILES in rivalParties.ts.
-  const RUINS_LEG_MILES = [125, 150, 200];
-  let curX = rtx, curY = rty;
-  let bearingDeg = ((Math.atan2(curX - startTileX, -(curY - startTileY)) * 180 / Math.PI) + 360) % 360;
-  for (let idx = 1; idx < RIVAL_TOTAL_RUINS; idx++) {
-    const existingPin = mapPins.findById(`ruins_${idx}`);
-    let nextX: number, nextY: number;
-    if (existingPin) {
-      nextX = existingPin.tileX;
-      nextY = existingPin.tileY;
-    } else {
-      const targetMiles = RUINS_LEG_MILES[idx - 1];
-      const t = findRuinsTileInCone(curX, curY, bearingDeg, targetMiles, chainRng);
-      nextX = t.tileX;
-      nextY = t.tileY;
-    }
-    ruinsChainTiles.push({ tileX: nextX, tileY: nextY });
-    bearingDeg = ((Math.atan2(nextX - curX, -(nextY - curY)) * 180 / Math.PI) + 360) % 360;
-    curX = nextX;
-    curY = nextY;
-  }
-  finalChainBearingDeg = bearingDeg;
 }
 
 // --- Capital tile ---
@@ -1757,54 +1544,21 @@ let finalChainBearingDeg = 0;
 // putting the capital at a cumulative ~1000 mi from start (25+125+150+200+500).
 // Always deterministic. Kept in sync with CAPITAL_LEG_MILES in rivalParties.ts.
 {
-  let capSeed = 0;
-  for (let i = 0; i < currentSeed.length; i++)
-    capSeed = (capSeed * 31 + currentSeed.charCodeAt(i) + 17) >>> 0;
-  const capRng = () => {
-    capSeed ^= capSeed << 13;
-    capSeed ^= capSeed >>> 17;
-    capSeed ^= capSeed << 5;
-    return (capSeed >>> 0) / 0x100000000;
-  };
-  const CAPITAL_LEG_MILES = 500;
-  const CAPITAL_MIN_MILES = CAPITAL_LEG_MILES * 0.85;
-  const CAPITAL_MAX_MILES = CAPITAL_LEG_MILES * 1.15;
-  // Keep the capital within a cone of the ruins chain's actual final heading
-  // (ruin 3 -> ruin 4) so the chain generally leads the player toward it
-  // instead of away from it — same cone width as the other legs (see
-  // CONE_HALF_DEG above) now that this leg is just as long as theirs; a much
-  // wider cone would let a 500 mi leg drift far enough to blow past the
-  // ~1000 mi total the whole chain is tuned for.
-  const CAPITAL_CONE_HALF_DEG = 30;
-  const WATER_BIOMES_CAP = new Set(["deep_water", "shallow_water"]);
   // Keep clear of settlements/villages: comfortably past the capital's own
   // 15-tile sprite spread plus a town's ~3-tile building spread.
   const CAPITAL_SETTLEMENT_BUFFER_TILES = 30;
-  const lastRuin = ruinsChainTiles[RIVAL_TOTAL_RUINS - 1];
-  const anchorX = lastRuin.tileX, anchorY = lastRuin.tileY;
-  const capDist = (CAPITAL_MIN_MILES + capRng() * (CAPITAL_MAX_MILES - CAPITAL_MIN_MILES)) / MILES_PER_TILE;
-  const capBearingDeg = finalChainBearingDeg + (capRng() * 2 - 1) * CAPITAL_CONE_HALF_DEG;
-  const capBearingRad = (capBearingDeg * Math.PI) / 180;
-  capitalTileX = Math.round(anchorX + Math.sin(capBearingRad) * capDist);
-  capitalTileY = Math.round(anchorY - Math.cos(capBearingRad) * capDist);
-  // Nudge off water and away from settlements/villages if needed
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const cb = getBiome(
-      sampleElevation(capitalTileX, capitalTileY, elevation),
-      sampleMoisture(capitalTileX, capitalTileY, moisture),
-      sampleRiver(capitalTileX, capitalTileY, river),
-      sampleLake(capitalTileX, capitalTileY, river),
-    );
-    const nearSettlement = isNearSettlementSite(
-      currentSeed, capitalTileX, capitalTileY, startTileX, startTileY,
+  const { site, rng: capRng } = planCapital({
+    seed: currentSeed,
+    lastRuins: ruinsChainTiles[RIVAL_TOTAL_RUINS - 1],
+    headingDeg: finalChainBearingDeg,
+    legMiles: RIVAL_CAPITAL_LEG_MILES,
+    isBlocked: (x, y) => isWaterBiome(x, y) || isNearSettlementSite(
+      currentSeed, x, y, startTileX, startTileY,
       elevation, moisture, river, CAPITAL_SETTLEMENT_BUFFER_TILES,
-    );
-    if (!WATER_BIOMES_CAP.has(cb) && !nearSettlement) break;
-    const aDeg = finalChainBearingDeg + (capRng() * 2 - 1) * CAPITAL_CONE_HALF_DEG;
-    const aRad = (aDeg * Math.PI) / 180;
-    capitalTileX = Math.round(anchorX + Math.sin(aRad) * capDist);
-    capitalTileY = Math.round(anchorY - Math.cos(aRad) * capDist);
-  }
+    ),
+  });
+  capitalTileX = site.tileX;
+  capitalTileY = site.tileY;
 
   // Ruined capital: a nameless-ruins site, but 5x the footprint count and spread,
   // reflecting the scale of a lost capital city. Placed unconditionally every load
@@ -1812,8 +1566,6 @@ let finalChainBearingDeg = 0;
   const capitalSpriteCount = 5 * (3 + Math.floor(capRng() * 4));
   ruinSprites.scatter(capitalTileX, capitalTileY, capitalSpriteCount, capRng, 5 * 3);
 }
-
-const CAPITAL_REVEAL_RADIUS_TILES = 40;
 
 // Places the capital map pin the first time the player gets close enough to
 // see it. If a rival party got there first, the pin comes pre-named and
@@ -1869,21 +1621,12 @@ function maybeRevealCapitalPin(playerTileX: number, playerTileY: number): void {
 }
 
 // --- Ruins quest chain ---
-let lastRuinsTileX = startTileX; // updated each time a ruins is placed
-let lastRuinsTileY = startTileY;
 // Derive the next quest index from however many ruins quests have already been placed
 // (both complete and active). This survives save/reload correctly.
 let ruinsQuestCount = quests.getAll().reduce((max, q) => {
   const m = q.id.match(/^quest_ruins_(\d+)$/);
   return m ? Math.max(max, parseInt(m[1]) + 1) : max;
 }, 1);
-
-// Seed lastRuinsTile from the most recently placed ruins pin.
-{
-  const latestPin = mapPins.findById(`ruins_${ruinsQuestCount - 1}`)
-    ?? mapPins.findById('ruins_0');
-  if (latestPin) { lastRuinsTileX = latestPin.tileX; lastRuinsTileY = latestPin.tileY; }
-}
 
 // Reveals the ruins pin/quest at a location already computed up front (see
 // ruinsChainTiles) — no rolling here; this just surfaces the next leg of the
@@ -1917,9 +1660,6 @@ function revealRuinsQuest(tileX: number, tileY: number, questIndex: number) {
     status: 'active',
     data: { pinId },
   });
-
-  lastRuinsTileX = tileX;
-  lastRuinsTileY = tileY;
 }
 
 // Initialize daily recap tracking after stats are loaded.
