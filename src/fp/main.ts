@@ -363,8 +363,7 @@ let introShown = false;
 
 // --- New game ---
 let leaving = false; // stops the save on the way out from bringing the old game back
-document.getElementById('new-game')!.addEventListener('click', async e => {
-  e.stopPropagation(); // or the overlay would resume the game
+async function newGame() {
   const world = await ask({
     title: 'New game', confirm: 'Start',
     text: [
@@ -378,7 +377,7 @@ document.getElementById('new-game')!.addEventListener('click', async e => {
   leaving = true;
   deleteFirstPerson(world);
   location.href = `${location.pathname}?seed=${encodeURIComponent(world)}`;
-});
+}
 
 // Looking around: hold any mouse button on the world and drag. M captures the
 // mouse instead, so it looks without dragging, until M or Esc.
@@ -433,6 +432,8 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
   .onChange(applyWeatherSetting);
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
+// Kept in here, away from the click-to-resume screen, so nobody starts over by accident.
+gui.add({ newGame }, 'newGame').name('New game…');
 
 function applyScale() {
   world.scale.set(settings.metresPerTile, settings.verticalScale, settings.metresPerTile);

@@ -64,7 +64,6 @@
       .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
       .cover h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
       #start { cursor: pointer; }
-      #new-game { margin-top: 24px; }
       #start:has(~ #modal:not([hidden])) { visibility: hidden; }
       #death, #modal { background: #000c; gap: 14px; }
       #modal { justify-items: center; }
@@ -117,7 +116,6 @@
       <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
       <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
-      <div><button id="new-game">New game</button></div>
       <div id="debug"></div>
     </div>
     <div id="death" class="cover" hidden>
