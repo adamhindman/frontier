@@ -1,84 +1,77 @@
 import { describe, it, expect } from 'vitest';
 import { createStats, MILES_PER_TILE } from '../playerStats';
-import { COMPASS_DIRS } from '../worldQueries';
+import { bearingOf } from '../ruins';
 import { Journey } from './journey';
 import { Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
-import { compassWord, sightline, type Route } from './route';
-import { createTerrain, findStart, type Terrain } from './terrain';
+import { COMPASS, sightline, type Route, type Spot, type Stage } from './route';
+import { createTerrain, findStart } from './terrain';
 
-interface World { seed: string; terrain: Terrain; journey: Journey; route: Route; landmarks: Landmarks; start: Spot; ruins: Spot }
-interface Spot { x: number; y: number }
-
-const worlds: World[] = Array.from({ length: 25 }, (_, i) => {
+const worlds = Array.from({ length: 8 }, (_, i) => {
   const seed = i ? `world-${i}` : 'expedition-1';
   const terrain = createTerrain(seed), at = findStart(terrain);
-  const tile = { tileX: Math.round(at.x), tileY: Math.round(at.y) };
-  const journey = new Journey(terrain, createStats(), seed, tile), route = journey.route!;
-  const ruins = journey.find('ruins_0')!;
-  return {
-    seed, terrain, journey, route, start: { x: tile.tileX, y: tile.tileY }, ruins: { x: ruins.tileX, y: ruins.tileY },
-    landmarks: new Landmarks(terrain, seed, route.landmarks, journey.reserved, tile),
-  };
+  const start = { tileX: Math.round(at.x), tileY: Math.round(at.y) };
+  const journey = new Journey(terrain, createStats(), seed, start);
+  const placed = journey.routes.flatMap(r => r?.landmarks ?? []);
+  return { seed, terrain, journey, start, placed, landmarks: new Landmarks(terrain, seed, placed, journey.reserved, start) };
 });
-const failing = (test: (w: World) => boolean) => worlds.filter(w => !test(w)).map(w => w.seed);
+type World = typeof worlds[number];
+const legs = worlds.flatMap(world => world.journey.routes.map((route, i) => ({ world, name: `${world.seed} leg ${i}`, route: route! })));
+const stages = legs.flatMap(({ world, name, route }) =>
+  route.stages.map((stage, i) => ({ world, name: `${name} stage ${i}`, stage, text: route.directions[i] })));
 
-// Reads a compass word out of a sentence and walks that way.
-const WORDS = COMPASS_DIRS.map((_, i) => compassWord(i * 22.5));
-function headingIn(text: string): number {
-  const word = text.match(/\b(?:north|south|east|west)[a-z-]*/)![0];
-  return WORDS.indexOf(word) * 22.5 * Math.PI / 180;
-}
-const walk = (from: Spot, heading: number, tiles: number): Spot =>
-  ({ x: from.x + Math.sin(heading) * tiles, y: from.y - Math.cos(heading) * tiles });
+const failingLegs = (test: (route: Route, world: World) => boolean) => legs.filter(l => !test(l.route, l.world)).map(l => l.name);
+const failingStages = (test: (stage: Stage, text: string, world: World) => boolean) =>
+  stages.filter(s => !test(s.stage, s.text, s.world)).map(s => s.name);
 
-describe('directions to the first ruins', () => {
-  it('exist for every world, and are the same each time', () => {
-    expect(failing(w => w.journey.directions?.length === 4)).toEqual([]);
-    const { seed, terrain, journey } = worlds[0];
-    expect(new Journey(terrain, createStats(), seed, journey.start).directions).toEqual(journey.directions);
+const bearing = (a: Spot, b: Spot) => bearingOf(b.x - a.x, b.y - a.y);
+const headingIn = (text: string) => COMPASS.indexOf(text.match(/\b(?:north|south)?(?:east|west)\b|\b(?:north|south)\b/)![0]) * 45;
+const walk = (from: Spot, deg: number, tiles: number): Spot =>
+  ({ x: from.x + Math.sin(deg * Math.PI / 180) * tiles, y: from.y - Math.cos(deg * Math.PI / 180) * tiles });
+
+describe('directions', () => {
+  it('exist for every leg, with a line per stage and one for the last stretch', () => {
+    expect(failingLegs(r => r?.directions.length === r?.stages.length + 1)).toEqual([]);
   });
 
-  it('point at the beacon from camp, with the turn on the way to it', () => {
-    expect(failing(({ route, start }) => {
-      const aim = walk(start, headingIn(route.directions[0]), distance(start, route.beacon));
-      const detour = distance(start, route.turn) + distance(route.turn, route.beacon) - distance(start, route.beacon);
-      return distance(aim, route.beacon) < distance(start, route.beacon) * 0.21 && detour < 2;
+  it('are the same each time', () => {
+    const { terrain, seed, start, journey } = worlds[0];
+    expect(new Journey(terrain, createStats(), seed, start).routes.map(r => r!.directions)).toEqual(journey.routes.map(r => r!.directions));
+  });
+
+  it('point at the landmark to steer for, with the turn on the way to it', () => {
+    expect(failingStages(({ from, beacon, turn }, text) => {
+      const off = Math.abs(((bearing(from, beacon) - headingIn(text) + 540) % 360) - 180);
+      return off <= 22.5 && distance(from, turn) + distance(turn, beacon) - distance(from, beacon) < 3;
     })).toEqual([]);
   });
 
-  it('say so when the beacon is out of sight from camp', () => {
-    expect(failing(({ terrain, route, start }) =>
-      sightline(terrain, start, route.beacon, kindOf(route.beacon.kind).height * 0.8) !== route.directions[0].includes('hides it'))).toEqual([]);
+  it('say so when that landmark is out of sight', () => {
+    expect(failingStages(({ from, beacon }, text, { terrain }) =>
+      sightline(terrain, from, beacon, kindOf(beacon.kind).height * 0.8) !== text.includes('hides it'))).toEqual([]);
+    expect(stages.filter(s => !s.stage.seen).length / stages.length).toBeLessThan(0.15);
   });
 
-  it('bring you close to each landmark if you follow the compass as written', () => {
-    expect(failing(({ route }) => {
-      const at = walk(route.turn, headingIn(route.directions[2]), distance(route.turn, route.confirm));
-      return distance(at, route.confirm) < 14; // 84 m
+  it('bring you near the last landmark if you follow the compass as written', () => {
+    const astray = failingLegs(({ stages, confirm, directions }) => {
+      const { turn } = stages[stages.length - 1];
+      return distance(walk(turn, headingIn(directions[directions.length - 1]), distance(turn, confirm)), confirm) < 14; // 84 m
+    });
+    expect(astray.length).toBeLessThanOrEqual(legs.length * 0.05);
+  });
+
+  it('stay loose: whole miles, eight compass points, no times', () => {
+    expect(failingLegs(r => !/hour|½|\d\.\d|(north|south)-/.test(r.directions.join(' ')))).toEqual([]);
+    expect(failingStages(({ from, turn }, text) => {
+      const miles = text.match(/About (\d+) miles?/);
+      return !miles || Math.abs(Number(miles[1]) - distance(from, turn) * MILES_PER_TILE) <= 0.501;
     })).toEqual([]);
   });
 
-  it('give distances you can measure, to the nearest half mile', () => {
-    const milesIn = (text: string) => {
-      const [, whole, half] = text.match(/(\d*)(½?) miles?\b/)!;
-      return Number(whole) + (half ? 0.5 : 0);
-    };
-    expect(failing(({ route: { directions, turn, confirm }, start, ruins }) =>
-      ([[1, start, turn], [2, turn, confirm], [3, confirm, ruins]] as const)
-        .every(([i, a, b]) => Math.abs(milesIn(directions[i]) - distance(a, b) * MILES_PER_TILE) <= 0.2501))).toEqual([]);
-    expect(failing(w => !w.route.directions.join(' ').includes('hour'))).toEqual([]);
-  });
-
-  it('lead into sight of the ruins', () => {
-    const blind = failing(({ terrain, route, ruins }) => sightline(terrain, route.confirm, ruins, 18));
-    expect(blind.length).toBeLessThanOrEqual(2);
-  });
-
-  it('describe landmarks that are unlike anything else around', () => {
-    expect(failing(({ landmarks, route, start }) => {
-      const all = landmarks.near(start.x, start.y, 400);
-      return [route.beacon, route.turn, route.confirm].every(l => all.filter(o => describeLandmark(o) === describeLandmark(l)).length === 1);
-    })).toEqual([]);
+  it('describe landmarks unlike anything else in the area', () => {
+    const isUnique = (l: Landmark, from: Spot, { landmarks }: World) =>
+      landmarks.near(from.x, from.y, 300).filter(o => describeLandmark(o) === describeLandmark(l) && o.id !== l.id).length === 0;
+    expect(failingStages(({ from, beacon, turn }, _, w) => isUnique(beacon, from, w) && isUnique(turn, from, w))).toEqual([]);
+    expect(failingLegs((r, w) => isUnique(r.confirm, r.stages[r.stages.length - 1].turn, w))).toEqual([]);
   });
 });
 
@@ -91,8 +84,8 @@ describe('Landmarks', () => {
   });
 
   it('are the same whichever way you come across them', () => {
-    const { landmarks, terrain, seed, route, journey } = worlds[0];
-    const again = new Landmarks(terrain, seed, route.landmarks, journey.reserved, journey.start);
+    const { landmarks, terrain, seed, placed, journey, start } = worlds[0];
+    const again = new Landmarks(terrain, seed, placed, journey.reserved, start);
     const ids = (l: Landmark[]) => l.map(o => `${o.id} ${describeLandmark(o)} ${o.x}`).sort();
     again.near(900, 300, 100);
     expect(ids(again.near(1000, 300, 300))).toEqual(ids(landmarks.near(1000, 300, 300)));

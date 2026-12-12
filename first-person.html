@@ -29,13 +29,16 @@
       #hud button.unavailable { color: #fff7; }
       #menu { position: absolute; top: 0; right: 0; display: flex; gap: 8px; }
       #name { font-size: 16px; }
-      #lodestone { color: #ffd98a; }
       #journal { position: absolute; top: 56px; right: 0; width: 380px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #journal h2 { font-size: 13px; font-weight: 400; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
       #goals, #places { display: grid; gap: 8px; }
-      #letter { display: grid; gap: 10px; padding: 14px 16px; background: #e9dcc0; color: #3a2c1c; font: 15px/1.5 Georgia, serif; text-shadow: none; border-radius: 3px; }
+      #letters { display: grid; gap: 8px; }
+      .letter { padding: 12px 16px; background: #e9dcc0; color: #3a2c1c; font: 15px/1.5 Georgia, serif; text-shadow: none; border-radius: 3px; }
+      .letter p { margin-top: 10px; }
+      .letter summary { cursor: pointer; font-style: italic; }
+      .letter:not([open]) { opacity: 0.8; }
       #compass { position: absolute; left: 50%; bottom: -8px; width: 210px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
       #compass svg { width: 100%; filter: drop-shadow(0 3px 8px #000a); }
       #counter { padding: 5px 12px !important; }
@@ -54,7 +57,6 @@
       #spyglass { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, #0000 43vmin, #000d 44.5vmin); }
       #spyglass::before { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); background: linear-gradient(#fffa, #fffa) center / 22px 1px no-repeat, linear-gradient(#fffa, #fffa) center / 1px 22px no-repeat; }
       #spyglass div { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px #000; }
-      #reading { top: 14%; font-size: 17px; }
       #target { top: calc(50% + 22px); }
       #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
@@ -80,12 +82,11 @@
     <div id="asleep"></div>
     <div id="labels"></div>
     <div id="spyglass" hidden>
-      <div id="reading"></div>
       <div id="target"></div>
       <div id="hint">Drag to look · scroll to zoom · click a spot to name it · V or walk to stop</div>
     </div>
     <div id="hud">
-      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div><div id="lodestone"></div></div>
+      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div></div>
       <div id="centre">
         <div id="messages"></div>
         <button id="name" hidden><kbd>E</kbd><span></span></button>
@@ -103,7 +104,7 @@
         <button id="pause"><kbd>P</kbd>Pause</button>
       </div>
       <div id="journal" hidden>
-        <div id="letter" hidden></div>
+        <div id="letters"></div>
         <h2>Goal</h2><div id="goals"></div><div id="clues"></div>
         <h2>Known places</h2><div id="places"></div>
       </div>

@@ -28,16 +28,13 @@ describe('Journey', () => {
   it('finds dry sites at sensible distances on many seeds', () => {
     const failed: string[] = [];
     for (let i = 0; i < 15; i++) {
-      const { journey, terrain, start } = create(`world-${i}`);
-      let prev: { tileX: number; tileY: number } = start;
-      for (let r = 0; r < 4; r++) {
-        const p = ruins(journey, r);
-        if (Math.abs(milesBetween(prev, p) / RUINS_LEG_MILES[r] - 1) > 0.2 || terrain.sample(p.tileX, p.tileY).wet > 0) failed.push(`${i}:${r}`);
-        prev = p;
-        journey.name(p.id, 'x');
-      }
-      if (Math.abs(milesBetween(prev, journey.capital) / CAPITAL_LEG_MILES - 1) > 0.2) failed.push(`${i}:far`);
-      if (terrain.sample(journey.capital.tileX, journey.capital.tileY).wet > 0) failed.push(`${i}:wet`);
+      const { journey, terrain } = create(`world-${i}`);
+      const stops = journey.reserved; // start, ruins in order, capital
+      [...RUINS_LEG_MILES, CAPITAL_LEG_MILES].forEach((miles, leg) => {
+        const site = stops[leg + 1];
+        if (Math.abs(milesBetween(stops[leg], site) / miles - 1) > 0.2) failed.push(`${i}:${leg} distance`);
+        if (terrain.sample(site.tileX, site.tileY).wet > 0) failed.push(`${i}:${leg} wet`);
+      });
     }
     expect(failed).toEqual([]);
   });
@@ -50,12 +47,12 @@ describe('Journey', () => {
       expect(journey.nameableAt(p.tileX + 2, p.tileY)).toBe(p);
       expect(journey.update(p.tileX + 2, p.tileY)).toEqual(['You’ve reached the nameless ruins.']);
       const done = journey.name(p.id, `City ${i}`)!;
-      expect(done.clue).toHaveLength(2);
+      expect(done.clue[0]).toMatch(i < 3 ? /a letter/ : /last letter/);
+      expect(done.clue.slice(1)).toEqual(journey.letters[0].text);
       expect(journey.namedRuins).toBe(i + 1);
     }
     expect(stats.nightBoots + stats.worklightLantern).toBe(2);
     expect(journey.capitalUnlocked).toBe(true);
-    expect(journey.lodestoneReading(0, 0)).toMatch(/^Lodestone: about \d+ mi [NESW]+$/);
 
     const { tileX, tileY } = journey.capital;
     expect(journey.update(tileX + 30, tileY)[0]).toMatch(/capital/);
@@ -64,16 +61,19 @@ describe('Journey', () => {
     expect(journey.activeQuests).toHaveLength(0);
   });
 
-  it('gives a survey fix only from high ground in clear weather', () => {
-    const { journey, stats, terrain } = create();
-    const ground = terrain.sample(50, 0).height;
-    expect(journey.survey(50, 0, ground + 60, false)).toBe(''); // you have directions to follow instead
-    expect(stats.hasSurveyed).toBe(false);
-    journey.name('ruins_0', 'x');
-    expect(journey.survey(50, 0, ground - 20, false)).toMatch(/Too low/);
-    expect(journey.survey(50, 0, ground + 60, true)).toMatch(/weather/);
-    expect(journey.survey(50, 0, ground + 60, false)).toMatch(/^The ruins are about \d+ mi [NESW]+ of here/);
-    expect(stats.lastSurveyMiles).toBeGreaterThan(3);
+  it('keeps every letter, newest first, under the names you give places', () => {
+    const { journey } = create();
+    expect(journey.letters.map(l => l.title)).toEqual(['To the first ruins']);
+    expect(journey.letters[0].text[0]).toMatch(/^From camp, /);
+    for (const [i, name] of ['Aya', 'Bel', 'Cor', 'Dun'].entries()) journey.name(`ruins_${i}`, name);
+    expect(journey.letters.map(l => l.title)).toEqual(['To the capital', 'To Dun', 'To Cor', 'To Bel', 'To Aya']);
+    expect(journey.letters.map(l => l.isDone)).toEqual([false, true, true, true, true]);
+    expect(journey.letters[0].text[0]).toMatch(/^From Dun, /);
+    expect(journey.letters[0].text.join(' ')).toMatch(/The capital is/);
+    journey.spot('capital');
+    expect(journey.letters[0]).toMatchObject({ title: 'To the capital', isDone: false });
+    journey.name('capital', 'Home');
+    expect(journey.letters[0]).toMatchObject({ title: 'To Home', isDone: true });
   });
 
   it('keeps names, knowledge and quests through a save', () => {

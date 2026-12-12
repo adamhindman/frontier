@@ -4,13 +4,12 @@
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
-// (a site or feature id such as ruins_0, capital, route_turn: start beside it)
+// (a site or feature id such as ruins_0, capital, leg0_turn0: start beside it)
 // and away (metres), gallery (line up every kind of landmark).
 
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
-import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
@@ -97,7 +96,8 @@ function applyWeatherSetting() {
 const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
 const journey = new Journey(
   terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey);
-const landmarks = new Landmarks(terrain, seed, params.has('gallery') ? gallery() : journey.route?.landmarks ?? [], journey.reserved, journey.start);
+const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
+const landmarks = new Landmarks(terrain, seed, params.has('gallery') ? gallery() : routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
 
@@ -119,7 +119,7 @@ const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y
 {
   const id = params.get('near');
   const site = [
-    ...journey.sites.map(s => ({ id: s.id, x: s.tile.tileX, y: s.tile.tileY })), ...journey.route?.landmarks ?? [],
+    ...journey.sites.map(s => ({ id: s.id, x: s.tile.tileX, y: s.tile.tileY })), ...routeLandmarks,
   ].find(s => s.id === id);
   if (site) { player.x = site.x; player.y = site.y + num('away', 60) / settings.metresPerTile; }
 }
@@ -188,7 +188,7 @@ function act(code: string) {
   }
   if (code === 'KeyV') {
     refusal = expedition.startSurvey(x, y);
-    if (!refusal) beginSurvey();
+    if (!refusal) spyglassFov = SPYGLASS_FOV;
   }
   if (refusal) hud.say(refusal);
 }
@@ -221,7 +221,7 @@ async function namePlace(id: string) {
         `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles, eaten ${stats.foodConsumed.toFixed(1)} lb of food and drunk ${stats.waterConsumed.toFixed(1)} gallons of water.`,
       ],
     });
-    if (done.clue.length) await ask({ title: 'A clue', text: done.clue });
+    if (done.clue.length) await ask({ title: 'A letter', text: done.clue });
     if (done.artifact) {
       const { id: artifact, emoji, name: title, flavor } = done.artifact;
       await ask({ title: `${emoji} ${title}`, text: [flavor, ARTIFACT_USE[artifact]] });
@@ -245,19 +245,11 @@ function ask(options: Parameters<typeof showModal>[0]) {
 
 // --- Surveying ---
 const SPYGLASS_FOV = 18, SPYGLASS_FOV_MIN = 5, SPYGLASS_FOV_MAX = 45;
-let surveyReading = '';
 let spyglassFov = SPYGLASS_FOV;
 const pointer = { x: 0, y: 0 }; // where the mouse was last pressed
 const isSurveying = () => expedition.action?.id === 'survey';
 // Sight stops where the haze swallows everything.
 const sightRange = () => settings.viewDistance * weatherFx.sky.visibility * 0.95;
-
-function beginSurvey() {
-  spyglassFov = SPYGLASS_FOV;
-  const { effects } = expedition.conditions(player.x, player.y);
-  surveyReading = journey.survey(player.x, player.y, player.feet / settings.verticalScale, effects.surveyVisibilityMult <= 0.3);
-  persist();
-}
 
 // The ground a screen position points at. Defaults to the crosshair.
 function groundUnder(screenX = innerWidth / 2, screenY = innerHeight / 2) {
@@ -270,9 +262,7 @@ function describeTarget(): string {
   const hit = groundUnder();
   if (!hit) return '';
   const s = terrain.sample(hit.x / settings.metresPerTile, hit.z / settings.metresPerTile);
-  if (journey.directions) return terrain.biomeOf(s).replace('_', ' ');
-  const miles = hit.distance / settings.metresPerTile * MILES_PER_TILE;
-  return `${terrain.biomeOf(s).replace('_', ' ')} · ${miles.toFixed(1)} mi · ${Math.max(0, Math.round((s.elev - 0.42) / 0.58 * 14400)).toLocaleString()} ft`;
+  return terrain.biomeOf(s).replace('_', ' ');
 }
 
 // Anything notable near the middle of the glass, with nothing in the way?
@@ -299,26 +289,21 @@ async function nameSpot(screenX: number, screenY: number) {
   if (name) { journey.addLandmark(x, y, name, expedition.stats.daysTraveled); persist(); }
 }
 
-// Names over known places: everything in sight through the glass, and nearby or
-// sought-after ones while walking. While there are directions to follow, only
-// through the glass and without distances, so they don't do the navigating.
-const LABEL_RANGE = 900; // metres
+// Names over the places in sight through the spyglass. No distances, and nothing
+// while walking, so they don't do the navigating.
 function labelsInView(): Label[] {
-  const surveying = isSurveying(), labels: Label[] = [], guided = journey.directions !== null;
-  if (guided && !surveying) return labels;
-  const quest = journey.destination;
+  if (!isSurveying()) return [];
+  const labels: Label[] = [];
   for (const p of journey.places) {
     if (p.known === 'rumoured') continue;
     const at = ruins.peak(p.id) ?? groundPoint(p.tileX, p.tileY);
     at.y += 5;
     const distance = at.distanceTo(camera.position);
-    if (distance > (surveying || p === quest ? sightRange() : Math.min(LABEL_RANGE, sightRange())) || distance < 12) continue;
+    if (distance > sightRange() || distance < 12) continue;
     const screen = at.clone().project(camera);
-    if (screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1) continue;
-    if (guided && !canSee(camera.position, at, groundAt)) continue;
-    const miles = distance / settings.metresPerTile * MILES_PER_TILE;
+    if (screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1 || !canSee(camera.position, at, groundAt)) continue;
     labels.push({
-      id: p.id, text: guided ? p.name : `${p.name} · ${miles.toFixed(1)} mi`, editable: !p.fixed,
+      id: p.id, text: p.name, editable: !p.fixed,
       x: (screen.x + 1) / 2 * innerWidth, y: (1 - screen.y) / 2 * innerHeight,
     });
   }
@@ -347,14 +332,9 @@ overlay.addEventListener('click', () => {
       title: 'The lost capital', confirm: 'Begin expedition',
       text: [
         'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
-        ...journey.directions ? [
-          'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
-          ...journey.directions,
-          'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it. The compass also counts the miles you walk; press T at each landmark to start again from zero.',
-        ] : [
-          `Find and name four ruins to learn where it lies. The first are ${journey.activeQuests[0].description}.`.replace('are About', 'are about'),
-          'Climb to high ground and survey (V) to take a bearing, and to spot ruins from afar.',
-        ],
+        'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
+        ...journey.letters[0].text,
+        'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it. The compass also counts the miles you walk; press T at each landmark to start again from zero.',
       ],
     }).then(() => hud.toggleJournal());
   }
@@ -572,7 +552,7 @@ function tick(now: number) {
   hud.update(now, {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
     milesCounted: expedition.stats.milesTraveled - countFrom,
-    survey: surveying ? { reading: surveyReading, target: surveyTarget } : null,
+    surveying: surveying ? surveyTarget : null,
   });
   hud.updateLabels(labelsInView());
   updateDebug();

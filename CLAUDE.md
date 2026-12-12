@@ -268,19 +268,20 @@ A separate page, in progress, that renders the same world in first-person 3D. Th
 - `terrainMesh.ts` — quadtree level-of-detail mesh. Geometry is in tile units horizontally and metres vertically; the parent group's scale converts to metres.
 - `expedition.ts` — headless survival simulation wrapping `updateStats()`. A day is 600 real seconds here, 120 in 2D.
 - `environment.ts`, `weatherFx.ts`, `campfires.ts`, `trees.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
-- `journey.ts` — headless quest state: ruins chain, known places, naming, clues, survey fixes, lodestone. Legs here are 10, 25, 35, 50, then 80 miles to the capital (`RUINS_LEG_MILES`, `CAPITAL_LEG_MILES`), shorter than 2D because walking is slower. Only artifacts that work in first person are awarded (`WORKING_ARTIFACTS`).
+- `journey.ts` — headless quest state: ruins chain, known places, naming, letters. Legs here are 10, 25, 35, 50, then 80 miles to the capital (`RUINS_LEG_MILES`, `CAPITAL_LEG_MILES`), shorter than 2D because walking is slower. Only artifacts that work in first person are awarded (`WORKING_ARTIFACTS`).
 - `landmarks.ts` — the library of features to navigate by (`LIBRARY`: kinds, variants, how directions describe them) and where they stand. Scattered everywhere, so meeting one doesn't mean you're on the route. `reach` is how far off a kind can be recognised: far = steer toward, mid = turn at, near = confirm. Variants must differ in shape, not just colour. To add one: an entry in `LIBRARY` plus a builder of the same id in `landmarkModels.ts`; hillsides are painted by the ground material instead.
-- `route.ts` — `planRoute()` places a beacon, a turn, a confirming feature and a lookalike, and writes directions. Everything the text claims must be true on the ground; `route.test.ts` follows the written bearings on 25 worlds.
-- While `journey.directions` is non-null (first leg only, so far) the HUD shows no heading, position or distances, and surveying gives no bearing. `N` shows the compass and a counter of miles walked, reset with `T`. Directions give distances in miles, never time. Later legs still use survey bearings.
+- `route.ts` — `planRoute()` writes the directions for one leg as a chain of stages (steer for a beacon; turn at it or at something before it), then a small confirming landmark, placing the features and some lookalikes. Wording is deliberately loose: eight compass points, whole miles, never time. What it does say must be true on the ground; `route.test.ts` checks every leg of several worlds. Water is no obstacle to a route: canoes are planned.
+- `journey.routes` plans all five legs together at load (about a second), so their landmarks don't clash. `journey.letters` is what the player has found, newest first, worded with the names they've given. They're recomputed, not saved, so changing the landmark library or planner changes the letters and landmarks of games in progress.
+- The HUD shows no heading, position or distances. `N` shows the compass and a counter of miles walked, reset with `T`. `V` is only a spyglass: no bearings. The 2D game's lodestone isn't used here.
 - `solids.ts` — collision and standing surfaces for ruins and landmarks.
 - `ruinSites.ts` — ruins as lists of blocks used for both the mesh and collision. `sight.ts` — ray-to-ground and line-of-sight tests.
 - `modal.ts` — queued dialogs for story text and naming; the game pauses while one is open.
-- Surveying (`V`) zooms the camera as a spyglass. High ground gives a rough bearing on the next ruins, looking at ruins marks them as spotted, and clicking the ground names a landmark. `E` names ruins you have reached, `Q` opens the journal, `L` lights the lantern.
+- Surveying (`V`) zooms the camera as a spyglass. Looking at ruins marks them as spotted, and clicking the ground names a landmark. `E` names ruins you have reached, `Q` opens the journal, `L` lights the lantern.
 - `save.ts` — own autosave key per seed, independent of the 2D save.
 
 Position is continuous tile space rather than tile steps. The cursor stays visible: dragging looks around, and M toggles captured-mouse look. Losing window focus pauses. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
 
-Test URL params: `gallery` lines up every landmark; `near=ruins_0` (or `capital`, `route_beacon`, `route_turn`, `route_confirm`, `route_decoy`) starts beside a site, `away` sets how many metres south of it.
+Test URL params: `gallery` lines up every landmark; `near=ruins_0` (or `capital`, `leg0_beacon0`, `leg0_turn0`, `leg0_confirm`, `leg0_decoy0`) starts beside a site, `away` sets how many metres south of it.
 
 Not yet ported: canoes, structures other than campfires, animals, hunting, settlements, rivals, and the robot and coil artifacts.
 

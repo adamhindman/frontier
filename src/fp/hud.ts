@@ -3,7 +3,6 @@
 
 import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL } from '../playerStats';
 import { formatTime } from '../survival';
-import { compassLabel, formatApproxLocationCompact, formatElapsedGameTime } from '../worldQueries';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { Expedition } from './expedition';
 import type { Journey } from './journey';
@@ -16,8 +15,7 @@ export interface HudState {
   headingDeg: number;
   milesCounted: number; // since the counter was last reset
   flying: boolean;
-  // While surveying: the bearing taken, and what's under the crosshair.
-  survey: { reading: string; target: string } | null;
+  surveying: string | null; // what's under the crosshair, while looking through the spyglass
 }
 
 // A name floating over a place in the world.
@@ -89,22 +87,32 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   let updatedAt = -1;
   const labels = new Map<string, HTMLElement>();
 
-  function fillJournal(x: number, y: number) {
+  let journalShows = '';
+  function fillJournal() {
+    // Rebuilt only when something changed, or opened letters would snap shut.
+    const letters = journey.letters;
+    const contents = JSON.stringify([letters, journey.places, journey.activeQuests]);
+    if (contents === journalShows) return;
+    journalShows = contents;
+    $('letters').replaceChildren(...letters.map(l => {
+      const el = document.createElement('details');
+      el.className = 'letter';
+      el.open = !l.isDone;
+      el.append(...[l.title, ...l.text].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'summary'), { textContent: t })));
+      return el;
+    }));
     const line = (title: string, detail: string) => {
       const el = document.createElement('div');
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    const letter = journey.directions;
-    $('letter').hidden = !letter;
-    if (letter) $('letter').replaceChildren(...letter.map(t => Object.assign(document.createElement('p'), { textContent: t })));
-    const goals = journey.activeQuests.map(q => line(q.title, letter ? '' : q.description));
-    if (journey.capitalUnlocked && !journey.find('capital')) goals.push(line('Find the ancient capital', journey.lodestoneReading(x, y) ?? ''));
+    const goals = journey.activeQuests.map(q => line(q.title, ''));
+    if (journey.capitalUnlocked && !journey.find('capital')) goals.push(line('Find the ancient capital', ''));
     if (!goals.length) goals.push(line('The capital is named', 'Your expedition is complete.'));
     $('goals').replaceChildren(...goals);
     $('clues').textContent = `${journey.namedRuins} of 4 ruins named`;
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
-      line(p.name, p.id === 'start' ? 'where you began' : letter ? p.biome.replace('_', ' ') : `${p.bearing} of camp · ${p.elevationFt.toLocaleString()} ft · ${p.biome.replace('_', ' ')}`)));
+      line(p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
   }
 
   return {
@@ -131,11 +139,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       }
       $('asleep').style.opacity = action?.id === 'rest' ? '1' : '0';
 
-      $('spyglass').hidden = !s.survey;
-      if (s.survey) {
-        $('reading').textContent = s.survey.reading;
-        $('target').textContent = s.survey.target;
-      }
+      $('spyglass').hidden = s.surveying === null;
+      $('target').textContent = s.surveying ?? '';
 
       $('compass-card').setAttribute('transform', `rotate(${-s.headingDeg})`);
 
@@ -159,22 +164,14 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (ruin) $('name').querySelector('span')!.textContent = ruin.id === 'capital' ? 'Name the capital' : 'Name these ruins';
       $('lantern').hidden = stats.worklightLantern <= 0;
       $('lantern').classList.toggle('active', stats.worklightOn);
-      if (!$('journal').hidden) fillJournal(s.x, s.y);
+      if (!$('journal').hidden) fillJournal();
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
       $('counter-miles').textContent = `${s.milesCounted.toFixed(1)} mi`;
       $('compass-button').classList.toggle('active', !$('compass').hidden);
-      // Only a survey tells you where you are.
-      const from = !stats.hasSurveyed ? 'survey to find your position'
-        : stats.lastSurveyMiles < 0.1 ? 'surveyed at camp'
-        : `${formatApproxLocationCompact(stats.lastSurveyMiles, stats.lastSurveyBearingDeg)} of camp, ${formatElapsedGameTime(stats.daysTraveled - stats.lastSurveyDaysTraveled)}${stats.daysTraveled - stats.lastSurveyDaysTraveled > 0.5 / 24 ? ' ago' : ''}`;
       $('clock').textContent = `${formatTime(stats.daysTraveled)} · ${getSeasonLabel(stats.daysTraveled)}`;
       $('sky').textContent = `${Math.round(tempF)}°F · ${weatherLabel(weather)} · next: ${weatherLabel(expedition.forecast(tempF))}`;
-      $('place').textContent = [
-        // With directions to follow, finding your way is up to you.
-        ...journey.directions ? [] : [`Facing ${compassLabel(s.headingDeg)}`, from], ...s.flying ? ['flying, survival paused'] : [],
-      ].join(' · ');
-      $('lodestone').textContent = journey.lodestoneReading(s.x, s.y) ?? '';
+      $('place').textContent = s.flying ? 'Flying, survival paused' : '';
 
       // Edges redden as health fails and frost over as you freeze.
       const hurt = Math.max(0, 1 - stats.health / 40), cold = Math.max(0, 1 - stats.warmth / 40);

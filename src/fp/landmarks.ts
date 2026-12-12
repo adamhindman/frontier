@@ -117,7 +117,7 @@ const GRIDS = [
 ];
 const CAMP_CLEARING = 6;  // tiles; a tree beside camp could hide the first landmark
 const KEEP_OFF = 45;      // tiles from ruins and camp
-const UNIQUE_RADIUS = 800; // no second feature matching the directions this close
+const UNIQUE_RADIUS = 750; // no second feature matching the directions this close
 
 export class Landmarks {
   private cells = new Map<string, Landmark | null>();

@@ -1,31 +1,61 @@
-// Written directions from one place to another: steer for something you can see
-// from far off, turn at something on the way, pass something that confirms it.
-// Places the features each step needs, since the terrain alone rarely offers
-// anything you could pick out. No Three.js or DOM.
+// Written directions from one place to another. A route is a chain of stages:
+// steer for something you can see from far off, and turn either at it or at
+// something you pass on the way. The last stretch passes a small landmark that
+// confirms you're right. Places the features each step needs, since the terrain
+// alone rarely offers anything you could pick out. No Three.js or DOM.
+//
+// The wording is deliberately loose (eight compass points, whole miles). That's
+// enough to pick out something in plain view; where the next landmark is hidden or
+// small, the planner keeps the course close to one of those eight points.
 
 import { MILES_PER_TILE } from '../playerStats';
 import { bearingOf, type Tile } from '../ruins';
 import {
-  describe, distance, fits, kindOf, kindsWith, randomFrom, type KindId, type Landmark, type Reach,
+  describe, distance, fits, kindOf, kindsWith, randomFrom, type Landmark, type Reach,
 } from './landmarks';
 import { canSee } from './sight';
 import { METRES_PER_TILE, type Terrain } from './terrain';
 
-interface Spot { x: number; y: number }
+export interface Spot { x: number; y: number }
 
-export interface Route {
-  beacon: Landmark;  // steered toward at first
-  turn: Landmark;    // where the course changes
-  confirm: Landmark; // passed near the end
-  decoy: Landmark | null; // a lookalike near the turn
-  landmarks: Landmark[];
-  directions: string[];
-  score: number; // out of MAX_SCORE; below it, some ideal had to give
+export interface Stage {
+  from: Spot;
+  beacon: Landmark;  // steered toward
+  turn: Landmark;    // where the stage ends; the beacon itself on some stages
+  seen: boolean;     // whether the beacon is in sight from the start of the stage
 }
 
-const ATTEMPTS = 900;
+export interface Route {
+  stages: Stage[];
+  confirm: Landmark;    // passed on the last stretch
+  landmarks: Landmark[]; // all of the above, plus lookalikes
+  directions: string[]; // '{from}' stands for the name of the starting place
+  score: number;        // 0 to 1: how well the weakest stage works
+}
+
+export interface RouteOptions {
+  id: string;            // prefix for landmark ids
+  start: Tile;
+  goal: Tile;
+  goalName?: string;     // "The ruins" unless given
+  taken?: Landmark[];    // features of other routes
+  avoid?: Tile[];        // other places to keep clear of
+}
+
+export const GOOD_SCORE = 0.8;
+const DECENT_SCORE = 0.7;       // not worth starting over
+const GOOD_ENOUGH = 0.93;       // stop looking
+const RESTARTS = 3;
+const BACKTRACKS = 10;          // times to undo a stage that led nowhere good, per attempt
+const WEAK_STAGE = 0.65;
+const TRIES = 600;              // proposals per stage, most of them quickly rejected
+const USABLE = 45;              // of which to consider in full
+const STAGE_TILES = 230;        // typical; a bit over 11 miles
+const APPROACH_TILES = 90;      // last turn to the goal
+const KEEP_OFF = 45;            // tiles between landmarks and unrelated ruins
+const UNIQUE_TILES = 700;       // beyond sight of each other
 const EYE = 1.7;
-const RUINS_HEIGHT = 18;
+const GOAL_HEIGHT = 18;
 
 export function sightline(terrain: Terrain, from: Spot, to: Spot, toHeight: number, fromHeight = EYE): boolean {
   const M = METRES_PER_TILE;
@@ -35,159 +65,228 @@ export function sightline(terrain: Terrain, from: Spot, to: Spot, toHeight: numb
 }
 
 const bearing = (a: Spot, b: Spot) => bearingOf(b.x - a.x, b.y - a.y);
+const turnBetween = (a: number, b: number) => Math.abs(((b - a + 540) % 360 + 360) % 360 - 180);
+// Features face whoever arrives, so that a lean or a split isn't hidden end-on.
 const facing = (from: Spot, at: Spot) => -bearing(from, at) * Math.PI / 180;
-const turnBetween = (a: number, b: number) => Math.abs(((b - a + 540) % 360) - 180);
 const along = (from: Spot, deg: number, dist: number): Spot => {
   const r = deg * Math.PI / 180;
   return { x: from.x + Math.sin(r) * dist, y: from.y - Math.cos(r) * dist };
 };
 const lerp = (a: Spot, b: Spot, t: number): Spot => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const spotOf = (t: Tile): Spot => ({ x: t.tileX, y: t.tileY });
+
+export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const point = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+const compassWord = (deg: number) => COMPASS[point(deg)];
+// How many tiles off you'd end up by following the nearest compass point.
+const drift = (from: Spot, to: Spot) => {
+  const deg = bearing(from, to);
+  return Math.abs(Math.sin((deg - Math.round(deg / 45) * 45) * Math.PI / 180)) * distance(from, to);
+};
 
 // What walking straight from a to b is like.
 function survey(terrain: Terrain, a: Spot, b: Spot) {
   const length = distance(a, b), n = Math.max(2, Math.ceil(length / 2));
-  let widest = 0, run = 0, rivers = 0, forest = 0, deep = false;
+  let widest = 0, run = 0, rivers = 0, forest = 0;
   const shore = { left: 0, right: 0 };
   const dir = bearing(a, b);
   for (let i = 0; i <= n; i++) {
-    const p = lerp(a, b, i / n), s = terrain.sample(p.x, p.y), biome = terrain.biomeOf(s);
+    const p = lerp(a, b, i / n), s = terrain.sample(p.x, p.y);
     if (s.wet > 0) {
       run += length / n;
-      deep ||= s.elev < 0.28;
     } else {
       if (run) rivers++;
       run = 0;
     }
     widest = Math.max(widest, run);
-    if (biome === 'forest') forest++;
-    if (i % 4 === 0) {
+    if (terrain.biomeOf(s) === 'forest') forest++;
+    if (i % 6 === 0) {
       const wetAt = (side: number) => [6, 12, 18].some(d => { const q = along(p, dir + side, d); return terrain.sample(q.x, q.y).wet > 0; });
       if (wetAt(-90)) shore.left++;
       if (wetAt(90)) shore.right++;
     }
   }
-  const checks = Math.floor(n / 4) + 1;
+  const checks = Math.floor(n / 6) + 1;
   return {
-    widest, rivers, deep, forest: forest / (n + 1),
+    widest, rivers, forest: forest / (n + 1),
     shore: shore.left / checks > 0.75 ? 'left' : shore.right / checks > 0.75 ? 'right' : null,
   };
 }
 type Leg = ReturnType<typeof survey>;
 
-const COMPASS = ['north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast',
-  'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest'];
-// How many tiles off you'd end up by following the nearest compass point.
-const drift = (from: Spot, to: Spot) => {
-  const deg = bearing(from, to);
-  return Math.abs(Math.sin((deg - Math.round(deg / 22.5) * 22.5) * Math.PI / 180)) * distance(from, to);
-};
-export const compassWord = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
-
-// To the nearest half mile, which the distance counter on the compass can measure.
-const miles = (a: Spot, b: Spot) => {
-  const halves = Math.max(1, Math.round(distance(a, b) * MILES_PER_TILE * 2)), whole = Math.floor(halves / 2);
-  return `${whole || ''}${halves % 2 ? '½' : ''} ${halves > 2 ? 'miles' : 'mile'}`;
-};
+// 0 to 1: how far a spot stands above the land around it.
+function prominence(terrain: Terrain, p: Spot): number {
+  let around = 0;
+  for (let i = 0; i < 8; i++) {
+    const q = along(p, i * 45, 30), s = terrain.sample(q.x, q.y);
+    around += (s.wet > 0 ? s.waterLevel : s.height) / 8;
+  }
+  return Math.max(0, Math.min(1, (terrain.sample(p.x, p.y).height - around) / 10));
+}
 
 // Only mentions what's certain to be noticed on the way.
 function scenery(leg: Leg): string {
   const parts: string[] = [];
-  if (leg.rivers === 1 && leg.widest >= 2) parts.push('crossing the water on the way');
-  else if (leg.rivers === 2) parts.push('crossing water twice');
-  else if (leg.shore) parts.push(`keeping the water on your ${leg.shore}`);
+  if (leg.rivers && leg.widest >= 2) parts.push('across the water');
+  else if (leg.shore) parts.push(`with the water on your ${leg.shore}`);
   if (leg.forest > 0.5) parts.push('through the forest');
-  return parts.length ? `, ${parts.join(', ')}` : '';
+  return parts.length ? `, ${parts.join(' and ')}` : '';
 }
 
-export const GOOD_SCORE = 9;
-const GOOD_ENOUGH = 10.6; // stop looking
-export const MAX_SCORE = 11; // 3 seeing the beacon, 4 confirming, 2 seeing the turn, 2 for shape;
+const miles = (a: Spot, b: Spot) => {
+  const n = Math.max(1, Math.round(distance(a, b) * MILES_PER_TILE));
+  return `about ${n} ${n === 1 ? 'mile' : 'miles'}`;
+};
+
+// Whether a site can be walked up to from the general direction of `from`, with
+// open ground for a landmark in sight of it.
+export function isApproachable(terrain: Terrain, siteTile: Tile, fromTile: Tile): boolean {
+  const site = spotOf(siteTile), back = bearing(site, spotOf(fromTile));
+  return [-45, -22, 0, 22, 45].filter(a => {
+    const near = along(site, back + a, 35), s = terrain.sample(near.x, near.y);
+    if (s.wet > -0.5 || s.elev < 0.43 || terrain.biomeOf(s) === 'forest' || !sightline(terrain, near, site, GOAL_HEIGHT)) return false;
+    const turn = along(site, back + a, APPROACH_TILES), t = terrain.sample(turn.x, turn.y);
+    return t.wet < -0.3 && terrain.biomeOf(t) !== 'forest';
+  }).length >= 2;
+}
 
 // Null if the land between offers nowhere to put things.
-export function planRoute(terrain: Terrain, seed: string, startTile: Tile, goalTile: Tile): Route | null {
-  const rand = randomFrom(`${seed}:route:${goalTile.tileX},${goalTile.tileY}`);
-  const start = { x: startTile.tileX, y: startTile.tileY }, goal = { x: goalTile.tileX, y: goalTile.tileY };
-  const total = distance(start, goal), heading = bearing(start, goal);
+export function planRoute(terrain: Terrain, seed: string, options: RouteOptions): Route | null {
+  const rand = randomFrom(`${seed}:route:${options.goal.tileX},${options.goal.tileY}`);
+  let best: Route | null = null;
+  for (let i = 0; i < RESTARTS && (best?.score ?? 0) < DECENT_SCORE; i++) {
+    const route = attempt(terrain, rand, options, true);
+    if (route && (!best || route.score > best.score)) best = route;
+  }
+  // Failing that, put up with landmarks on awkward ground.
+  for (let i = 0; i < RESTARTS && !best; i++) best = attempt(terrain, rand, options, false);
+  return best;
+}
+
+function attempt(terrain: Terrain, rand: () => number, options: RouteOptions, strict: boolean): Route | null {
+  const { id, goalName = 'The ruins', taken = [], avoid = [] } = options;
+  const start = spotOf(options.start), goal = spotOf(options.goal);
+  const landmarks: Landmark[] = [];
   const between = (a: number, b: number) => a + rand() * (b - a);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
-  // from is where you'll come from: features face that way, so that a lean or a
-  // split isn't hidden end-on.
-  const make = (id: string, reach: Reach, p: Spot, from: Spot, strict: boolean): Landmark | null => {
-    const kind = pick(kindsWith(reach));
-    if (strict && !fits(terrain, kind, p.x, p.y)) return null;
-    if (!strict && terrain.sample(p.x, p.y).wet > -0.3) return null;
-    return { id, kind, variant: pick(Object.keys(kindOf(kind).variants)), x: p.x, y: p.y, rot: facing(from, p) };
+
+  const isClear = (p: Spot, spacing: number) =>
+    !avoid.some(t => distance(p, spotOf(t)) < KEEP_OFF) && ![...taken, ...landmarks].some(l => distance(p, l) < spacing);
+  const isUnique = (kind: string, variant: string, p: Spot) =>
+    ![...taken, ...landmarks].some(l => l.kind === kind && l.variant === variant && distance(l, p) < UNIQUE_TILES);
+  const make = (name: string, reach: Reach, p: Spot, from: Spot): Landmark | null => {
+    if (!isClear(p, 20)) return null;
+    const free = kindsWith(reach).flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })))
+      .filter(c => isUnique(c.kind, c.variant, p));
+    if (!free.length) return null;
+    const { kind, variant } = pick(free);
+    if (strict ? !fits(terrain, kind, p.x, p.y) : terrain.sample(p.x, p.y).wet > -0.3) return null;
+    return { id: `${id}_${name}`, kind, variant, x: p.x, y: p.y, rot: facing(from, p) };
   };
-  const top = (l: Landmark) => kindOf(l.kind).height * 0.8;
   const sees = (from: Spot, to: Spot, l: Landmark, spots: number[]) =>
-    spots.filter(t => sightline(terrain, lerp(from, to, t), l, top(l))).length / spots.length;
+    spots.filter(t => sightline(terrain, lerp(from, to, t), l, kindOf(l.kind).height * 0.8)).length / spots.length;
   // The best of several random proposals, or null if none were usable.
-  const bestOf = <T>(tries: number, propose: () => T | null, rate: (t: T) => number): { it: T; rating: number } | null => {
+  const bestOf = <T>(tries: number, propose: () => T | null, rate: (t: T) => number, enough = Infinity, usable = Infinity): { it: T; rating: number } | null => {
     let found: { it: T; rating: number } | null = null;
-    for (let i = 0; i < tries; i++) {
+    for (let i = 0; i < tries && usable > 0 && (found?.rating ?? -Infinity) < enough; i++) {
       const it = propose();
       if (it === null) continue;
+      usable--;
       const rating = rate(it);
       if (!found || rating > found.rating) found = { it, rating };
     }
     return found;
   };
 
-  let best: { beacon: Landmark; turn: Landmark; confirm: Landmark; legs: Leg[]; score: number } | null = null;
-  for (let i = 0; i < ATTEMPTS * 2 && (i < ATTEMPTS || !best); i++) {
-    const strict = i < ATTEMPTS; // failing that, put up with awkward ground
-    const course = heading + pick([-1, 1]) * between(15, 50);
-    const turn = make('route_turn', 'mid', along(start, course, total * between(0.4, 0.75)), start, strict);
-    if (!turn) continue;
-    const toTurn = survey(terrain, start, turn);
-    if (strict && (toTurn.deep || toTurn.widest > 25)) continue;
+  const count = Math.max(1, Math.round((distance(start, goal) - APPROACH_TILES) / STAGE_TILES));
+  const stages: (Stage & { leg: Leg; heading: number; rating: number })[] = [];
+  let confirm: Landmark | null = null, backtracks = BACKTRACKS;
 
-    const beacon = bestOf(10, () => {
-      const l = make('route_beacon', 'far', along(start, course + between(-1.5, 1.5), distance(start, turn) + between(25, 170)), start, strict);
-      return l && distance(l, goal) > 45 ? l : null;
-    }, l => 2 * sees(start, turn, l, [0]) + sees(start, turn, l, [0.25, 0.5, 0.75]));
-    if (!beacon) continue;
+  while (stages.length < count) {
+    const i = stages.length, previous = stages[i - 1];
+    const at: Spot = previous?.turn ?? start, course = previous?.heading ?? null;
+    const isLast = i === count - 1, toGoal = bearing(at, goal), remaining = distance(at, goal);
+    const length = Math.max(70, (remaining - APPROACH_TILES) / (count - i));
 
-    const confirm = bestOf(10, () => {
-      const p = lerp(turn, goal, between(0.35, 0.75));
-      const l = make('route_confirm', 'near', { x: p.x + between(-5, 5), y: p.y + between(-5, 5) }, turn, strict);
-      return l && distance(l, goal) > 15 && distance(l, turn) > 20 ? l : null;
-    }, l => 2 * sees(turn, l, l, [0.4, 0.7]) + 2 * (sightline(terrain, l, goal, RUINS_HEIGHT) ? 1 : 0));
-    if (!confirm) continue;
+    const found = bestOf(TRIES, () => {
+      const heading = toGoal + between(-50, 50);
+      const p = along(at, heading, length * between(0.8, 1.2));
+      const left = distance(p, goal);
+      if (isLast ? left < 50 || left > 190 : left < 130) return null;
+      const isBeacon = count > 1 && rand() < 0.4; // some stages go all the way to the beacon
+      const turn = make(`turn${i}`, isBeacon ? 'far' : 'mid', p, at);
+      if (!turn) return null;
+      const leg = survey(terrain, at, turn);
 
-    const legs = [toTurn, survey(terrain, turn, confirm.it), survey(terrain, confirm.it, goal)];
-    const bend = turnBetween(bearing(start, turn), bearing(turn, goal));
-    const score = beacon.rating + confirm.rating + 2 * sees(start, turn, turn, [0.75, 0.85])
-      + (bend > 30 && bend < 90 ? 1 : 0)
-      + (legs.every(l => l.widest < 12) ? 1 : 0)
-      - (legs.some(l => l.deep) ? 4 : 0) - (legs.some(l => l.widest > 25) ? 3 : 0)
-      // The small landmark is the easiest to miss: by veering off, or among trees.
-      - drift(turn, confirm.it) / 8 - legs[1].forest * 2;
-    if (!best || score > best.score) best = { beacon: beacon.it, turn, confirm: confirm.it, score, legs };
-    if (best.score >= GOOD_ENOUGH) break;
+      const beacon = isBeacon ? { it: turn, rating: 2 * sees(at, turn, turn, [0]) + sees(at, turn, turn, [0.25, 0.5, 0.75]) }
+        : bestOf(8, () => {
+          const l = make(`beacon${i}`, 'far', along(at, heading + between(-1.5, 1.5), distance(at, p) + between(25, 170)), at);
+          return l && distance(l, goal) > KEEP_OFF ? l : null;
+        }, l => 2 * sees(at, turn, l, [0]) + sees(at, turn, l, [0.25, 0.5, 0.75]), 3);
+      if (!beacon) return null;
+
+      const last = !isLast ? null : bestOf(10, () => {
+        const q = lerp(turn, goal, between(0.35, 0.7));
+        const l = make('confirm', 'near', { x: q.x + between(-4, 4), y: q.y + between(-4, 4) }, turn);
+        return l && distance(l, goal) > 18 && distance(l, turn) > 20 ? l : null;
+      }, l => 2 * sees(turn, l, l, [0.4, 0.7]) + 2 * (sightline(terrain, l, goal, GOAL_HEIGHT) ? 1 : 0), 4);
+      if (isLast && !last) return null;
+      return { turn, beacon, leg, heading, last };
+    }, ({ turn, beacon, leg, heading, last }) => {
+      // Out of 7, or 12 for the last stage. Crossing water costs nothing.
+      let points = beacon.rating + 2 * sees(at, turn, turn, [0.75, 0.85])
+        + (course === null || turnBetween(course, heading) > 25 ? 1 : 0);
+      if (sees(at, turn, beacon.it, [0]) < 1) points -= drift(at, beacon.it) / 25;
+      if (!last) return (points + prominence(terrain, turn)) / 7; // so the next stage starts with a view
+      const approach = survey(terrain, turn, goal);
+      return (points + last.rating + Math.max(-2, 2 - drift(turn, last.it) / 5) - approach.forest * 1.5) / 12;
+    }, GOOD_ENOUGH, USABLE);
+    if ((found?.rating ?? -1) < WEAK_STAGE && backtracks-- > 0) {
+      // Perhaps a different previous turn opens up something better.
+      const undone = stages.pop();
+      if (undone) for (const l of new Set([undone.turn, undone.beacon])) landmarks.splice(landmarks.indexOf(l), 1);
+      continue;
+    }
+    if (!found) return null;
+
+    const { turn, beacon, leg, heading, last } = found.it;
+    stages.push({ from: at, beacon: beacon.it, turn, leg, heading, rating: found.rating, seen: sees(at, turn, beacon.it, [0]) === 1 });
+    landmarks.push(turn);
+    if (beacon.it !== turn) landmarks.push(beacon.it);
+    if (last) landmarks.push(confirm = last.it);
   }
-  if (!best) return null;
+  if (!confirm) return null;
 
-  // Something of the same kind as the turn, close enough to be mistaken for it
-  // by anyone who didn't read carefully.
-  const { beacon, turn, confirm, legs, score } = best;
-  let decoy: Landmark | null = null;
-  const others = Object.keys(kindOf(turn.kind).variants).filter(v => v !== turn.variant);
-  for (let i = 0; i < 300 && !decoy; i++) {
-    const p = along(turn, between(0, 360), between(35, 75));
-    if ([start, goal, beacon, confirm].some(q => distance(p, q) < 30) || !fits(terrain, turn.kind, p.x, p.y)) continue;
-    decoy = { id: 'route_decoy', kind: turn.kind, variant: pick(others), x: p.x, y: p.y, rot: facing(start, p) };
-  }
+  // Near some turns, something of the same kind but a different shape, for
+  // anyone who didn't read carefully.
+  stages.forEach(({ from, turn, beacon }, i) => {
+    if (turn === beacon || (count > 1 && rand() < 0.4)) return;
+    const others = Object.keys(kindOf(turn.kind).variants).filter(v => isUnique(turn.kind, v, turn));
+    if (!others.length) return;
+    for (let k = 0; k < 200; k++) {
+      const p = along(turn, between(0, 360), between(35, 75));
+      if ([start, goal].some(q => distance(p, q) < 30) || !isClear(p, 30) || !fits(terrain, turn.kind, p.x, p.y)) continue;
+      landmarks.push({ id: `${id}_decoy${i}`, kind: turn.kind, variant: pick(others), x: p.x, y: p.y, rot: facing(from, p) });
+      return;
+    }
+  });
 
-  const noun = (l: Landmark) => kindOf(l.kind).noun;
-  const toBeacon = compassWord(bearing(start, beacon));
-  const directions = [
-    sees(start, turn, beacon, [0])
-      ? `From camp, look to the ${toBeacon} for ${describe(beacon)}. Walk toward it${scenery(legs[0])}.`
-      : `From camp, walk ${toBeacon}${scenery(legs[0])}. The land hides it at first, but you’re making for ${describe(beacon)}.`,
-    `After ${miles(start, turn)}, well short of the ${noun(beacon)}, you’ll come to ${describe(turn)}. If you reach the ${noun(beacon)}, you’ve gone too far.`,
-    `From there turn ${compassWord(bearing(turn, confirm))}${scenery(legs[1])}. After ${miles(turn, confirm)} look for ${describe(confirm)}.`,
-    `The ruins are ${miles(confirm, goal)} farther, to the ${compassWord(bearing(confirm, goal))}${scenery(legs[2])}.`,
-  ];
-  return { beacon, turn, confirm, decoy, score, directions, landmarks: [beacon, turn, confirm, ...(decoy ? [decoy] : [])] };
+  return { stages, confirm, landmarks, score: Math.min(...stages.map(s => s.rating)), directions: write(terrain, stages, confirm, goal, goalName) };
+}
+
+function write(terrain: Terrain, stages: (Stage & { leg: Leg })[], confirm: Landmark, goal: Spot, goalName: string): string[] {
+  const lines = stages.map(({ from, beacon, turn, leg, seen }, i) => {
+    const where = i === 0 ? 'From {from}' : i % 2 ? 'From there' : 'Next';
+    const way = compassWord(bearing(from, beacon)), isBeacon = beacon === turn;
+    const steer = seen
+      ? `${where}, look ${way} for ${describe(beacon)}. Walk ${isBeacon ? 'to' : 'toward'} it${scenery(leg)}.`
+      : `${where}, head ${way}${scenery(leg)}. The land hides it at first, but you’re making for ${describe(beacon)}.`;
+    const stop = miles(from, turn);
+    return isBeacon ? steer : `${steer} ${stop[0].toUpperCase()}${stop.slice(1)} on, before you reach it, you’ll come to ${describe(turn)}.`;
+  });
+  const last = stages[stages.length - 1], way = compassWord(bearing(last.turn, confirm));
+  const turning = way === compassWord(bearing(last.from, last.turn)) ? 'Keep on' : 'There, turn';
+  const beyond = sightline(terrain, confirm, goal, GOAL_HEIGHT) ? 'not far beyond it' : `beyond it, to the ${compassWord(bearing(confirm, goal))}`;
+  lines.push(`${turning} ${way}${scenery(survey(terrain, last.turn, confirm))}, and watch for ${describe(confirm)}. ${goalName} ${goalName.endsWith('s') ? 'are' : 'is'} ${beyond}.`);
+  return lines;
 }
