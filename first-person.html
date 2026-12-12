@@ -3,23 +3,61 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Frontier — first-person prototype</title>
+    <title>Frontier — first person</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
+      [hidden] { display: none !important; }
       body { overflow: hidden; background: #000; font: 14px/1.5 ui-monospace, Menlo, monospace; color: #fff; }
       canvas { display: block; }
-      #info { position: fixed; left: 12px; bottom: 12px; text-shadow: 0 1px 3px #000; white-space: pre; pointer-events: none; }
-      #start { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0006; cursor: pointer; }
-      #start[hidden] { display: none; }
-      #start h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+      #edges, #asleep { position: fixed; inset: 0; pointer-events: none; }
+      #asleep { background: radial-gradient(#0003, #000c); opacity: 0; transition: opacity 0.6s; }
+      #hud { position: fixed; inset: 16px; pointer-events: none; text-shadow: 0 1px 3px #000c; }
+      #top { position: absolute; top: 0; left: 0; }
+      #clock { font-size: 17px; }
+      #vitals { position: absolute; left: 0; bottom: 0; padding: 10px 14px; border-radius: 6px; background: #0006; }
+      #vitals div { display: grid; grid-template-columns: 62px 120px auto; gap: 10px; align-items: center; }
+      #vitals em { font-style: normal; min-width: 96px; }
+      #vitals .low { color: #ff9d85; }
+      #hud i { display: block; height: 6px; border-radius: 3px; background: #fff3; overflow: hidden; }
+      #hud b { display: block; height: 100%; background: #f1e8d4; }
+      #vitals .low b { background: #ff6f4e; }
+      #keys { position: absolute; right: 0; bottom: 0; text-align: right; }
+      #centre { position: absolute; bottom: 18%; left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
+      #messages { display: grid; gap: 4px; font-size: 16px; }
+      #action { display: grid; gap: 6px; min-width: 260px; }
+      .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
+      .cover h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+      #start { cursor: pointer; }
+      #death { background: #000c; gap: 12px; }
+      button { font: inherit; color: inherit; padding: 10px 28px; border: 1px solid #fff5; border-radius: 6px; background: #fff1; cursor: pointer; }
+      button:hover { background: #fff3; }
+      #debug { margin-top: 24px; opacity: 0.7; white-space: pre; }
     </style>
   </head>
   <body>
-    <div id="info"></div>
-    <div id="start">
+    <div id="edges"></div>
+    <div id="asleep"></div>
+    <div id="hud">
+      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div></div>
+      <div id="centre">
+        <div id="messages"></div>
+        <div id="action" hidden><span></span><i><b></b></i></div>
+      </div>
+      <div id="vitals"></div>
+      <div id="keys">G forage<br />C campfire<br />R rest<br />Shift run</div>
+    </div>
+    <div id="start" class="cover">
       <h1>Click to explore</h1>
       <p>Mouse to look · WASD or arrows to walk · Shift to run</p>
-      <p>F to fly (Space up, C down) · Esc to free the mouse and use the panel</p>
+      <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
+      <p>Esc to pause and use the tuning panel · F to fly (Space up, C down)</p>
+      <div id="debug"></div>
+    </div>
+    <div id="death" class="cover" hidden>
+      <h1>You have perished.</h1>
+      <p id="epitaph"></p>
+      <button id="continue">Continue from last save</button>
+      <button id="restart">Start over</button>
     </div>
     <script type="module" src="/src/fp/main.ts"></script>
   </body>

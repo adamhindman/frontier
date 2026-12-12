@@ -260,6 +260,20 @@ Mouse hover shows tooltip and `LineLoop` highlight. Always calls `getBiome` with
 
 `distanceFromStart()` computes straight-line distance from spawn to current position in miles (`MILES_PER_TILE = 0.1`), plus a 16-point compass bearing. Displayed in the HUD as e.g. `3.2 mi NNE`; shows `at start` within 0.1 miles.
 
+## First-person version (`first-person.html`, `src/fp/`)
+
+A separate page, in progress, that renders the same world in first-person 3D. The 2D game stays playable while systems are ported one at a time. Rules both versions need go in DOM-free shared modules (`survival.ts`, `playerStats.ts`, `weather.ts`, `worldQueries.ts`), not in either `main.ts`.
+
+- `terrain.ts` — pure height, water level and biome from the 2D noise fields. Must agree with `getBiome()`; the one exception is that rivers run through the beach to the sea.
+- `terrainMesh.ts` — quadtree level-of-detail mesh. Geometry is in tile units horizontally and metres vertically; the parent group's scale converts to metres.
+- `expedition.ts` — headless survival simulation wrapping `updateStats()`. A day is 600 real seconds here, 120 in 2D.
+- `environment.ts`, `weatherFx.ts`, `campfires.ts`, `trees.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
+- `save.ts` — own autosave key per seed, independent of the 2D save.
+
+Position is continuous tile space rather than tile steps. The game is paused whenever the mouse isn't captured. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
+
+Not yet ported: canoes, structures other than campfires, quests, survey, animals, hunting, settlements.
+
 ## Key constants
 
 | Constant | Default | Effect |

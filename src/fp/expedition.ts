@@ -1,0 +1,220 @@
+// The survival simulation behind the first-person view: clock, stats, weather,
+// campfires and timed actions. Runs the 2D game's rules on a slower clock. No
+// DOM or Three.js, so it can be tested headlessly.
+
+import { BIOMES, type Biome } from '../biomes';
+import {
+  createStats, updateStats, isDaylight, SECONDS_PER_DAY as SECONDS_PER_DAY_2D, type PlayerStats,
+} from '../playerStats';
+import {
+  campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
+  FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
+} from '../survival';
+import { computeAmbientTemp } from '../worldQueries';
+import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, type WeatherEvent } from '../weather';
+import type { Terrain } from './terrain';
+
+// Real seconds per game day. The 2D game uses 120; on foot that would put
+// several sunsets into one short walk.
+export const SECONDS_PER_DAY = 600;
+
+// The shared rest rule sleeps a night away in about two real seconds. Stretch
+// that so the sky turning overhead is worth watching.
+const REST_PACE = 0.35;
+
+const FIRE_WARMTH_RADIUS = 1.25; // tiles
+const RUN_SPEED  = 1.9;
+const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
+const FISHING_REACH = 1;         // tiles from water that still count as waterside
+
+export interface Campfire {
+  x: number; y: number;      // tiles
+  litDays: number | null;    // game days since lit; null while being built
+  burnDays: number;
+}
+
+export interface ExpeditionSave {
+  weatherSeed: number;
+  stats: PlayerStats;
+  fires: Campfire[];
+}
+
+export class Expedition {
+  readonly stats: PlayerStats;
+  readonly weatherSeed: number;
+  fires: Campfire[];
+  weatherOverride: WeatherEvent | null = null;
+
+  private weatherSystem: ReturnType<typeof createWeatherSystem>;
+  private actionOrigin = { x: 0, y: 0 };
+
+  constructor(private terrain: Terrain, save?: ExpeditionSave) {
+    // No canoe until boats are ported: carrying one only slows you down.
+    this.stats = { ...createStats(), canoes: 0, ...save?.stats, activeAction: null };
+    this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
+    this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
+    this.weatherSystem = createWeatherSystem(this.weatherSeed);
+  }
+
+  toSave(): ExpeditionSave {
+    return {
+      weatherSeed: this.weatherSeed,
+      stats: { ...this.stats, activeAction: null },
+      fires: this.fires.filter(f => f.litDays !== null),
+    };
+  }
+
+  get hour() { return (this.stats.daysTraveled % 1) * 24; }
+  set hour(h: number) { this.stats.daysTraveled = Math.floor(this.stats.daysTraveled) + Math.min(h, 23.99) / 24; }
+  get dead() { return this.stats.health <= 0; }
+  get action() { return this.stats.activeAction; }
+
+  conditions(x: number, y: number) {
+    const sample = this.terrain.sample(x, y);
+    const biome = this.terrain.biomeOf(sample);
+    const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1);
+    const event = this.weatherOverride ?? this.weatherSystem.getCurrentEvent(this.stats.daysTraveled);
+    const weather = resolveWeatherForTemp(event, tempF);
+    return { sample, biome, tempF, weather, effects: getWeatherEffects(weather), byFire: this.isByFire(x, y) };
+  }
+
+  // The next change of weather, as it would feel at the given temperature.
+  forecast(tempF: number): WeatherEvent {
+    return resolveWeatherForTemp(this.weatherSystem.getForecast(this.stats.daysTraveled, 1)[0], tempF);
+  }
+
+  isByFire(x: number, y: number): boolean {
+    return this.fires.some(f => f.litDays !== null && Math.hypot(f.x - x, f.y - y) <= FIRE_WARMTH_RADIUS);
+  }
+
+  // Speed multiplier for moving from (x, y); rise is the gradient ahead.
+  travel(x: number, y: number, rise: number, wantsToRun: boolean) {
+    const { biome, effects } = this.conditions(x, y);
+    const slopeMult = Math.max(0.15, 1 - Math.max(0, rise) * 0.9);
+    const t = getTravel(this.stats, biome, effects, { slopeMult });
+    const running = wantsToRun && this.stats.energy > 0 && !t.inWater;
+    return { ...t, running, speed: t.speed * (running ? RUN_SPEED : 1) };
+  }
+
+  // ── Actions. Each returns a message to show, or null. ──
+
+  startRest(x: number, y: number): string | null {
+    const blocked = this.campBlocked(x, y, 'rest');
+    if (blocked) return blocked;
+    const tooCold = this.tooColdToSleep(x, y);
+    if (tooCold) return tooCold;
+    // After dark, sleep until morning. By day, take a two-hour break.
+    const night = !isDaylight(this.stats.daysTraveled);
+    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false, false));
+    return null;
+  }
+
+  startForage(x: number, y: number): string | null {
+    this.begin(x, y, { id: 'forage', label: 'Foraging', durationDays: Infinity, progressDays: 0 });
+    return null;
+  }
+
+  // (fx, fy) is where the fire goes; (x, y) is where the player stands.
+  startCampfire(x: number, y: number, fx: number, fy: number): string | null {
+    const blocked = this.campBlocked(x, y, 'build a fire');
+    if (blocked) return blocked;
+    if (this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
+    const { biome, weather } = this.conditions(x, y);
+    const days = campfireBuildDays(biome, weather);
+    if (days === null) return 'There’s nothing to burn here.';
+    this.begin(x, y, { id: 'build_campfire', label: 'Building campfire', durationDays: days, progressDays: 0 });
+    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24 });
+    return null;
+  }
+
+  cancelAction() {
+    this.stats.activeAction = null;
+    this.fires = this.fires.filter(f => f.litDays !== null);
+  }
+
+  private begin(x: number, y: number, action: NonNullable<PlayerStats['activeAction']>) {
+    this.cancelAction();
+    this.stats.activeAction = action;
+    this.actionOrigin = { x, y };
+  }
+
+  private campBlocked(x: number, y: number, verb: string): string | null {
+    const { sample } = this.conditions(x, y);
+    if (sample.wet > 0) return `You can’t ${verb} in the water.`;
+    if (sample.elev >= TREELINE_ELEV) return `You can’t ${verb} above the treeline.`;
+    return null;
+  }
+
+  private tooColdToSleep(x: number, y: number): string | null {
+    return this.stats.warmth < FREEZING_WARMTH_THRESHOLD && !this.isByFire(x, y)
+      ? 'Too cold to sleep. Build a fire first.' : null;
+  }
+
+  // ── Simulation step ──
+
+  // dt is real seconds. Returns messages to show.
+  update(dt: number, x: number, y: number, tilesMoved: number, rise = 0, running = false): string[] {
+    const { stats } = this;
+    const messages: string[] = [];
+    if (dt <= 0 || this.dead) return messages;
+
+    // Walking off abandons whatever you were doing.
+    if (stats.activeAction && Math.hypot(x - this.actionOrigin.x, y - this.actionOrigin.y) > 0.25) this.cancelAction();
+
+    if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
+      this.cancelAction();
+      messages.push('Too cold to sleep. You wake up freezing.');
+    }
+
+    const here = this.conditions(x, y);
+    const { inWater, effectiveBiome } = this.travel(x, y, rise, false);
+    const biome = running
+      ? { ...effectiveBiome, energyDrainPerTile: effectiveBiome.energyDrainPerTile * RUN_ENERGY }
+      : effectiveBiome;
+
+    const before = stats.activeAction;
+    const startDays = stats.daysTraveled;
+    // updateStats() converts real time using the 2D day length, except while
+    // resting, when it sets its own pace.
+    const ruleDelta = before?.id === 'rest' ? dt * REST_PACE : dt * SECONDS_PER_DAY_2D / SECONDS_PER_DAY;
+    const { forageEvents } = updateStats(
+      stats, ruleDelta, tilesMoved, biome,
+      before?.id === 'forage' ? this.waterside(x, y) : undefined,
+      false, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
+      inWater && stats.hipWaders <= 0,
+    );
+    for (const e of forageEvents) messages.push(FORAGE_MESSAGES[e.emoji] ?? 'You found wild berries.');
+
+    const days = stats.daysTraveled - startDays;
+    for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
+    const burning = this.fires.filter(f => f.litDays === null || f.litDays < f.burnDays);
+    if (burning.length < this.fires.length) messages.push('A campfire has burned out.');
+    this.fires = burning;
+
+    if (before && !stats.activeAction && !this.dead) {
+      if (before.id === 'build_campfire') {
+        for (const f of this.fires) f.litDays ??= 0;
+        messages.push('The fire catches.');
+      } else if (before.id === 'rest') {
+        messages.push('You wake rested.');
+      }
+    }
+    return messages;
+  }
+
+  // Properties of the water in reach, if any: foraging there means fishing.
+  private waterside(x: number, y: number) {
+    for (let i = -1; i < 8; i++) {
+      const a = i * Math.PI / 4, r = i < 0 ? 0 : FISHING_REACH;
+      const biome: Biome = this.terrain.biomeOf(this.terrain.sample(x + Math.cos(a) * r, y + Math.sin(a) * r));
+      if (biome === 'deep_water' || biome === 'shallow_water') return BIOMES[biome];
+    }
+    return undefined;
+  }
+}
+
+const FORAGE_MESSAGES: Record<string, string> = {
+  '🐟': 'You caught some fish.',
+  '🌿': 'You gathered wild plants.',
+  '💧': 'You collected water.',
+};

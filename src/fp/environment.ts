@@ -1,6 +1,8 @@
 // Sky, sun, fog and the two terrain materials.
 
 import * as THREE from 'three';
+import { SUNRISE, SUNSET } from '../playerStats';
+import type { SkyState } from './weatherFx';
 
 const NOISE_GLSL = /* glsl */`
   float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -20,6 +22,8 @@ const uniforms = {
   uZenith:  { value: new THREE.Color() },
   uSunDir:  { value: new THREE.Vector3(0, 1, 0) },
   uSunColor:{ value: new THREE.Color() },
+  uCover:   { value: 0 },
+  uNight:   { value: 0 },
 };
 
 // Passes world position and world normal to the fragment shader. The normal is
@@ -112,8 +116,9 @@ export class Environment {
   private hemi = new THREE.HemisphereLight();
   private fog  = new THREE.FogExp2(0, 0.001);
   private dome: THREE.Mesh;
+  private tmp = new THREE.Color();
 
-  constructor(private scene: THREE.Scene) {
+  constructor(scene: THREE.Scene) {
     scene.fog = this.fog;
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 24),
@@ -121,12 +126,23 @@ export class Environment {
         uniforms, side: THREE.BackSide, depthTest: false, depthWrite: false,
         vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: /* glsl */`
-          varying vec3 vDir; uniform vec3 uHorizon, uZenith, uSunDir, uSunColor;
+          varying vec3 vDir; uniform vec3 uHorizon, uZenith, uSunDir, uSunColor; uniform float uCover, uNight, uTime;
+          ${NOISE_GLSL}
           void main() {
             vec3 d = normalize(vDir);
             vec3 c = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.5));
             float s = max(dot(d, uSunDir), 0.0);
-            c += uSunColor * (pow(s, 12.0) * 0.12 + smoothstep(0.9994, 0.9997, s) * 2.0);
+            // Clouds on a flat layer overhead, thinning towards the horizon.
+            vec2 p = d.xz / (max(d.y, 0.0) + 0.14) * 1.3 + uTime * vec2(0.008, 0.004);
+            float puff = vnoise(p) * 0.5 + vnoise(p * 2.1 + 7.0) * 0.27 + vnoise(p * 4.3 + 3.0) * 0.15 + vnoise(p * 9.1) * 0.08;
+            float edge = mix(0.72, 0.08, uCover);
+            float cloud = smoothstep(edge, edge + 0.28, puff) * smoothstep(0.0, 0.22, d.y);
+            float open = (1.0 - cloud) * (1.0 - uCover * 0.6);
+            c += uSunColor * open * (pow(s, 12.0) * 0.12 + smoothstep(0.9994, 0.9997, s) * 2.0);
+            vec3 cell = d * 90.0;
+            float star = step(0.994, hash21(floor(cell.xy) + floor(cell.z) * 17.0)) * smoothstep(0.35, 0.05, length(fract(cell) - 0.5));
+            c += star * uNight * open * smoothstep(0.0, 0.3, d.y) * 0.9;
+            c = mix(c, uHorizon * (0.75 + puff * 0.6), cloud * 0.85);
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -139,9 +155,11 @@ export class Environment {
     scene.add(this.dome, this.sun, this.sun.target, this.hemi);
   }
 
-  update(camera: THREE.Camera, hour: number, viewMetres: number, time: number) {
-    // Matches the 2D game: sunrise 5:00, sunset 20:00, highest at 12:30.
-    const day = (hour - 5) / 15;
+  // Ambient brightness, 0 (night) to 1 (clear day), for things that aren't lit.
+  daylight = 1;
+
+  update(camera: THREE.Camera, hour: number, viewMetres: number, time: number, sky: SkyState) {
+    const day = (hour / 24 - SUNRISE) / (SUNSET - SUNRISE);
     const altitude = Math.sin(day * Math.PI) * (day >= 0 && day <= 1 ? 1 : 0.6);
     const isDay = altitude > 0;
     const angle = day * Math.PI;
@@ -156,16 +174,30 @@ export class Environment {
     mix(uniforms.uZenith.value, 'zenith');
     mix(uniforms.uHorizon.value, 'horizon');
     mix(this.sun.color, 'sun');
+
+    // Weather greys the sky out, then darkens it. Lightning lights it up.
+    const { uZenith: { value: zenith }, uHorizon: { value: horizon } } = uniforms;
+    const grey = horizon.r * 0.3 + horizon.g * 0.6 + horizon.b * 0.1;
+    // Nights are dark enough already, so gloom counts for less.
+    const gloom = sky.gloom * (1 - toNight * 0.7);
+    const dim = (1 - gloom * 0.7) + sky.flash * 1.2;
+    zenith.lerp(this.tmp.setRGB(grey * 0.62, grey * 0.67, grey * 0.74), sky.cover * sky.cover * 0.95).multiplyScalar(dim);
+    horizon.lerp(this.tmp.setRGB(grey * 0.88, grey * 0.93, grey), sky.cover * sky.cover * 0.85).multiplyScalar(dim);
+    uniforms.uCover.value = sky.cover;
+    uniforms.uNight.value = toNight;
+    this.daylight = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.5, 1, toDay), 0.3, toNight) * (1 - gloom * 0.5) + sky.flash * 0.4;
+
     uniforms.uSunColor.value.copy(this.sun.color).multiplyScalar(isDay ? 1 : 0.15);
     uniforms.uTime.value = time;
 
-    this.sun.intensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.6, 2.6, toDay), 0.9, toNight);
+    this.sun.intensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.6, 2.6, toDay), 0.9, toNight)
+      * (1 - Math.max(0, sky.cover - 0.25) * 1.2);
     this.hemi.color.copy(uniforms.uZenith.value).lerp(uniforms.uHorizon.value, 0.5);
     this.hemi.groundColor.set('#6b6250').multiplyScalar(THREE.MathUtils.lerp(1, 0.1, toNight));
-    this.hemi.intensity = THREE.MathUtils.lerp(1.3, 4, toNight);
+    this.hemi.intensity = THREE.MathUtils.lerp(1.3, 4, toNight) * (1 + sky.cover * (0.3 + toNight * 0.9));
 
     this.fog.color.copy(uniforms.uHorizon.value);
-    this.fog.density = 1.7 / viewMetres; // ~94% fogged at the edge of the loaded terrain
+    this.fog.density = 1.7 / (viewMetres * sky.visibility); // ~94% fogged at the edge of the loaded terrain
 
     this.sun.target.position.copy(camera.position);
     this.sun.position.copy(camera.position).addScaledVector(dir, 100);
