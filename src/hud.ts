@@ -1,5 +1,6 @@
 import type { PlayerStats } from "./playerStats";
 import { getMoraleLabel, getMoraleEmoji, getWarmthLabel, MILES_PER_TILE } from "./playerStats";
+import { formatTime } from "./survival";
 import { CANVAS_WIDTH, CANVAS_HEIGHT } from "./constants";
 import musketBasicUrl from "./assets/tiles/musket-basic.png";
 import musketAdvancedUrl from "./assets/tiles/musket-advanced.png";
@@ -131,14 +132,6 @@ function showConfirmDialog(message: string, confirmLabel: string, onConfirm: () 
   overlay.appendChild(box);
   document.body.appendChild(overlay);
   overlay.addEventListener("click", (e) => { if (e.target === overlay) dismiss(); });
-}
-
-function formatTime(daysFractional: number): string {
-  const day = Math.floor(daysFractional) + 1;
-  const hour = Math.floor((daysFractional % 1) * 24);
-  const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  const ampm = hour < 12 ? "AM" : "PM";
-  return `Day ${day}, ${h12}${ampm}`;
 }
 
 function makeBarRow(label: string, color: string) {

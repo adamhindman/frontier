@@ -58,6 +58,16 @@ import {
   getSeasonLabel,
 } from "./weather";
 import { createWeatherOverlay } from "./weatherOverlay";
+import {
+  CAMPFIRE_MIN_BURN_HOURS,
+  FREEZING_WARMTH_THRESHOLD,
+  TREELINE_ELEV,
+  campfireBuildDays,
+  campfireBurnHours,
+  createRestAction,
+  getTravel,
+  restUntilDawnDays,
+} from "./survival";
 import { MapPinManager } from "./mapPins";
 import { QuestManager } from "./quests";
 import { createQuestPanel } from "./questPanel";
@@ -213,7 +223,7 @@ const radialMenu = createRadialMenu(
     const ptx = Math.floor(player.tileX),
       pty = Math.floor(player.tileY);
     const tileElev = sampleElevation(ptx, pty, elevation);
-    const aboveTreeline = tileElev >= 0.76;
+    const aboveTreeline = tileElev >= TREELINE_ELEV;
     const tileBiome = getBiome(
       tileElev,
       sampleMoisture(ptx, pty, moisture),
@@ -222,18 +232,14 @@ const radialMenu = createRadialMenu(
     );
     const biomeTimber = BIOMES[tileBiome].baseResources.timber;
     const inShelter = structures.playerInCompletedShelter(ptx, pty);
-    const campfireBuildDays = computeCampfireBuildDays(ptx, pty);
+    const fireBuildDays = computeCampfireBuildDays(ptx, pty);
 
     return [
       {
         label: "Rest Until Dawn",
         disabled: onWater || aboveTreeline,
         action: () => {
-          const frac = stats.daysTraveled % 1;
-          const morning = 6 / 24;
-          const toNextDawn =
-            frac < morning ? morning - frac : 1 + morning - frac;
-          const duration = toNextDawn < 2 / 24 ? toNextDawn + 1 : toNextDawn;
+          const duration = restUntilDawnDays(stats.daysTraveled);
           beginRest(ptx, pty, duration, inShelter, true);
         },
       },
@@ -439,9 +445,9 @@ const radialMenu = createRadialMenu(
         // campfire is often exactly what you'd want to build after dark.
         label: "Campfire",
         hotkey: "C",
-        disabled: onWater || aboveTreeline || inShelter || campfireBuildDays === null,
+        disabled: onWater || aboveTreeline || inShelter || fireBuildDays === null,
         action: () => {
-          const started = startCampfireBuild(ptx, pty, computeCampfireBurnHours());
+          const started = startCampfireBuild(ptx, pty, campfireBurnHours(stats.daysTraveled));
           if (!started) hud.flash("Not enough timber here to start a fire.");
         },
       },
@@ -2063,83 +2069,13 @@ function findAdjacentLandTile(
   return findFreeTile(tx, ty, true);
 }
 
-// Campfire build time: 15 minutes under ideal conditions (clear/overcast/fog
-// weather, plenty of standing timber in the local biome), scaled up by
-// weather and scarce timber. The two multipliers stack (rain + scarce timber
-// is worse than either alone) — WeatherEvent only ever has one active type,
-// so the worst case is rain × scarce-timber (×4 × ×2.5 = ×10 → 150 min),
-// never rain AND blizzard together.
-const CAMPFIRE_BASE_DAYS = 15 / 60 / 24;
-// Timber availability is read straight off the tile's biome (BIOMES[x].baseResources.timber,
-// 0–9) rather than tracked timber piles — piles are for canoe/shelter material,
-// not fun to manage as a fire-starting gate. Below 1 (water/beach/desert),
-// there's nothing to burn at all. At/above 9 (forest, the richest biome),
-// timber isn't a limiting factor.
-const CAMPFIRE_MIN_TIMBER = 1;
-const CAMPFIRE_IDEAL_TIMBER = 9;
-// Campfire building is a standalone, optional step (see Build > Campfire) —
-// it no longer knows whether the player is about to rest, let alone for how
-// long, so its lifetime is just "long enough to be worth it": 4 hours, or
-// until dawn + a 2-hour buffer, whichever is longer.
-const CAMPFIRE_MIN_BURN_HOURS = 4;
-const CAMPFIRE_DAWN_BURN_BUFFER_HOURS = 2;
-
-// Below this, warmth reads as "Freezing" (see getWarmthLabel's WARMTH_LEVELS) —
-// an unsheltered rest that reaches this wakes the player up early.
-const FREEZING_WARMTH_THRESHOLD = 21;
-
-// Game hours until the next dawn (6 AM) — shared by "Rest Until Dawn" (how
-// long the rest itself takes) and computeCampfireBurnHours (how long a fire
-// built now should last to plausibly still be going at dawn).
-function hoursUntilNextDawn(): number {
-  const frac = stats.daysTraveled % 1;
-  const morning = 6 / 24;
-  const toNextDawnDays = frac < morning ? morning - frac : 1 + morning - frac;
-  return toNextDawnDays * 24;
-}
-
-function computeCampfireBurnHours(): number {
-  return Math.max(CAMPFIRE_MIN_BURN_HOURS, hoursUntilNextDawn() + CAMPFIRE_DAWN_BURN_BUFFER_HOURS);
-}
-
-// Returns null if the biome has nothing to burn at all; otherwise a
-// multiplier from 2.5x (barely enough) down to 1x (plenty).
-function campfireTimberMultiplier(biomeTimber: number): number | null {
-  if (biomeTimber < CAMPFIRE_MIN_TIMBER) return null;
-  if (biomeTimber >= CAMPFIRE_IDEAL_TIMBER) return 1;
-  const t = (biomeTimber - CAMPFIRE_MIN_TIMBER) / (CAMPFIRE_IDEAL_TIMBER - CAMPFIRE_MIN_TIMBER);
-  return 2.5 - t * 1.5;
-}
-
-// Scaled by intensity (1=light, 3=heavy) — light rain barely slows things
-// down; heavy rain is the full ×4 called out in the spec. Thunderstorms use
-// the same curve as rain (both are heavy rain at their core); blizzards get
-// their own, lighter curve topping out at ×3.
-const CAMPFIRE_RAIN_MULT_BY_INTENSITY     = [1.3, 2.2, 4] as const;
-const CAMPFIRE_BLIZZARD_MULT_BY_INTENSITY = [1.2, 2,   3] as const;
-function campfireWeatherMultiplier(resolvedType: string, intensity: 1 | 2 | 3): number {
-  const i = intensity - 1;
-  if (resolvedType === "blizzard") return CAMPFIRE_BLIZZARD_MULT_BY_INTENSITY[i];
-  if (resolvedType === "rain" || resolvedType === "thunderstorm") return CAMPFIRE_RAIN_MULT_BY_INTENSITY[i];
-  return 1;
-}
-
-// Null return means "impossible" (biome has no timber at all, e.g. desert/
-// beach/water) — caller decides how to handle that rather than this function
-// silently picking a fallback.
+// Game days a campfire takes to build here, or null if there's nothing to burn.
 function computeCampfireBuildDays(tx: number, ty: number): number | null {
-  const biome = getBiome(
-    sampleElevation(tx, ty, elevation),
-    sampleMoisture(tx, ty, moisture),
-    sampleRiver(tx, ty, river),
-    sampleLake(tx, ty, river),
-  );
-  const timberMult = campfireTimberMultiplier(BIOMES[biome].baseResources.timber);
-  if (timberMult === null) return null;
   const event = weatherSystem.getCurrentEvent(stats.daysTraveled);
-  const resolved = resolveWeatherForTemp(event, ambientTempAt(tx, ty));
-  const weatherMult = campfireWeatherMultiplier(resolved.type, resolved.intensity);
-  return CAMPFIRE_BASE_DAYS * timberMult * weatherMult;
+  return campfireBuildDays(
+    getBiomeAt(tx, ty) as Biome,
+    resolveWeatherForTemp(event, ambientTempAt(tx, ty)),
+  );
 }
 
 // Starts a timed campfire build at (tx, ty) — the structure lands on the
@@ -2147,7 +2083,7 @@ function computeCampfireBuildDays(tx: number, ty: number): number | null {
 // player must stay on (tx, ty) itself for the build to continue (see the
 // buildTileX/Y check in tick()). burnHours is how long the fire stays lit
 // once built (fixed at start, not tracked via timber piles or fuel) — see
-// computeCampfireBurnHours. Campfire-building is a standalone Build-menu
+// campfireBurnHours() in survival.ts. Campfire-building is a standalone Build-menu
 // action now, independent of Rest; it doesn't chain into anything.
 function startCampfireBuild(tx: number, ty: number, burnHours: number): boolean {
   const days = computeCampfireBuildDays(tx, ty);
@@ -2175,14 +2111,7 @@ function startCampfireBuild(tx: number, ty: number, burnHours: number): boolean 
 function beginRest(tx: number, ty: number, durationDays: number, inShelter: boolean, isUntilDawn: boolean) {
   autoDropCanoe(tx, ty);
   const sleepingInTent = isUntilDawn && !inShelter && structures.isWarmed(tx, ty);
-  stats.activeAction = {
-    id: "rest",
-    label: "Resting",
-    durationDays,
-    progressDays: 0,
-    energyMultiplier: inShelter ? 8 : 1.5,
-    sleepingInTent,
-  };
+  stats.activeAction = createRestAction(durationDays, inShelter, sleepingInTent);
 }
 
 // Find the nearest non-water, unoccupied tile within 2 squares to drop a canoe.
@@ -2934,8 +2863,6 @@ function tick() {
   const biomeProps = BIOMES[currentBiome];
   const inWater =
     currentBiome === "deep_water" || currentBiome === "shallow_water";
-  const usingCanoe = inWater && stats.canoes > 0;
-  const carryingCanoe = !inWater && stats.canoes > 0;
   const inShelter = structures.playerInCompletedShelter(tx, ty) || stats.activeAction?.sheltered === true;
   if (inShelter && !prevInShelter) autoDropCanoe(tx, ty);
   prevInShelter = inShelter;
@@ -2943,11 +2870,6 @@ function tick() {
   const currentWeather = weatherSystem.getCurrentEvent(stats.daysTraveled);
   const resolvedWeather = resolveWeatherForTemp(currentWeather, currentTemp);
   const weatherEffects = getWeatherEffects(resolvedWeather);
-  // Low morale saps energy — small speed penalty below the "Weary" threshold.
-  const moraleMult = stats.morale < 40 ? 0.85 : 1;
-  const cramponsMult = stats.crampons > 0 && (currentBiome === 'mountains' || currentBiome === 'hills') ? 1.5 : 1;
-  const nightBootsMult = stats.nightBoots > 0 && !isDaylight(stats.daysTraveled) && !usingCanoe ? 1.5 : 1;
-
   // Slope penalty: uphill land movement is slower and costs more energy.
   let slopeMult = 1;
   if (!inWater) {
@@ -2967,32 +2889,13 @@ function tick() {
   // wide stretch of shallow water this way is slow going, not a free option.
   const wadeRadius = stats.hipWaders > 0 ? 3 : 1;
   const deepWading =
-    inWater && !usingCanoe && currentBiome === 'shallow_water' &&
+    currentBiome === 'shallow_water' && stats.canoes === 0 &&
     !canWadeShallowWater(wadeRadius, (ddx, ddy) => isWaterBiome(tx + ddx, ty + ddy));
-  const DEEP_WADE_SPEED_MULT = 0.20;
-  const deepWadeMult = deepWading ? DEEP_WADE_SPEED_MULT : 1;
 
-  const effectiveSpeed =
-    (usingCanoe
-      ? 1.5
-      : biomeProps.speedMultiplier * (carryingCanoe ? 0.45 : 1)) *
-    getWeightMultiplier(stats) *
-    weatherEffects.moveMult *
-    moraleMult *
-    cramponsMult *
-    nightBootsMult *
-    slopeMult *
-    deepWadeMult;
-
-  // Canoeing is easy; portaging is exhausting; uphill drains extra energy.
-  const slopeEnergyMult = inWater ? 1 : Math.max(1, 2 - slopeMult);
-  const effectiveBiome = usingCanoe
-    ? { ...biomeProps, energyDrainPerTile: 0.1 }
-    : carryingCanoe
-      ? { ...biomeProps, energyDrainPerTile: biomeProps.energyDrainPerTile * 2.75 * slopeEnergyMult }
-      : slopeEnergyMult > 1
-        ? { ...biomeProps, energyDrainPerTile: biomeProps.energyDrainPerTile * slopeEnergyMult }
-        : biomeProps;
+  const {
+    usingCanoe, carryingCanoe, speed: effectiveSpeed, effectiveBiome,
+    moraleMult, cramponsMult, nightBootsMult,
+  } = getTravel(stats, currentBiome, weatherEffects, { slopeMult, deepWading });
 
   // Debug panel update
   if (debugPanel.isVisible()) {
