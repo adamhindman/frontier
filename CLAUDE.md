@@ -270,7 +270,7 @@ A separate page, in progress, that renders the same world in first-person 3D. Th
 - `environment.ts`, `weatherFx.ts`, `campfires.ts`, `trees.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
 - `save.ts` — own autosave key per seed, independent of the 2D save.
 
-Position is continuous tile space rather than tile steps. The game is paused whenever the mouse isn't captured. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
+Position is continuous tile space rather than tile steps. The cursor stays visible: dragging looks around, and M toggles captured-mouse look. Losing window focus pauses. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
 
 Not yet ported: canoes, structures other than campfires, quests, survey, animals, hunting, settlements.
 

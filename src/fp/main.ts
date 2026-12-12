@@ -67,7 +67,7 @@ if (params.has('hour')) expedition.hour = num('hour', 9);
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();
 scene.add(fires.group);
-const hud = createHud(expedition);
+const hud = createHud(expedition, { act: code => { if (player.fly) hud.say('Land first (F).'); else act(code); }, pause: () => setPaused(true) });
 
 function applyWeatherSetting() {
   const [, type, intensity] = settings.weather.match(/^([a-z]+)([1-3])?$/) ?? [];
@@ -107,8 +107,13 @@ function floorHeight(x: number, y: number) {
 const keys = new Set<string>();
 const overlay = document.getElementById('start')!;
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey) return;
+  if (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement) return;
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (!e.repeat && e.code === 'KeyP') setPaused(!paused);
+  else if (!e.repeat && e.code === 'Escape') {
+    if (!paused && expedition.action) expedition.cancelAction();
+    else setPaused(!paused);
+  }
   if (isPaused()) return;
   if (!e.repeat) act(e.code);
   keys.add(e.code);
@@ -117,11 +122,15 @@ addEventListener('keyup', e => {
   // macOS never sends keyup for keys released while Cmd is held.
   if (e.key === 'Meta') keys.clear(); else keys.delete(e.code);
 });
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { if (!autorun) setPaused(true); });
 
 function act(code: string) {
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
-  if (player.fly) return;
+  if (code === 'KeyM') { toggleMouseLook(); return; }
+  const id = { KeyG: 'forage', KeyC: 'build_campfire', KeyR: 'rest' }[code];
+  if (!id || player.fly) return;
+  // The same key or button again stops the action.
+  if (expedition.action?.id === id) { expedition.cancelAction(); return; }
   const { x, y } = player;
   let refusal: string | null = null;
   if (code === 'KeyG') refusal = expedition.startForage(x, y);
@@ -133,21 +142,46 @@ function act(code: string) {
   if (refusal) hud.say(refusal);
 }
 
-// Runs only while the mouse is captured, so Esc or switching away pauses.
 let dead = false;
-const isPaused = () => dead || (!autorun && !document.pointerLockElement);
+let paused = !autorun;
+const isPaused = () => dead || paused;
 
-overlay.addEventListener('click', () => renderer.domElement.requestPointerLock());
-renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock());
-document.addEventListener('pointerlockchange', () => {
-  overlay.hidden = dead || !!document.pointerLockElement;
-  gui.show(!document.pointerLockElement);
-  if (!document.pointerLockElement) { keys.clear(); persist(); }
-});
-document.addEventListener('mousemove', e => {
-  if (!document.pointerLockElement) return;
-  yaw  -= e.movementX * 0.0022;
-  pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.55, 1.55);
+function setPaused(on: boolean) {
+  if (dead) return;
+  paused = on;
+  overlay.hidden = !on;
+  gui.show(on);
+  if (!on) return;
+  keys.clear();
+  document.exitPointerLock();
+  persist();
+}
+overlay.addEventListener('click', () => setPaused(false));
+
+// Looking around: hold any mouse button on the world and drag. M captures the
+// mouse instead, so it looks without dragging, until M or Esc.
+const view = renderer.domElement;
+const DRAG_LOOK = 0.004, FREE_LOOK = 0.0022; // radians per pixel
+const TURN_SPEED = 1.9;                       // radians per second, arrow keys
+
+function look(e: MouseEvent, sensitivity: number) {
+  yaw  -= e.movementX * sensitivity;
+  pitch = THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
+}
+function toggleMouseLook() {
+  if (document.pointerLockElement) document.exitPointerLock();
+  // Browsers refuse a new capture for a moment after Esc.
+  else Promise.resolve(view.requestPointerLock()).catch(() => hud.say('Press M again to capture the mouse.'));
+}
+view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); view.classList.add('dragging'); });
+for (const type of ['pointerup', 'pointercancel'] as const) {
+  view.addEventListener(type, () => view.classList.remove('dragging'));
+}
+view.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('pointermove', e => {
+  if (isPaused()) return;
+  if (document.pointerLockElement) look(e, FREE_LOOK);
+  else if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
 });
 
 // --- Tuning panel ---
@@ -184,7 +218,8 @@ const held = (...codes: string[]) => (codes.some(c => keys.has(c)) ? 1 : 0);
 
 function move(dt: number) {
   const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
-  const strafe  = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
+  const strafe  = held('KeyD') - held('KeyA');
+  yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
 
@@ -232,6 +267,7 @@ addEventListener('pagehide', persist);
 function die() {
   dead = true; // also stops persist(), so the last autosave survives
   document.exitPointerLock();
+  keys.clear();
   const restart = () => { deleteFirstPerson(seed); location.reload(); };
   hud.showDeath(loadFirstPerson(seed) ? () => location.reload() : null, restart);
 }

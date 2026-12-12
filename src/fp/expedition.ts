@@ -98,11 +98,21 @@ export class Expedition {
 
   // ── Actions. Each returns a message to show, or null. ──
 
-  startRest(x: number, y: number): string | null {
-    const blocked = this.campBlocked(x, y, 'rest');
+  // Why you can't rest or build a fire here, or null if you can.
+  restRefusal(x: number, y: number): string | null {
+    return this.campBlocked(x, y, 'rest') ?? this.tooColdToSleep(x, y);
+  }
+
+  fireRefusal(x: number, y: number): string | null {
+    const blocked = this.campBlocked(x, y, 'build a fire');
     if (blocked) return blocked;
-    const tooCold = this.tooColdToSleep(x, y);
-    if (tooCold) return tooCold;
+    const { biome, weather } = this.conditions(x, y);
+    return campfireBuildDays(biome, weather) === null ? 'There’s nothing to burn here.' : null;
+  }
+
+  startRest(x: number, y: number): string | null {
+    const refusal = this.restRefusal(x, y);
+    if (refusal) return refusal;
     // After dark, sleep until morning. By day, take a two-hour break.
     const night = !isDaylight(this.stats.daysTraveled);
     this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false, false));
@@ -116,12 +126,11 @@ export class Expedition {
 
   // (fx, fy) is where the fire goes; (x, y) is where the player stands.
   startCampfire(x: number, y: number, fx: number, fy: number): string | null {
-    const blocked = this.campBlocked(x, y, 'build a fire');
-    if (blocked) return blocked;
+    const refusal = this.fireRefusal(x, y);
+    if (refusal) return refusal;
     if (this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
     const { biome, weather } = this.conditions(x, y);
-    const days = campfireBuildDays(biome, weather);
-    if (days === null) return 'There’s nothing to burn here.';
+    const days = campfireBuildDays(biome, weather)!; // fireRefusal() ruled out null
     this.begin(x, y, { id: 'build_campfire', label: 'Building campfire', durationDays: days, progressDays: 0 });
     this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24 });
     return null;
@@ -203,7 +212,7 @@ export class Expedition {
   }
 
   // Properties of the water in reach, if any: foraging there means fishing.
-  private waterside(x: number, y: number) {
+  waterside(x: number, y: number) {
     for (let i = -1; i < 8; i++) {
       const a = i * Math.PI / 4, r = i < 0 ? 0 : FISHING_REACH;
       const biome: Biome = this.terrain.biomeOf(this.terrain.sample(x + Math.cos(a) * r, y + Math.sin(a) * r));

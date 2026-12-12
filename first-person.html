@@ -8,7 +8,8 @@
       * { margin: 0; padding: 0; box-sizing: border-box; }
       [hidden] { display: none !important; }
       body { overflow: hidden; background: #000; font: 14px/1.5 ui-monospace, Menlo, monospace; color: #fff; }
-      canvas { display: block; }
+      canvas { display: block; cursor: grab; touch-action: none; }
+      canvas.dragging { cursor: grabbing; }
       #edges, #asleep { position: fixed; inset: 0; pointer-events: none; }
       #asleep { background: radial-gradient(#0003, #000c); opacity: 0; transition: opacity 0.6s; }
       #hud { position: fixed; inset: 16px; pointer-events: none; text-shadow: 0 1px 3px #000c; }
@@ -21,7 +22,13 @@
       #hud i { display: block; height: 6px; border-radius: 3px; background: #fff3; overflow: hidden; }
       #hud b { display: block; height: 100%; background: #f1e8d4; }
       #vitals .low b { background: #ff6f4e; }
-      #keys { position: absolute; right: 0; bottom: 0; text-align: right; }
+      #actions { position: absolute; right: 0; bottom: 0; display: flex; gap: 8px; }
+      #hud button { pointer-events: auto; padding: 10px 14px; background: #0008; }
+      #hud button:hover { background: #000b; }
+      #hud button.active { background: #f1e8d4; color: #222; text-shadow: none; }
+      #hud button.unavailable { color: #fff7; }
+      #pause { position: absolute; top: 0; right: 0; }
+      kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
       #centre { position: absolute; bottom: 18%; left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
       #messages { display: grid; gap: 4px; font-size: 16px; }
       #action { display: grid; gap: 6px; min-width: 260px; }
@@ -44,13 +51,15 @@
         <div id="action" hidden><span></span><i><b></b></i></div>
       </div>
       <div id="vitals"></div>
-      <div id="keys">G forage<br />C campfire<br />R rest<br />Shift run</div>
+      <button id="pause"><kbd>P</kbd>Pause</button>
+      <div id="actions"></div>
     </div>
     <div id="start" class="cover">
       <h1>Click to explore</h1>
-      <p>Mouse to look · WASD or arrows to walk · Shift to run</p>
+      <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
+      <p>M to look without dragging (M or Esc to get the cursor back)</p>
       <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
-      <p>Esc to pause and use the tuning panel · F to fly (Space up, C down)</p>
+      <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>
     </div>
     <div id="death" class="cover" hidden>

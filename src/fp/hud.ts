@@ -1,7 +1,7 @@
 // First-person HUD: vitals, clock and weather, prompts and messages. Markup and
 // styles live in first-person.html.
 
-import { getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL, MILES_PER_TILE } from '../playerStats';
+import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL, MILES_PER_TILE } from '../playerStats';
 import { formatTime } from '../survival';
 import { compassLabel } from '../worldQueries';
 import { getSeasonLabel, weatherLabel } from '../weather';
@@ -17,7 +17,32 @@ export interface HudState {
   flying: boolean;
 }
 
-export function createHud(expedition: Expedition) {
+export interface HudControls {
+  act(code: string): void; // same codes as the keyboard
+  pause(): void;
+}
+
+export function createHud(expedition: Expedition, controls: HudControls) {
+  const button = (key: string, id: string) => {
+    const el = document.createElement('button');
+    el.innerHTML = `<kbd>${key}</kbd><span></span>`;
+    // Keep focus off the button, or Space would press it again.
+    el.addEventListener('mousedown', e => e.preventDefault());
+    el.addEventListener('click', () => controls.act(`Key${key}`));
+    $('actions').append(el);
+    const text = el.querySelector('span')!;
+    return (label: string, refusal: string | null) => {
+      const active = expedition.action?.id === id;
+      text.textContent = active ? 'Stop' : label;
+      el.classList.toggle('active', active);
+      // Dimmed but still clickable: clicking explains why not.
+      el.classList.toggle('unavailable', !active && refusal !== null);
+      el.title = refusal ?? '';
+    };
+  };
+  const forage = button('G', 'forage'), campfire = button('C', 'build_campfire'), rest = button('R', 'rest');
+  $('pause').addEventListener('click', controls.pause);
+
   const vitals = $('vitals');
   const bar = (label: string) => {
     const row = document.createElement('div');
@@ -53,7 +78,7 @@ export function createHud(expedition: Expedition) {
       progress.hidden = !action;
       if (action) {
         const finite = Number.isFinite(action.durationDays);
-        progress.querySelector('span')!.textContent = `${action.label}… (move to stop)`;
+        progress.querySelector('span')!.textContent = `${action.label}…`;
         (progress.querySelector('i') as HTMLElement).hidden = !finite;
         if (finite) progress.querySelector('b')!.style.width = `${100 * action.progressDays / action.durationDays}%`;
       }
@@ -67,6 +92,11 @@ export function createHud(expedition: Expedition) {
       food(stats.food / FOOD_CAPACITY_LBS, `${stats.food.toFixed(1)} lb`);
       water(stats.water / WATER_CAPACITY_GAL, `${stats.water.toFixed(1)} gal`);
       morale(stats.morale / 100, getMoraleLabel(stats.morale));
+
+      const grounded = s.flying ? 'Land first (F).' : null;
+      forage(expedition.waterside(s.x, s.y) ? 'Fish' : 'Forage', grounded);
+      campfire('Campfire', grounded ?? expedition.fireRefusal(s.x, s.y));
+      rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
       const dx = s.x - s.startX, dy = s.y - s.startY, miles = Math.hypot(dx, dy) * MILES_PER_TILE;
