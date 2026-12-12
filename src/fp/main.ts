@@ -4,14 +4,15 @@
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
-// (a site id such as ruins_0 or capital: start beside it) and away (metres).
+// (a site or feature id such as ruins_0, capital, route_turn: start beside it)
+// and away (metres), gallery (line up every kind of landmark).
 
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
-import { createTerrain, findStart } from './terrain';
+import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees } from './trees';
 import { Environment, createGroundMaterial, createWaterMaterial } from './environment';
@@ -21,6 +22,9 @@ import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
 import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
+import { KINDS, Landmarks, kindOf, type Landmark } from './landmarks';
+import { LandmarkModels } from './landmarkModels';
+import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { randomRuinName } from '../ruins';
@@ -39,7 +43,7 @@ const num = (key: string, fallback: number) => {
 const seed = params.get('seed') ?? localStorage.getItem('lastSeed') ?? SEED;
 
 const settings = {
-  metresPerTile: num('mpt', 6),
+  metresPerTile: num('mpt', METRES_PER_TILE),
   verticalScale: num('vs', 1),
   walkSpeed: 8,        // m/s before biome, load and slope; about 6 with a full pack
   viewDistance: 3200,  // metres
@@ -62,8 +66,10 @@ scene.add(world);
 
 const terrain = createTerrain(seed);
 const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
-const ruins   = new RuinSites(seed);
-const trees   = new Trees(terrain, world.scale, (x, y) => ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile));
+const solids  = new Solids();
+const ruins   = new RuinSites(seed, solids);
+const trees   = new Trees(terrain, world.scale, (x, y) =>
+  ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y));
 const env     = new Environment(scene);
 world.add(ground.group, trees.group);
 scene.add(ruins.group);
@@ -91,15 +97,31 @@ function applyWeatherSetting() {
 const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
 const journey = new Journey(
   terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey);
+const landmarks = new Landmarks(terrain, seed, params.has('gallery') ? gallery() : journey.route?.landmarks ?? [], journey.reserved, journey.start);
+const landmarkModels = new LandmarkModels(landmarks, solids);
+scene.add(landmarkModels.group);
+
+// One of everything, in rows north of the start by how far off they're meant to be seen.
+function gallery(): Landmark[] {
+  const rows = { near: { y: 8, gap: 4 }, mid: { y: 22, gap: 9 }, far: { y: 75, gap: 22 } };
+  return Object.entries(rows).flatMap(([reach, { y, gap }]) => {
+    const all = KINDS.filter(k => kindOf(k).reach === reach).flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
+    return all.map((l, i) => ({ ...l, id: `gallery:${l.kind}:${l.variant}`, rot: 0, x: num('x', start.x) + (i - (all.length - 1) / 2) * gap, y: num('y', start.y) - y }));
+  });
+}
+
 const hud = createHud(expedition, journey, {
-  act: code => { if (player.fly && code !== 'KeyQ' && code !== 'KeyL') hud.say('Land first (F).'); else act(code); },
+  act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   rename: id => { void namePlace(id); },
 });
 const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y), eye: 0, feet: 0, fly: params.has('fly') };
 {
-  const site = journey.sites.find(s => s.id === params.get('near'));
-  if (site) { player.x = site.tile.tileX; player.y = site.tile.tileY + num('away', 60) / settings.metresPerTile; }
+  const id = params.get('near');
+  const site = [
+    ...journey.sites.map(s => ({ id: s.id, x: s.tile.tileX, y: s.tile.tileY })), ...journey.route?.landmarks ?? [],
+  ].find(s => s.id === id);
+  if (site) { player.x = site.x; player.y = site.y + num('away', 60) / settings.metresPerTile; }
 }
 let yaw   = params.has('yaw') || !save ? -THREE.MathUtils.degToRad(num('yaw', 0)) : save.yaw; // URL yaw is a compass bearing
 let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
@@ -110,7 +132,7 @@ function floorHeight(x: number, y: number) {
     ? Math.max(s.height * settings.verticalScale + EYE_HEIGHT, s.waterLevel * settings.verticalScale + SWIM_EYE)
     : s.height * settings.verticalScale + EYE_HEIGHT;
   // Standing on stonework, if there's any underfoot within a step's reach.
-  const stone = ruins.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
+  const stone = solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
 }
 
@@ -137,6 +159,7 @@ addEventListener('blur', () => { if (!autorun) setPaused(true); });
 
 function act(code: string) {
   if (code === 'KeyQ') { hud.toggleJournal(); return; }
+  if (code === 'KeyN') { hud.toggleCompass(); return; }
   if (code === 'KeyL') { toggleLantern(); return; }
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
   if (code === 'KeyM') { toggleMouseLook(); return; }
@@ -156,7 +179,7 @@ function act(code: string) {
   if (code === 'KeyC') {
     const reach = FIRE_DISTANCE / settings.metresPerTile;
     const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
-    refusal = ruins.floorAt(fx * m, fy * m, Infinity) !== null || ruins.floorAt(x * m, y * m, player.feet) !== null
+    refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null
       ? 'Build your fire on open ground, away from the stonework.'
       : expedition.startCampfire(x, y, fx, fy);
   }
@@ -244,6 +267,7 @@ function describeTarget(): string {
   const hit = groundUnder();
   if (!hit) return '';
   const s = terrain.sample(hit.x / settings.metresPerTile, hit.z / settings.metresPerTile);
+  if (journey.directions) return terrain.biomeOf(s).replace('_', ' ');
   const miles = hit.distance / settings.metresPerTile * MILES_PER_TILE;
   return `${terrain.biomeOf(s).replace('_', ' ')} · ${miles.toFixed(1)} mi · ${Math.max(0, Math.round((s.elev - 0.42) / 0.58 * 14400)).toLocaleString()} ft`;
 }
@@ -273,10 +297,12 @@ async function nameSpot(screenX: number, screenY: number) {
 }
 
 // Names over known places: everything in sight through the glass, and nearby or
-// sought-after ones while walking.
+// sought-after ones while walking. While there are directions to follow, only
+// through the glass and without distances, so they don't do the navigating.
 const LABEL_RANGE = 900; // metres
 function labelsInView(): Label[] {
-  const surveying = isSurveying(), labels: Label[] = [];
+  const surveying = isSurveying(), labels: Label[] = [], guided = journey.directions !== null;
+  if (guided && !surveying) return labels;
   const quest = journey.destination;
   for (const p of journey.places) {
     if (p.known === 'rumoured') continue;
@@ -286,9 +312,10 @@ function labelsInView(): Label[] {
     if (distance > (surveying || p === quest ? sightRange() : Math.min(LABEL_RANGE, sightRange())) || distance < 12) continue;
     const screen = at.clone().project(camera);
     if (screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1) continue;
+    if (guided && !canSee(camera.position, at, groundAt)) continue;
     const miles = distance / settings.metresPerTile * MILES_PER_TILE;
     labels.push({
-      id: p.id, text: `${p.name} · ${miles.toFixed(1)} mi`, editable: !p.fixed,
+      id: p.id, text: guided ? p.name : `${p.name} · ${miles.toFixed(1)} mi`, editable: !p.fixed,
       x: (screen.x + 1) / 2 * innerWidth, y: (1 - screen.y) / 2 * innerHeight,
     });
   }
@@ -317,10 +344,16 @@ overlay.addEventListener('click', () => {
       title: 'The lost capital', confirm: 'Begin expedition',
       text: [
         'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
-        `Find and name four ruins to learn where it lies. The first are ${journey.activeQuests[0].description}.`.replace('are About', 'are about'),
-        'Climb to high ground and survey (V) to take a bearing, and to spot ruins from afar.',
+        ...journey.directions ? [
+          'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
+          ...journey.directions,
+          'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it.',
+        ] : [
+          `Find and name four ruins to learn where it lies. The first are ${journey.activeQuests[0].description}.`.replace('are About', 'are about'),
+          'Climb to high ground and survey (V) to take a bearing, and to spot ruins from afar.',
+        ],
       ],
-    });
+    }).then(() => hud.toggleJournal());
   }
 });
 let introShown = false;
@@ -368,7 +401,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -427,7 +460,7 @@ function move(dt: number) {
     }
     const stepX = dx * speed * dt / settings.metresPerTile, stepY = dy * speed * dt / settings.metresPerTile;
     const blocked = (x: number, y: number) =>
-      !player.fly && ruins.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
+      !player.fly && solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
     // Slide along walls by trying each axis alone. Never trap someone already inside one.
     if (!blocked(player.x + stepX, player.y + stepY) || blocked(player.x, player.y)) { player.x += stepX; player.y += stepY; }
     else if (!blocked(player.x + stepX, player.y)) player.x += stepX;
@@ -489,6 +522,7 @@ function tick(now: number) {
 
   ground.update(player.x, player.y, 5);
   if (settings.trees) trees.update(player.x, player.y, 2);
+  landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, groundAt);
 
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
   camera.rotation.set(pitch, yaw, 0);

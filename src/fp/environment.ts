@@ -26,6 +26,17 @@ const uniforms = {
   uNight:   { value: 0 },
 };
 
+// Strangely coloured hillsides: centre x, z, radius (metres) and pattern
+// (0 patch, 1 ring, 2 stripes). Radius 0 is an unused slot.
+const hillsides = { value: Array.from({ length: 8 }, () => new THREE.Vector4()) };
+
+export function setHillsides(list: { x: number; z: number; radius: number; pattern: number }[]) {
+  hillsides.value.forEach((v, i) => {
+    const h = list[i];
+    if (h) v.set(h.x, h.z, h.radius, h.pattern); else v.set(0, 0, 0, 0);
+  });
+}
+
 // Passes world position and world normal to the fragment shader. The normal is
 // divided by the model scale because the terrain group is scaled non-uniformly.
 function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }) {
@@ -68,11 +79,26 @@ export function createGroundMaterial(): THREE.Material {
   mat.onBeforeCompile = shader => {
     addWorldVaryings(shader);
     addHorizonFog(shader);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.uniforms.uHillsides = hillsides;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 uHillsides[8];')
+      .replace('#include <color_fragment>', `#include <color_fragment>
       // Bare rock on steep slopes, with a ragged edge.
       float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
       float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
+      for (int i = 0; i < 8; i++) {
+        vec4 h = uHillsides[i];
+        if (h.z <= 0.0) continue;
+        vec2 d = (vWPos.xz - h.xy) / h.z;
+        float r = length(d) + (vnoise(vWPos.xz * 0.12) - 0.5) * 0.14;
+        if (r > 1.1) continue;
+        float inside = smoothstep(1.0, 0.93, r);
+        if (h.w > 1.5) inside *= smoothstep(-0.15, 0.1, sin((d.x * 0.6 + d.y * 0.8) * 14.0)); // stripes
+        else if (h.w > 0.5) inside *= smoothstep(0.62, 0.68, r);                              // ring
+        vec3 tint = h.w > 1.5 ? vec3(0.30, 0.07, 0.45) : h.w > 0.5 ? vec3(0.85, 0.84, 0.78) : vec3(0.36, 0.03, 0.02);
+        diffuseColor.rgb = mix(diffuseColor.rgb, tint, inside * 0.92);
+      }
       // Brightness detail at several scales; the finest fade out before they shimmer.
       float detail = (vnoise(vWPos.xz * 0.02) - 0.5) * 0.30 + (grain(vWPos.xz * 0.2) - 0.5) * 0.35;
       detail += (grain(vWPos.xz * 1.7) - 0.5) * 0.45 * resolved(vWPos.xz * 3.6);

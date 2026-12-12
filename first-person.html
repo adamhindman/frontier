@@ -35,6 +35,17 @@
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
       #goals, #places { display: grid; gap: 8px; }
+      #letter { display: grid; gap: 10px; padding: 14px 16px; background: #e9dcc0; color: #3a2c1c; font: 15px/1.5 Georgia, serif; text-shadow: none; border-radius: 3px; }
+      #compass { position: absolute; left: 50%; bottom: -8px; width: 210px; transform: translateX(-50%); filter: drop-shadow(0 3px 8px #000a); }
+      #compass text { text-shadow: none; }
+      #compass .face { fill: #efe4ca; stroke: #8a6a33; stroke-width: 6; }
+      #compass line { stroke: #3a2c1c; stroke-width: 1.5; }
+      #compass path { fill: #6b5f50; }
+      #compass path.needle { fill: #b3261e; }
+      #compass text { font: 600 20px Georgia, serif; fill: #3a2c1c; text-anchor: middle; }
+      #compass text.minor { font-size: 12px; }
+      #compass text.north { fill: #b3261e; }
+      #compass .sight { fill: #ffd98a; stroke: #3a2c1c; stroke-width: 1; }
       #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
       .label { position: absolute; top: 0; left: 0; padding: 4px 10px !important; border: 0; border-bottom: 2px solid #ffd98a; border-radius: 3px 3px 0 0; background: #0009; white-space: nowrap; }
       button.label { pointer-events: auto; }
@@ -43,9 +54,9 @@
       #spyglass div { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px #000; }
       #reading { top: 14%; font-size: 17px; }
       #target { top: calc(50% + 22px); }
-      #hint { bottom: 12%; opacity: 0.8; }
+      #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
-      #centre { position: absolute; bottom: 18%; left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
+      #centre { position: absolute; bottom: max(18%, 220px); left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
       #messages { display: grid; gap: 4px; font-size: 16px; }
       #action { display: grid; gap: 6px; min-width: 260px; }
       .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
@@ -77,13 +88,16 @@
         <button id="name" hidden><kbd>E</kbd><span></span></button>
         <div id="action" hidden><span></span><i><b></b></i></div>
       </div>
+      <svg id="compass" viewBox="-100 -112 200 212" hidden><g id="compass-card"></g><path class="sight" d="M0 -90 L-8 -110 L8 -110 Z"/></svg>
       <div id="vitals"></div>
       <div id="menu">
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
+        <button id="compass-button"><kbd>N</kbd>Compass</button>
         <button id="journal-button"><kbd>Q</kbd>Journal</button>
         <button id="pause"><kbd>P</kbd>Pause</button>
       </div>
       <div id="journal" hidden>
+        <div id="letter" hidden></div>
         <h2>Goal</h2><div id="goals"></div><div id="clues"></div>
         <h2>Known places</h2><div id="places"></div>
       </div>
@@ -94,7 +108,7 @@
       <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
       <p>M to look without dragging (M or Esc to get the cursor back)</p>
       <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
-      <p>V to survey with your spyglass · Q for your journal</p>
+      <p>V to survey with your spyglass · N for your compass · Q for your journal</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>
     </div>

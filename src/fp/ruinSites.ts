@@ -6,39 +6,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Tile } from '../ruins';
 import { createModelMaterial } from './environment';
+import { randomFrom } from './landmarks';
+import { Solids, turn, type Block } from './solids';
 
-const STEP_UP = 0.65;     // tallest ledge you can walk up
-const HEADROOM = 1.8;
-const BODY_RADIUS = 0.3;
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
-interface Block {
-  x: number; z: number;   // centre, world metres
-  rot: number;            // about the vertical axis
-  w: number; d: number;   // footprint
-  y0: number; y1: number; // bottom and top
-  round?: boolean;        // draw as a column
-}
-
-interface Site { blocks: Block[]; mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number }
+interface Site { mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number }
 
 export interface SiteSpec { id: string; tile: Tile; isCapital: boolean }
 type Ground = (x: number, z: number) => number; // terrain height at a world position
-
-function rngFor(text: string): () => number {
-  let s = 2166136261;
-  for (let i = 0; i < text.length; i++) s = Math.imul(s ^ text.charCodeAt(i), 16777619);
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Local offset to world, matching THREE's rotateY.
-const turn = (x: number, z: number, rot: number) =>
-  [x * Math.cos(rot) + z * Math.sin(rot), -x * Math.sin(rot) + z * Math.cos(rot)] as const;
 
 function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Block[] {
   const blocks: Block[] = [];
@@ -158,30 +134,25 @@ function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): 
   return mesh;
 }
 
-// Whether a point is over a block, grown by margin.
-function over(b: Block, x: number, z: number, margin: number): boolean {
-  const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
-  return Math.abs(lx) <= b.w / 2 + margin && Math.abs(lz) <= b.d / 2 + margin;
-}
-
 export class RuinSites {
   readonly group = new THREE.Group();
   private sites = new Map<string, Site>();
   private material = createModelMaterial(2.2); // or big shaded walls go nearly black
 
-  constructor(private seed: string) {}
+  constructor(private seed: string, private solids: Solids) {}
 
   // Builds any sites that don't exist yet.
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
     for (const { id, tile, isCapital } of specs) {
       if (this.sites.has(id)) continue;
-      const rand = rngFor(`${this.seed}:${id}`);
+      const rand = randomFrom(`${this.seed}:${id}`);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
       const blocks = layOut(x, z, isCapital, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);
       this.group.add(mesh);
+      this.solids.add(id, x, z, blocks);
       this.sites.set(id, {
-        blocks, mesh, centre: new THREE.Vector3(x, ground(x, z), z),
+        mesh, centre: new THREE.Vector3(x, ground(x, z), z),
         radius: Math.max(...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d))),
         top: Math.max(...blocks.map(b => b.y1)),
       });
@@ -189,7 +160,7 @@ export class RuinSites {
   }
 
   clear() {
-    for (const s of this.sites.values()) { this.group.remove(s.mesh); s.mesh.geometry.dispose(); }
+    for (const [id, s] of this.sites) { this.group.remove(s.mesh); s.mesh.geometry.dispose(); this.solids.remove(id); }
     this.sites.clear();
   }
 
@@ -202,27 +173,5 @@ export class RuinSites {
   covers(x: number, z: number, margin = 0): boolean {
     for (const s of this.sites.values()) if (Math.hypot(x - s.centre.x, z - s.centre.z) < s.radius + margin) return true;
     return false;
-  }
-
-  // Highest surface you could stand on here with your feet at `feet`, if any.
-  floorAt(x: number, z: number, feet: number): number | null {
-    let best: number | null = null;
-    for (const b of this.near(x, z)) {
-      if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
-    }
-    return best;
-  }
-
-  blocked(x: number, z: number, feet: number): boolean {
-    for (const b of this.near(x, z)) {
-      if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
-    }
-    return false;
-  }
-
-  private *near(x: number, z: number): Iterable<Block> {
-    for (const s of this.sites.values()) {
-      if (Math.hypot(x - s.centre.x, z - s.centre.z) < s.radius + 2) yield* s.blocks;
-    }
   }
 }

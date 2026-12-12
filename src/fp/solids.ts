@@ -1,0 +1,56 @@
+// Things you can stand on and bump into: lists of upright blocks in world metres.
+
+const STEP_UP = 0.65;     // tallest ledge you can walk up
+const HEADROOM = 1.8;
+const BODY_RADIUS = 0.3;
+
+export interface Block {
+  x: number; z: number;   // centre
+  rot: number;            // about the vertical axis
+  w: number; d: number;   // footprint
+  y0: number; y1: number; // bottom and top
+  round?: boolean;        // draw as a column
+}
+
+interface Entry { blocks: Block[]; x: number; z: number; radius: number }
+
+// Local offset to world, matching THREE's rotateY.
+export const turn = (x: number, z: number, rot: number) =>
+  [x * Math.cos(rot) + z * Math.sin(rot), -x * Math.sin(rot) + z * Math.cos(rot)] as const;
+
+// Whether a point is over a block, grown by margin.
+function over(b: Block, x: number, z: number, margin: number): boolean {
+  const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
+  return Math.abs(lx) <= b.w / 2 + margin && Math.abs(lz) <= b.d / 2 + margin;
+}
+
+export class Solids {
+  private entries = new Map<string, Entry>();
+
+  add(id: string, x: number, z: number, blocks: Block[]) {
+    this.entries.set(id, { blocks, x, z, radius: Math.max(0, ...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d))) });
+  }
+  remove(id: string) { this.entries.delete(id); }
+
+  // Highest surface you could stand on here with your feet at `feet`, if any.
+  floorAt(x: number, z: number, feet: number): number | null {
+    let best: number | null = null;
+    for (const b of this.near(x, z)) {
+      if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
+    }
+    return best;
+  }
+
+  blocked(x: number, z: number, feet: number): boolean {
+    for (const b of this.near(x, z)) {
+      if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
+    }
+    return false;
+  }
+
+  private *near(x: number, z: number): Iterable<Block> {
+    for (const e of this.entries.values()) {
+      if (Math.hypot(x - e.x, z - e.z) < e.radius + 2) yield* e.blocks;
+    }
+  }
+}

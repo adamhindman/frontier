@@ -10,6 +10,7 @@ import { createNoiseGenerators, sampleElevation, sampleMoisture, sampleRiver, sa
 import { getBiome, type Biome } from '../biomes';
 
 const SEA_ELEV = 0.38;
+export const METRES_PER_TILE = 6; // default; adjustable in the tuning panel
 
 export interface TerrainSample {
   height: number;      // ground height, metres

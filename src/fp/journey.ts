@@ -11,12 +11,15 @@ import {
   planRuinsChain, ruinsClue, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
+import { GOOD_SCORE, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
 
 // Miles from start to ruins 0, then ruin to ruin, then on to the capital. The
 // 2D game's legs (25, 125, 150, 200, 500) would take over five hours on foot.
 export const RUINS_LEG_MILES   = [10, 25, 35, 50];
 export const CAPITAL_LEG_MILES = 80;
+
+const ROUTE_TRIALS = 60; // sites for the first ruins to try writing directions to
 
 const FIND_RADIUS_TILES = 7;    // close enough to have found the ruins
 const NAME_RADIUS_TILES = 14;   // capital: anywhere in its sprawl
@@ -49,18 +52,25 @@ export class Journey {
   private ruins: Tile[];
   private quests = new QuestManager({ onComplete: q => { this.completed = q; } });
   private completed: Quest | null = null;
+  private firstRoute: Route | null | undefined;
 
   constructor(
     private terrain: Terrain,
     private stats: PlayerStats,
-    seed: string,
+    private seed: string,
     readonly start: Tile,
     save?: JourneySave,
   ) {
     this.places = save?.places ?? [];
     const saved = (i: number) => this.places.find(p => p.id === `ruins_${i}`);
+    // Directions lead to the first ruins, so prefer a spot they can describe well.
+    let routesToTry = save ? 0 : ROUTE_TRIALS;
+    const suitsDirections = (tileX: number, tileY: number) =>
+      routesToTry-- <= 0 || (planRoute(terrain, seed, start, { tileX, tileY })?.score ?? 0) >= GOOD_SCORE;
     const plan = planRuinsChain({
-      seed, start, legMiles: RUINS_LEG_MILES, isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency), known: saved,
+      seed, start, legMiles: RUINS_LEG_MILES, known: saved,
+      isBlocked: (x, y, from, urgency) =>
+        !this.suitsRuins(x, y, from, urgency) || (from === start && !suitsDirections(x, y)),
     });
     this.ruins = plan.sites;
     this.capital = planCapital({
@@ -80,6 +90,21 @@ export class Journey {
   get activeQuests() { return this.quests.getAll().filter(q => q.status === 'active'); }
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
   get capitalUnlocked() { return this.namedRuins >= RUINS_IN_CHAIN; }
+
+  // The way from camp to the first ruins, or null if it can't be described.
+  get route(): Route | null {
+    if (this.firstRoute === undefined) this.firstRoute = planRoute(this.terrain, this.seed, this.start, this.ruins[0]);
+    return this.firstRoute;
+  }
+
+  // Written directions to follow, while there are any. Only the first leg has
+  // them so far; the rest still uses bearings from surveying.
+  get directions(): string[] | null {
+    return this.activeQuests.some(q => q.id === 'quest_ruins_0') ? this.route?.directions ?? null : null;
+  }
+
+  // Ground other features should keep clear of.
+  get reserved(): Tile[] { return [this.start, ...this.ruins, this.capital]; }
 
   // Ruin sites to draw. The capital is always out there; ruins appear with their quest.
   get sites(): { id: string; tile: Tile; isCapital: boolean }[] {
@@ -177,7 +202,9 @@ export class Journey {
   }
 
   // Records the player's position and takes a rough bearing on the destination.
+  // While following directions there's neither: you work out where you are.
   survey(x: number, y: number, heightMetres: number, hazy: boolean): string {
+    if (this.directions) return '';
     const here = { tileX: x, tileY: y };
     this.stats.hasSurveyed = true;
     this.stats.lastSurveyMiles = milesBetween(this.start, here);
@@ -259,6 +286,9 @@ export class Journey {
       around += far.wet > 0 ? far.waterLevel : far.height;
     }
     if (s.height - around / 8 < 2) return false;
+    // Ruins in plain view of the last stop would make directions pointless.
+    if (urgency < 0.7 && Math.hypot(x - from.tileX, y - from.tileY) < 500
+      && sightline(this.terrain, { x: from.tileX, y: from.tileY }, { x, y }, 24)) return false;
 
     const dist = Math.hypot(x - from.tileX, y - from.tileY), STEP = 4;
     let swim = 0;

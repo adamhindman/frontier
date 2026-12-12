@@ -82,6 +82,7 @@ export function planRuinsChain(opts: {
     if (!isBlocked(tileX, tileY, start, attempt / SITE_ATTEMPTS)) { first = { tileX, tileY }; break; }
   }
 
+  first = known?.(0) ?? first;
   const sites = [first];
   const chainRng = seededRng(seed, 0x5eed);
   let headingDeg = bearingOf(first.tileX - start.tileX, first.tileY - start.tileY);

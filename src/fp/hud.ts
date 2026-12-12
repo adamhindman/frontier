@@ -28,6 +28,19 @@ export interface HudControls {
   rename(placeId: string): void;
 }
 
+// A compass card: N, E, S, W and ticks, drawn around (0, 0).
+function compassCard(): string {
+  let out = '<circle r="96" class="face"/>';
+  for (let a = 0; a < 360; a += 7.5) {
+    const len = a % 90 === 0 ? 0 : a % 45 === 0 ? 16 : a % 22.5 === 0 ? 11 : 5;
+    if (len) out += `<line y1="-92" y2="${-92 + len}" transform="rotate(${a})"/>`;
+  }
+  ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].forEach((t, i) => {
+    out += `<text y="${i % 2 ? -60 : -70}" class="${i % 2 ? 'minor' : t === 'N' ? 'north' : ''}" transform="rotate(${i * 45})">${t}</text>`;
+  });
+  return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
+}
+
 export function createHud(expedition: Expedition, journey: Journey, controls: HudControls) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
@@ -48,11 +61,13 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const forage = button('G', 'forage'), campfire = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
   $('pause').addEventListener('click', controls.pause);
+
+  $('compass-card').innerHTML = compassCard();
 
   const vitals = $('vitals');
   const bar = (label: string) => {
@@ -79,13 +94,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    const goals = journey.activeQuests.map(q => line(q.title, q.description));
+    const letter = journey.directions;
+    $('letter').hidden = !letter;
+    if (letter) $('letter').replaceChildren(...letter.map(t => Object.assign(document.createElement('p'), { textContent: t })));
+    const goals = journey.activeQuests.map(q => line(q.title, letter ? '' : q.description));
     if (journey.capitalUnlocked && !journey.find('capital')) goals.push(line('Find the ancient capital', journey.lodestoneReading(x, y) ?? ''));
     if (!goals.length) goals.push(line('The capital is named', 'Your expedition is complete.'));
     $('goals').replaceChildren(...goals);
     $('clues').textContent = `${journey.namedRuins} of 4 ruins named`;
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
-      line(p.name, p.id === 'start' ? 'where you began' : `${p.bearing} of camp · ${p.elevationFt.toLocaleString()} ft · ${p.biome.replace('_', ' ')}`)));
+      line(p.name, p.id === 'start' ? 'where you began' : letter ? p.biome.replace('_', ' ') : `${p.bearing} of camp · ${p.elevationFt.toLocaleString()} ft · ${p.biome.replace('_', ' ')}`)));
   }
 
   return {
@@ -118,6 +136,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         $('target').textContent = s.survey.target;
       }
 
+      $('compass-card').setAttribute('transform', `rotate(${-s.headingDeg})`);
+
       if (now - updatedAt < 150) return;
       updatedAt = now;
       health(stats.health / 100, `${Math.round(stats.health)}`);
@@ -141,13 +161,17 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (!$('journal').hidden) fillJournal(s.x, s.y);
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
+      $('compass-button').classList.toggle('active', !$('compass').hasAttribute('hidden'));
       // Only a survey tells you where you are.
       const from = !stats.hasSurveyed ? 'survey to find your position'
         : stats.lastSurveyMiles < 0.1 ? 'surveyed at camp'
         : `${formatApproxLocationCompact(stats.lastSurveyMiles, stats.lastSurveyBearingDeg)} of camp, ${formatElapsedGameTime(stats.daysTraveled - stats.lastSurveyDaysTraveled)}${stats.daysTraveled - stats.lastSurveyDaysTraveled > 0.5 / 24 ? ' ago' : ''}`;
       $('clock').textContent = `${formatTime(stats.daysTraveled)} · ${getSeasonLabel(stats.daysTraveled)}`;
       $('sky').textContent = `${Math.round(tempF)}°F · ${weatherLabel(weather)} · next: ${weatherLabel(expedition.forecast(tempF))}`;
-      $('place').textContent = `Facing ${compassLabel(s.headingDeg)} · ${from}${s.flying ? ' · flying, survival paused' : ''}`;
+      $('place').textContent = [
+        // With directions to follow, finding your way is up to you.
+        ...journey.directions ? [] : [`Facing ${compassLabel(s.headingDeg)}`, from], ...s.flying ? ['flying, survival paused'] : [],
+      ].join(' · ');
       $('lodestone').textContent = journey.lodestoneReading(s.x, s.y) ?? '';
 
       // Edges redden as health fails and frost over as you freeze.
@@ -155,6 +179,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('edges').style.boxShadow = `inset 0 0 18vmin rgba(150,10,10,${hurt * 0.7}), inset 0 0 24vmin rgba(190,220,255,${cold * 0.65})`;
     },
 
+    toggleCompass() { $('compass').toggleAttribute('hidden'); },
     toggleJournal() { $('journal').hidden = !$('journal').hidden; },
 
     // Called every frame with the labels now in view.

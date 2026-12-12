@@ -67,6 +67,9 @@ describe('Journey', () => {
   it('gives a survey fix only from high ground in clear weather', () => {
     const { journey, stats, terrain } = create();
     const ground = terrain.sample(50, 0).height;
+    expect(journey.survey(50, 0, ground + 60, false)).toBe(''); // you have directions to follow instead
+    expect(stats.hasSurveyed).toBe(false);
+    journey.name('ruins_0', 'x');
     expect(journey.survey(50, 0, ground - 20, false)).toMatch(/Too low/);
     expect(journey.survey(50, 0, ground + 60, true)).toMatch(/weather/);
     expect(journey.survey(50, 0, ground + 60, false)).toMatch(/^The ruins are about \d+ mi [NESW]+ of here/);
