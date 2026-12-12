@@ -4,6 +4,7 @@ import type { ExpeditionSave } from './expedition';
 import type { JourneySave } from './journey';
 
 const VERSION = 1;
+const CURRENT_KEY = 'frontier-fp-current'; // the world last played
 const key = (seed: string) => `frontier-fp:${seed}`;
 
 export interface FirstPersonSave {
@@ -18,10 +19,13 @@ export interface FirstPersonSave {
 export function saveFirstPerson(seed: string, data: Omit<FirstPersonSave, 'version'>): void {
   try {
     localStorage.setItem(key(seed), JSON.stringify({ version: VERSION, ...data }));
+    localStorage.setItem(CURRENT_KEY, seed);
   } catch {
     // Storage full or unavailable: keep playing without saving.
   }
 }
+
+export const lastWorld = () => localStorage.getItem(CURRENT_KEY);
 
 export function loadFirstPerson(seed: string): FirstPersonSave | null {
   try {

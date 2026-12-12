@@ -28,7 +28,7 @@ import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { randomRuinName } from '../ruins';
-import { saveFirstPerson, loadFirstPerson, deleteFirstPerson } from './save';
+import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -40,7 +40,7 @@ const num = (key: string, fallback: number) => {
   const raw = params.get(key);
   return raw && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
 };
-const seed = params.get('seed') ?? localStorage.getItem('lastSeed') ?? SEED;
+const seed = params.get('seed') ?? lastWorld() ?? localStorage.getItem('lastSeed') ?? SEED;
 
 const settings = {
   metresPerTile: num('mpt', METRES_PER_TILE),
@@ -358,6 +358,25 @@ overlay.addEventListener('click', () => {
 });
 let introShown = false;
 
+// --- New game ---
+let leaving = false; // stops the save on the way out from bringing the old game back
+document.getElementById('new-game')!.addEventListener('click', async e => {
+  e.stopPropagation(); // or the overlay would resume the game
+  const world = await ask({
+    title: 'New game', confirm: 'Start',
+    text: [
+      `Name a world to explore. The same name always makes the same world. You’re in “${seed}” now.`,
+      'You’ll start from scratch, erasing any progress in the world you name. Other worlds keep theirs.',
+    ],
+    input: { value: randomRuinName(), random: randomRuinName },
+  });
+  if (!world) return;
+  persist(); // keep the game being left, unless it's the one restarting
+  leaving = true;
+  deleteFirstPerson(world);
+  location.href = `${location.pathname}?seed=${encodeURIComponent(world)}`;
+});
+
 // Looking around: hold any mouse button on the world and drag. M captures the
 // mouse instead, so it looks without dragging, until M or Esc.
 const view = renderer.domElement;
@@ -483,7 +502,7 @@ function move(dt: number) {
 }
 
 function persist() {
-  if (dead || autorun) return;
+  if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, expedition: expedition.toSave(),
     journey: journey.toSave(),
