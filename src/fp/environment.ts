@@ -1,0 +1,174 @@
+// Sky, sun, fog and the two terrain materials.
+
+import * as THREE from 'three';
+
+const NOISE_GLSL = /* glsl */`
+  float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  }
+  // Two rotated octaves, which hides the square grid of plain value noise.
+  float grain(vec2 p) { return vnoise(mat2(0.8, 0.6, -0.6, 0.8) * p) * 0.6 + vnoise(mat2(0.28, 0.96, -0.96, 0.28) * p * 2.17) * 0.4; }
+  // 1 where noise at this coordinate is well resolved, 0 where it would alias.
+  float resolved(vec2 p) { vec2 w = fwidth(p); return 1.0 - smoothstep(0.25, 0.8, max(w.x, w.y)); }`;
+
+const uniforms = {
+  uTime:    { value: 0 },
+  uHorizon: { value: new THREE.Color() },
+  uZenith:  { value: new THREE.Color() },
+  uSunDir:  { value: new THREE.Vector3(0, 1, 0) },
+  uSunColor:{ value: new THREE.Color() },
+};
+
+// Passes world position and world normal to the fragment shader. The normal is
+// divided by the model scale because the terrain group is scaled non-uniformly.
+function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vWNormal = normalize(normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]));`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${NOISE_GLSL}`);
+}
+
+// Three.js applies fog after tone mapping, which leaves distant terrain a
+// different colour from the (tone-mapped) sky. Fade to the horizon colour first.
+function addHorizonFog(shader: { uniforms: object; fragmentShader: string }) {
+  Object.assign(shader.uniforms, uniforms);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uHorizon;')
+    .replace('#include <tonemapping_fragment>', `
+      float fogAmount = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon, fogAmount);
+      #include <tonemapping_fragment>`)
+    .replace('#include <fog_fragment>', '');
+}
+
+export function createTreeMaterial(): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  mat.onBeforeCompile = addHorizonFog;
+  return mat;
+}
+
+export function createGroundMaterial(): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mat.onBeforeCompile = shader => {
+    addWorldVaryings(shader);
+    addHorizonFog(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      // Bare rock on steep slopes, with a ragged edge.
+      float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
+      float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
+      // Brightness detail at several scales; the finest fade out before they shimmer.
+      float detail = (vnoise(vWPos.xz * 0.02) - 0.5) * 0.30 + (grain(vWPos.xz * 0.2) - 0.5) * 0.35;
+      detail += (grain(vWPos.xz * 1.7) - 0.5) * 0.45 * resolved(vWPos.xz * 3.6);
+      detail += (grain(vWPos.xz * 11.0) - 0.5) * 0.6 * resolved(vWPos.xz * 24.0);
+      diffuseColor.rgb *= 1.0 + detail;`);
+  };
+  return mat;
+}
+
+export function createWaterMaterial(): THREE.Material {
+  const mat = new THREE.MeshPhongMaterial({
+    color: '#1d4f6e', specular: '#8899aa', shininess: 120, transparent: true, opacity: 0.86,
+  });
+  mat.onBeforeCompile = shader => {
+    addWorldVaryings(shader);
+    addHorizonFog(shader);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uZenith;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec2 q = vWPos.xz * 0.6; float e = 0.15;
+        #define RIPPLE(p) (vnoise((p) + uTime * vec2(0.5, 0.3)) + 0.6 * vnoise((p) * 2.3 - uTime * vec2(0.6, 0.8)))
+        float r0 = RIPPLE(q);
+        vec2 slope = vec2(RIPPLE(q + vec2(e, 0.0)) - r0, RIPPLE(q + vec2(0.0, e)) - r0) / e;
+        slope *= 0.16 * resolved(q * 2.3);
+        vec3 wN = normalize(vec3(-slope.x, 1.0, -slope.y));
+        normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);`)
+      .replace('#include <opaque_fragment>', `
+        vec3 toEye = normalize(cameraPosition - vWPos);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, wN), 0.0), 5.0);
+        vec3 refl = reflect(-toEye, wN);
+        fresnel *= 0.75; // rough water never mirrors fully, even edge-on
+        outgoingLight = mix(outgoingLight, mix(uHorizon, uZenith, pow(max(refl.y, 0.0), 0.5)), fresnel);
+        diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel);
+        #include <opaque_fragment>`);
+  };
+  return mat;
+}
+
+const SKY = {
+  day:   { zenith: new THREE.Color('#3f78b8'), horizon: new THREE.Color('#b9cfdd'), sun: new THREE.Color('#fff3dc') },
+  dusk:  { zenith: new THREE.Color('#3a4a78'), horizon: new THREE.Color('#dd9a6c'), sun: new THREE.Color('#ff9a50') },
+  night: { zenith: new THREE.Color('#121c38'), horizon: new THREE.Color('#2c3d5c'), sun: new THREE.Color('#8fa8d8') },
+};
+
+export class Environment {
+  private sun  = new THREE.DirectionalLight();
+  private hemi = new THREE.HemisphereLight();
+  private fog  = new THREE.FogExp2(0, 0.001);
+  private dome: THREE.Mesh;
+
+  constructor(private scene: THREE.Scene) {
+    scene.fog = this.fog;
+    this.dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 32, 24),
+      new THREE.ShaderMaterial({
+        uniforms, side: THREE.BackSide, depthTest: false, depthWrite: false,
+        vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: /* glsl */`
+          varying vec3 vDir; uniform vec3 uHorizon, uZenith, uSunDir, uSunColor;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 c = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.5));
+            float s = max(dot(d, uSunDir), 0.0);
+            c += uSunColor * (pow(s, 12.0) * 0.12 + smoothstep(0.9994, 0.9997, s) * 2.0);
+            gl_FragColor = vec4(c, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    this.dome.renderOrder = -1;
+    this.dome.frustumCulled = false;
+    this.dome.scale.setScalar(100);
+    scene.add(this.dome, this.sun, this.sun.target, this.hemi);
+  }
+
+  update(camera: THREE.Camera, hour: number, viewMetres: number, time: number) {
+    // Matches the 2D game: sunrise 5:00, sunset 20:00, highest at 12:30.
+    const day = (hour - 5) / 15;
+    const altitude = Math.sin(day * Math.PI) * (day >= 0 && day <= 1 ? 1 : 0.6);
+    const isDay = altitude > 0;
+    const angle = day * Math.PI;
+    const dir = uniforms.uSunDir.value;
+    if (isDay) dir.set(Math.cos(angle), Math.sin(angle) * 1.1, 0.45).normalize(); // rises east, leans south
+    else dir.set(-0.4, 0.8, 0.45).normalize();
+
+    const toDay   = THREE.MathUtils.smoothstep(altitude, 0.05, 0.4);
+    const toNight = THREE.MathUtils.smoothstep(-altitude, -0.05, 0.2);
+    const mix = (out: THREE.Color, k: 'zenith' | 'horizon' | 'sun') =>
+      out.copy(SKY.dusk[k]).lerp(SKY.day[k], toDay).lerp(SKY.night[k], toNight);
+    mix(uniforms.uZenith.value, 'zenith');
+    mix(uniforms.uHorizon.value, 'horizon');
+    mix(this.sun.color, 'sun');
+    uniforms.uSunColor.value.copy(this.sun.color).multiplyScalar(isDay ? 1 : 0.15);
+    uniforms.uTime.value = time;
+
+    this.sun.intensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.6, 2.6, toDay), 0.9, toNight);
+    this.hemi.color.copy(uniforms.uZenith.value).lerp(uniforms.uHorizon.value, 0.5);
+    this.hemi.groundColor.set('#6b6250').multiplyScalar(THREE.MathUtils.lerp(1, 0.1, toNight));
+    this.hemi.intensity = THREE.MathUtils.lerp(1.3, 4, toNight);
+
+    this.fog.color.copy(uniforms.uHorizon.value);
+    this.fog.density = 1.7 / viewMetres; // ~94% fogged at the edge of the loaded terrain
+
+    this.sun.target.position.copy(camera.position);
+    this.sun.position.copy(camera.position).addScaledVector(dir, 100);
+    this.dome.position.copy(camera.position);
+  }
+}

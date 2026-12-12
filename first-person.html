@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Frontier — first-person prototype</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { overflow: hidden; background: #000; font: 14px/1.5 ui-monospace, Menlo, monospace; color: #fff; }
+      canvas { display: block; }
+      #info { position: fixed; left: 12px; bottom: 12px; text-shadow: 0 1px 3px #000; white-space: pre; pointer-events: none; }
+      #start { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0006; cursor: pointer; }
+      #start[hidden] { display: none; }
+      #start h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+    </style>
+  </head>
+  <body>
+    <div id="info"></div>
+    <div id="start">
+      <h1>Click to explore</h1>
+      <p>Mouse to look · WASD or arrows to walk · Shift to run</p>
+      <p>F to fly (Space up, C down) · Esc to free the mouse and use the panel</p>
+    </div>
+    <script type="module" src="/src/fp/main.ts"></script>
+  </body>
+</html>
