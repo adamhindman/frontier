@@ -36,7 +36,9 @@
       #journal span { opacity: 0.75; }
       #goals, #places { display: grid; gap: 8px; }
       #letter { display: grid; gap: 10px; padding: 14px 16px; background: #e9dcc0; color: #3a2c1c; font: 15px/1.5 Georgia, serif; text-shadow: none; border-radius: 3px; }
-      #compass { position: absolute; left: 50%; bottom: -8px; width: 210px; transform: translateX(-50%); filter: drop-shadow(0 3px 8px #000a); }
+      #compass { position: absolute; left: 50%; bottom: -8px; width: 210px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
+      #compass svg { width: 100%; filter: drop-shadow(0 3px 8px #000a); }
+      #counter { padding: 5px 12px !important; }
       #compass text { text-shadow: none; }
       #compass .face { fill: #efe4ca; stroke: #8a6a33; stroke-width: 6; }
       #compass line { stroke: #3a2c1c; stroke-width: 1.5; }
@@ -56,7 +58,7 @@
       #target { top: calc(50% + 22px); }
       #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
-      #centre { position: absolute; bottom: max(18%, 220px); left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
+      #centre { position: absolute; bottom: max(18%, 264px); left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
       #messages { display: grid; gap: 4px; font-size: 16px; }
       #action { display: grid; gap: 6px; min-width: 260px; }
       .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
@@ -90,7 +92,10 @@
         <button id="name" hidden><kbd>E</kbd><span></span></button>
         <div id="action" hidden><span></span><i><b></b></i></div>
       </div>
-      <svg id="compass" viewBox="-100 -112 200 212" hidden><g id="compass-card"></g><path class="sight" d="M0 -90 L-8 -110 L8 -110 Z"/></svg>
+      <div id="compass" hidden>
+        <button id="counter" title="Distance walked. Click to start again from zero."><kbd>T</kbd><span id="counter-miles"></span> · reset</button>
+        <svg viewBox="-100 -112 200 212"><g id="compass-card"></g><path class="sight" d="M0 -90 L-8 -110 L8 -110 Z"/></svg>
+      </div>
       <div id="vitals"></div>
       <div id="menu">
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
@@ -110,7 +115,7 @@
       <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
       <p>M to look without dragging (M or Esc to get the cursor back)</p>
       <p>G to forage, or fish beside water · C to build a fire · R to rest, or sleep after dark</p>
-      <p>V to survey with your spyglass · N for your compass · Q for your journal</p>
+      <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div><button id="new-game">New game</button></div>
       <div id="debug"></div>

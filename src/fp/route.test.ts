@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createStats } from '../playerStats';
+import { createStats, MILES_PER_TILE } from '../playerStats';
 import { COMPASS_DIRS } from '../worldQueries';
 import { Journey } from './journey';
 import { Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
@@ -56,6 +56,17 @@ describe('directions to the first ruins', () => {
       const at = walk(route.turn, headingIn(route.directions[2]), distance(route.turn, route.confirm));
       return distance(at, route.confirm) < 14; // 84 m
     })).toEqual([]);
+  });
+
+  it('give distances you can measure, to the nearest half mile', () => {
+    const milesIn = (text: string) => {
+      const [, whole, half] = text.match(/(\d*)(½?) miles?\b/)!;
+      return Number(whole) + (half ? 0.5 : 0);
+    };
+    expect(failing(({ route: { directions, turn, confirm }, start, ruins }) =>
+      ([[1, start, turn], [2, turn, confirm], [3, confirm, ruins]] as const)
+        .every(([i, a, b]) => Math.abs(milesIn(directions[i]) - distance(a, b) * MILES_PER_TILE) <= 0.2501))).toEqual([]);
+    expect(failing(w => !w.route.directions.join(' ').includes('hour'))).toEqual([]);
   });
 
   it('lead into sight of the ruins', () => {

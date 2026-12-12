@@ -14,6 +14,7 @@ const MESSAGE_SECONDS = 4;
 export interface HudState {
   x: number; y: number;
   headingDeg: number;
+  milesCounted: number; // since the counter was last reset
   flying: boolean;
   // While surveying: the bearing taken, and what's under the crosshair.
   survey: { reading: string; target: string } | null;
@@ -61,7 +62,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const forage = button('G', 'forage'), campfire = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
@@ -161,7 +162,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (!$('journal').hidden) fillJournal(s.x, s.y);
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
-      $('compass-button').classList.toggle('active', !$('compass').hasAttribute('hidden'));
+      $('counter-miles').textContent = `${s.milesCounted.toFixed(1)} mi`;
+      $('compass-button').classList.toggle('active', !$('compass').hidden);
       // Only a survey tells you where you are.
       const from = !stats.hasSurveyed ? 'survey to find your position'
         : stats.lastSurveyMiles < 0.1 ? 'surveyed at camp'
@@ -179,7 +181,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('edges').style.boxShadow = `inset 0 0 18vmin rgba(150,10,10,${hurt * 0.7}), inset 0 0 24vmin rgba(190,220,255,${cold * 0.65})`;
     },
 
-    toggleCompass() { $('compass').toggleAttribute('hidden'); },
+    toggleCompass() { $('compass').hidden = !$('compass').hidden; },
     toggleJournal() { $('journal').hidden = !$('journal').hidden; },
 
     // Called every frame with the labels now in view.

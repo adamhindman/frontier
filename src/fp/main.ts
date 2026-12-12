@@ -111,7 +111,7 @@ function gallery(): Landmark[] {
 }
 
 const hud = createHud(expedition, journey, {
-  act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN'].includes(code)) hud.say('Land first (F).'); else act(code); },
+  act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   rename: id => { void namePlace(id); },
 });
@@ -135,6 +135,8 @@ function floorHeight(x: number, y: number) {
   const stone = solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
 }
+
+let countFrom = save?.countFrom ?? 0; // miles traveled when the distance counter was last reset
 
 // --- Input ---
 const keys = new Set<string>();
@@ -160,6 +162,7 @@ addEventListener('blur', () => { if (!autorun) setPaused(true); });
 function act(code: string) {
   if (code === 'KeyQ') { hud.toggleJournal(); return; }
   if (code === 'KeyN') { hud.toggleCompass(); return; }
+  if (code === 'KeyT') { countFrom = expedition.stats.milesTraveled; return; }
   if (code === 'KeyL') { toggleLantern(); return; }
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
   if (code === 'KeyM') { toggleMouseLook(); return; }
@@ -347,7 +350,7 @@ overlay.addEventListener('click', () => {
         ...journey.directions ? [
           'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
           ...journey.directions,
-          'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it.',
+          'The letter is in your journal (Q). Use your compass (N) and spyglass (V) to follow it. The compass also counts the miles you walk; press T at each landmark to start again from zero.',
         ] : [
           `Find and name four ruins to learn where it lies. The first are ${journey.activeQuests[0].description}.`.replace('are About', 'are about'),
           'Climb to high ground and survey (V) to take a bearing, and to spot ruins from afar.',
@@ -504,7 +507,7 @@ function move(dt: number) {
 function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
-    x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, expedition: expedition.toSave(),
+    x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, countFrom, expedition: expedition.toSave(),
     journey: journey.toSave(),
   });
 }
@@ -567,6 +570,7 @@ function tick(now: number) {
   renderer.render(scene, camera);
   hud.update(now, {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
+    milesCounted: expedition.stats.milesTraveled - countFrom,
     survey: surveying ? { reading: surveyReading, target: surveyTarget } : null,
   });
   hud.updateLabels(labelsInView());

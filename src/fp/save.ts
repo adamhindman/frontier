@@ -13,6 +13,7 @@ export interface FirstPersonSave {
   startX: number; startY: number;
   yaw: number;
   expedition: ExpeditionSave;
+  countFrom?: number; // miles traveled when the distance counter was last reset
   journey?: JourneySave; // absent in saves from before quests
 }
 

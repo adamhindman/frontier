@@ -3,7 +3,7 @@
 // Places the features each step needs, since the terrain alone rarely offers
 // anything you could pick out. No Three.js or DOM.
 
-import { BIOMES } from '../biomes';
+import { MILES_PER_TILE } from '../playerStats';
 import { bearingOf, type Tile } from '../ruins';
 import {
   describe, distance, fits, kindOf, kindsWith, randomFrom, type KindId, type Landmark, type Reach,
@@ -26,7 +26,6 @@ export interface Route {
 const ATTEMPTS = 900;
 const EYE = 1.7;
 const RUINS_HEIGHT = 18;
-const WALK_TILES_PER_HOUR = 8 * 0.75 * 25 / METRES_PER_TILE; // with a pack, before terrain; an hour is 25 s
 
 export function sightline(terrain: Terrain, from: Spot, to: Spot, toHeight: number, fromHeight = EYE): boolean {
   const M = METRES_PER_TILE;
@@ -47,12 +46,11 @@ const lerp = (a: Spot, b: Spot, t: number): Spot => ({ x: a.x + (b.x - a.x) * t,
 // What walking straight from a to b is like.
 function survey(terrain: Terrain, a: Spot, b: Spot) {
   const length = distance(a, b), n = Math.max(2, Math.ceil(length / 2));
-  let hours = 0, widest = 0, run = 0, rivers = 0, forest = 0, deep = false;
+  let widest = 0, run = 0, rivers = 0, forest = 0, deep = false;
   const shore = { left: 0, right: 0 };
   const dir = bearing(a, b);
   for (let i = 0; i <= n; i++) {
     const p = lerp(a, b, i / n), s = terrain.sample(p.x, p.y), biome = terrain.biomeOf(s);
-    hours += length / n / (WALK_TILES_PER_HOUR * BIOMES[biome].speedMultiplier);
     if (s.wet > 0) {
       run += length / n;
       deep ||= s.elev < 0.28;
@@ -70,7 +68,7 @@ function survey(terrain: Terrain, a: Spot, b: Spot) {
   }
   const checks = Math.floor(n / 4) + 1;
   return {
-    hours, widest, rivers, deep, forest: forest / (n + 1),
+    widest, rivers, deep, forest: forest / (n + 1),
     shore: shore.left / checks > 0.75 ? 'left' : shore.right / checks > 0.75 ? 'right' : null,
   };
 }
@@ -85,8 +83,11 @@ const drift = (from: Spot, to: Spot) => {
 };
 export const compassWord = (deg: number) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
 
-const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const hoursWalk = (h: number) => h < 0.75 ? 'half an hour’s walk' : h < 1.5 ? 'an hour’s walk' : `${COUNT[Math.round(h)] ?? Math.round(h)} hours’ walk`;
+// To the nearest half mile, which the distance counter on the compass can measure.
+const miles = (a: Spot, b: Spot) => {
+  const halves = Math.max(1, Math.round(distance(a, b) * MILES_PER_TILE * 2)), whole = Math.floor(halves / 2);
+  return `${whole || ''}${halves % 2 ? '½' : ''} ${halves > 2 ? 'miles' : 'mile'}`;
+};
 
 // Only mentions what's certain to be noticed on the way.
 function scenery(leg: Leg): string {
@@ -184,9 +185,9 @@ export function planRoute(terrain: Terrain, seed: string, startTile: Tile, goalT
     sees(start, turn, beacon, [0])
       ? `From camp, look to the ${toBeacon} for ${describe(beacon)}. Walk toward it${scenery(legs[0])}.`
       : `From camp, walk ${toBeacon}${scenery(legs[0])}. The land hides it at first, but you’re making for ${describe(beacon)}.`,
-    `After about ${hoursWalk(legs[0].hours)}, well short of the ${noun(beacon)}, you’ll come to ${describe(turn)}. If you reach the ${noun(beacon)}, you’ve gone too far.`,
-    `From there turn ${compassWord(bearing(turn, confirm))}${scenery(legs[1])}. After ${hoursWalk(legs[1].hours)} look for ${describe(confirm)}.`,
-    `The ruins are ${hoursWalk(legs[2].hours)} farther, to the ${compassWord(bearing(confirm, goal))}${scenery(legs[2])}.`,
+    `After ${miles(start, turn)}, well short of the ${noun(beacon)}, you’ll come to ${describe(turn)}. If you reach the ${noun(beacon)}, you’ve gone too far.`,
+    `From there turn ${compassWord(bearing(turn, confirm))}${scenery(legs[1])}. After ${miles(turn, confirm)} look for ${describe(confirm)}.`,
+    `The ruins are ${miles(confirm, goal)} farther, to the ${compassWord(bearing(confirm, goal))}${scenery(legs[2])}.`,
   ];
   return { beacon, turn, confirm, decoy, score, directions, landmarks: [beacon, turn, confirm, ...(decoy ? [decoy] : [])] };
 }
