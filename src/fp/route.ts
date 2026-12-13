@@ -7,7 +7,7 @@
 
 import { MILES_PER_TILE } from '../playerStats';
 import { bearingOf, type Tile } from '../ruins';
-import { describe, distance, fits, kindOf, kindsWith, randomFrom, type Landmark } from './landmarks';
+import { KINDS, choose, describe, distance, fits, heightOf, kindOf, randomFrom, type Landmark } from './landmarks';
 import { canSee } from './sight';
 import { METRES_PER_TILE, type Terrain } from './terrain';
 
@@ -47,6 +47,7 @@ const KEEP_OFF = 45;            // tiles between landmarks and ruins
 const UNIQUE_TILES = 700;       // beyond sight of each other
 const GAP = 0.35;               // share of a stage to walk, on average, before the next landmark comes into view
 const EYE = 1.7;
+const FOREST_SIGHT = 20;        // tiles
 
 export function sightline(terrain: Terrain, from: Spot, to: Spot, toHeight: number, fromHeight = EYE): boolean {
   const M = METRES_PER_TILE;
@@ -68,7 +69,9 @@ export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'sou
 const point = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8;
 const compassWord = (deg: number) => COMPASS[point(deg)];
 
-const targetOf = (l: Landmark): Target => ({ x: l.x, y: l.y, height: kindOf(l.kind).height, range: kindOf(l.kind).reach === 'far' ? 260 : 110 });
+// How far off you'd notice one when sweeping the land with the spyglass.
+const RANGE = { far: 260, mid: 130, near: 75 };
+const targetOf = (l: Landmark): Target => ({ x: l.x, y: l.y, height: heightOf(l), range: RANGE[kindOf(l.kind).reach] });
 const ruinsAt = (t: Tile): Target => ({ ...spotOf(t), height: 18, range: 160 });
 
 // Whether the land hides something from a spot and the ground around it.
@@ -94,7 +97,9 @@ export function firstSights(terrain: Terrain, { from, to }: Stage): number[] {
   return [-16, -8, 0, 8, 16].map(off => {
     for (let d = STEP; d <= length * 1.25; d += STEP) {
       const p = along(from, heading + off, d);
-      if (distance(p, to) <= to.range && sightline(terrain, p, to, to.height * 0.7)) return d / length;
+      // Nobody sees far from inside a wood.
+      const range = terrain.biomeOf(terrain.sample(p.x, p.y)) === 'forest' ? Math.min(FOREST_SIGHT, to.range) : to.range;
+      if (distance(p, to) <= range && sightline(terrain, p, to, to.height * 0.7)) return d / length;
     }
     return Infinity;
   });
@@ -124,17 +129,14 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   // Several possible landmarks for each step of the way...
   const total = distance(start, goal), course = bearing(start, goal);
   const count = Math.max(1, Math.round((total - LAST_TILES) / STAGE_TILES)), length = (total - LAST_TILES) / count;
-  const kinds = [...kindsWith('far'), ...kindsWith('mid')].flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
   const steps = Array.from({ length: count }, (_, i) => {
     const options: Landmark[] = [];
     for (let k = 0; k < 5000 && options.length < CANDIDATES; k++) {
       const spread = 1 + k / 1000; // look farther afield where dry land is scarce
       const p = i === count - 1 ? along(goal, course + 180 + between(-80, 80), LAST_TILES * between(0.6, 1.7))
         : along(along(start, course, length * (i + 1 + between(-0.25, 0.25) * Math.min(2, spread))), course + 90, length * between(-0.45, 0.45) * spread);
-      const free = kinds.filter(c => isUnique(c.kind, c.variant, p, taken));
-      if (!isClear(p, 20) || !free.length) continue;
-      const { kind, variant } = pick(free);
-      if (fits(terrain, kind, p.x, p.y)) options.push({ id: `${id}_mark${i}`, kind, variant, x: p.x, y: p.y, rot: 0 });
+      const look = isClear(p, 20) && choose(terrain, rand, p.x, p.y, KINDS, (kind, variant) => isUnique(kind, variant, p, taken));
+      if (look) options.push({ id: `${id}_mark${i}`, ...look, x: p.x, y: p.y, rot: 0 });
     }
     return options;
   });

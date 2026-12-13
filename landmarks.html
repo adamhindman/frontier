@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Landmark gallery</title>
+    <style>
+      body { margin: 0; padding: 20px 24px; background: #14181c; color: #e8e4da; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      h2 { font-size: 14px; margin: 28px 0 10px; color: #d9c48f; }
+      p { margin: 0; color: #a9a597; }
+      label { display: inline-block; margin-top: 10px; cursor: pointer; }
+      section { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+      figure { margin: 0; }
+      canvas { display: block; width: 100%; border-radius: 4px; }
+      figcaption { padding: 6px 2px 0; }
+      small { color: #8d897c; }
+    </style>
+  </head>
+  <body>
+    <h1>Landmark gallery</h1>
+    <p>Every landmark, worded as it appears in directions. Not part of the game: open it from the dev server.</p>
+    <label><input type="checkbox" id="night" /> After dark</label>
+    <main></main>
+    <script type="module" src="/src/fp/gallery.ts"></script>
+  </body>
+</html>

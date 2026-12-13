@@ -4,8 +4,8 @@
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
-// (a site or feature id such as ruins_0, capital, leg0_turn0: start beside it)
-// and away (metres), gallery (line up every kind of landmark).
+// (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it)
+// and away (metres). To see every landmark, open landmarks.html.
 
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
@@ -21,7 +21,7 @@ import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
 import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
-import { KINDS, Landmarks, kindOf, type Landmark } from './landmarks';
+import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
@@ -97,18 +97,9 @@ const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
 const journey = new Journey(
   terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
-const landmarks = new Landmarks(terrain, seed, params.has('gallery') ? gallery() : routeLandmarks, journey.reserved, journey.start);
+const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
-
-// One of everything, in rows north of the start by how far off they're meant to be seen.
-function gallery(): Landmark[] {
-  const rows = { near: { y: 8, gap: 4 }, mid: { y: 22, gap: 9 }, far: { y: 75, gap: 22 } };
-  return Object.entries(rows).flatMap(([reach, { y, gap }]) => {
-    const all = KINDS.filter(k => kindOf(k).reach === reach).flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
-    return all.map((l, i) => ({ ...l, id: `gallery:${l.kind}:${l.variant}`, rot: 0, x: num('x', start.x) + (i - (all.length - 1) / 2) * gap, y: num('y', start.y) - y }));
-  });
-}
 
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
@@ -430,6 +421,10 @@ addEventListener('resize', resize);
 
 const groundAt = (x: number, z: number) =>
   terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile).height * settings.verticalScale;
+const surfaceAt = (x: number, z: number, onWater: boolean) => {
+  const { height, waterLevel } = terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile);
+  return (onWater ? waterLevel : height) * settings.verticalScale;
+};
 function buildRuins() { ruins.sync(journey.sites, settings.metresPerTile, groundAt); }
 
 const groundPoint = (x: number, y: number) => new THREE.Vector3(
@@ -525,7 +520,7 @@ function tick(now: number) {
 
   ground.update(player.x, player.y, 5);
   if (settings.trees) trees.update(player.x, player.y, 2);
-  landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, groundAt);
+  landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
 
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
   camera.rotation.set(pitch, yaw, 0);

@@ -1,0 +1,122 @@
+// Puts a model together from coloured parts, in metres with the base at the
+// origin and the front facing +z. Models are drawn double-sided.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { randomFrom } from './landmarks';
+import type { Block } from './solids';
+
+export type Point = [number, number, number];
+export type LocalBlock = Omit<Block, 'rot'> & { rot?: number };
+export interface Light { at: Point; size: number; color: string } // a halo, brightest after dark
+export interface Model {
+  geometry: THREE.BufferGeometry;
+  solid: LocalBlock[];
+  lights: Light[];
+  plume: 'smoke' | 'steam' | null;
+}
+
+export class Builder {
+  plume: Model['plume'] = null;
+  readonly solid: LocalBlock[] = [];
+  private parts: THREE.BufferGeometry[] = [];
+  private lights: Light[] = [];
+  private pose = new THREE.Matrix4();
+  private rand: () => number;
+  constructor(seed: string) { this.rand = randomFrom(seed); }
+
+  random(a = 0, b = 1) { return a + this.rand() * (b - a); }
+
+  // glow is how strongly it shines by its own light, 0 to 1.
+  add(geo: THREE.BufferGeometry, hex: string, varied = 0.12, glow = 0): this {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    g.deleteAttribute('uv');
+    const base = new THREE.Color(hex), c = new THREE.Color(), n = g.getAttribute('position').count;
+    const colors = new Float32Array(n * 3);
+    // Shade each face a little differently, so large shapes don't look like plastic.
+    for (let i = 0; i < n; i += 3) {
+      c.copy(base).multiplyScalar(1 + (this.rand() - 0.5) * 2 * varied);
+      for (let k = 0; k < 3; k++) c.toArray(colors, (i + k) * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
+    this.parts.push(g.applyMatrix4(this.pose));
+    return this;
+  }
+
+  // Moves and tilts (radians) everything drawn inside. Not for collision blocks.
+  posed(at: Point, tilt: Point, draw: () => void): this {
+    const before = this.pose;
+    this.pose = before.clone().multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...tilt)).setPosition(...at));
+    draw();
+    this.pose = before;
+    return this;
+  }
+
+  // A tapering, irregular trunk or pillar following points, with a radius at each.
+  limb(points: [number, number, number][], radii: number[], hex: string, sides = 7, rough = 0, { cap = 0.5, glow = 0 } = {}): this {
+    const positions: number[] = [];
+    const rings = points.map(([x, y, z], i) => Array.from({ length: sides }, (_, k) => {
+      const a = k / sides * Math.PI * 2, r = radii[i] * (1 + (this.rand() - 0.5) * rough);
+      return [x + Math.cos(a) * r, y + (this.rand() - 0.5) * rough * radii[i] * 0.6, z + Math.sin(a) * r];
+    }));
+    for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < sides; k++) {
+      const a = rings[i][k], b = rings[i][(k + 1) % sides], c = rings[i + 1][k], d = rings[i + 1][(k + 1) % sides];
+      positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+    }
+    const top = rings[rings.length - 1], tip = points[points.length - 1];
+    for (let k = 0; k < sides; k++) positions.push(...top[k], tip[0], tip[1] + radii[radii.length - 1] * cap, tip[2], ...top[(k + 1) % sides]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.computeVertexNormals();
+    return this.add(g, hex, 0.12, glow);
+  }
+
+  box(x: number, y0: number, z: number, w: number, h: number, d: number, hex: string, solid = true): this {
+    if (solid) this.solid.push({ x, z, w, d, y0, y1: y0 + h });
+    return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y0 + h / 2, z), hex);
+  }
+
+  // An upright cylinder, or a cone or prism.
+  drum(x: number, y0: number, z: number, r0: number, r1: number, h: number, hex: string, sides = 12, glow = 0): this {
+    return this.add(new THREE.CylinderGeometry(r1, r0, h, sides).translate(x, y0 + h / 2, z), hex, 0.14, glow);
+  }
+
+  // Smooth and round, for foliage.
+  blob(x: number, y: number, z: number, rx: number, ry: number, hex: string, glow = 0): this {
+    return this.add(new THREE.IcosahedronGeometry(1, 1).scale(rx, ry, rx).translate(x, y, z), hex, 0.18, glow);
+  }
+
+  // Lumpy, for boulders.
+  rock(x: number, y: number, z: number, rx: number, ry: number, rz: number, hex: string, rough = 0.2, detail = 1): this {
+    const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position');
+    const push = new Map<string, number>(); // the same for every face that shares a corner
+    for (let i = 0; i < p.count; i++) {
+      const key = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join();
+      if (!push.has(key)) push.set(key, 1 + (this.rand() - 0.5) * 2 * rough);
+      const k = push.get(key)!;
+      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+    }
+    return this.add(g.scale(rx, ry, rz).translate(x, y, z), hex, 0.16);
+  }
+
+  // A skin stretched over a series of outlines with the same number of points.
+  loft(rings: Point[][], hex: string, varied = 0.15): this {
+    const positions: number[] = [];
+    for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k + 1 < rings[i].length; k++) {
+      const a = rings[i][k], b = rings[i][k + 1], c = rings[i + 1][k], d = rings[i + 1][k + 1];
+      positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.computeVertexNormals();
+    return this.add(g, hex, varied);
+  }
+
+  // Collision only.
+  wall(x: number, z: number, w: number, d: number, y1: number) { this.solid.push({ x, z, w, d, y0: -8, y1 }); return this; }
+
+  light(at: Point, size: number, color: string) { this.lights.push({ at, size, color }); return this; }
+
+  build(): Model { return { geometry: mergeGeometries(this.parts)!, solid: this.solid, lights: this.lights, plume: this.plume }; }
+}

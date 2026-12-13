@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createStats, MILES_PER_TILE } from '../playerStats';
 import { bearingOf } from '../ruins';
 import { Journey } from './journey';
-import { Landmarks, describe as describeLandmark, distance, type Landmark } from './landmarks';
+import { Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
 import { COMPASS, firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
 
@@ -36,8 +36,9 @@ describe('directions', () => {
     expect(new Journey(terrain, createStats(), seed, start).routes.map(r => r!.directions)).toEqual(journey.routes.map(r => r!.directions));
   });
 
-  it('lead to something you can’t see from where you set out', () => {
-    expect(failing(({ stage, world }) => isHidden(world.terrain, stage.from, stage.to)).length).toBeLessThanOrEqual(stages.length * 0.03);
+  it('lead to something you can’t see from where you set out, except where the land is too open', () => {
+    const exposed = legs.filter(({ route, world }) => route.stages.some(s => !isHidden(world.terrain, s.from, s.to)));
+    expect(exposed.length).toBeLessThanOrEqual(legs.length * 0.05);
   });
 
   it('bring it into view later for most people who go roughly the right way', () => {
@@ -63,11 +64,20 @@ describe('directions', () => {
 });
 
 describe('Landmarks', () => {
-  it('stand all over, not just along the route, on dry ground', () => {
+  it('appear in directions whatever their size, and in variety', () => {
+    const marks = legs.flatMap(l => l.route.landmarks).filter(l => l.id.includes('mark'));
+    const share = (reach: string) => marks.filter(l => kindOf(l.kind).reach === reach).length / marks.length;
+    expect(share('far')).toBeGreaterThan(0.1);
+    expect(share('mid')).toBeGreaterThan(0.2);
+    expect(share('near')).toBeGreaterThan(0.05);
+    expect(new Set(marks.map(l => l.kind)).size).toBeGreaterThan(20);
+  });
+
+  it('stand all over, not just along the route, on land or in water as suits them', () => {
     const { landmarks, terrain } = worlds[0];
     const far = landmarks.near(3000, -2000, 500);
     expect(far.length).toBeGreaterThan(15);
-    expect(far.filter(l => terrain.sample(l.x, l.y).wet > 0)).toEqual([]);
+    expect(far.filter(l => terrain.sample(l.x, l.y).wet > 0 !== !!kindOf(l.kind).water)).toEqual([]);
   });
 
   it('are the same whichever way you come across them', () => {

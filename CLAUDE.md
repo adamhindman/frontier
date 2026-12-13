@@ -267,9 +267,12 @@ A separate page, in progress, that renders the same world in first-person 3D. Th
 - `terrain.ts` — pure height, water level and biome from the 2D noise fields. Must agree with `getBiome()`; the one exception is that rivers run through the beach to the sea.
 - `terrainMesh.ts` — quadtree level-of-detail mesh. Geometry is in tile units horizontally and metres vertically; the parent group's scale converts to metres.
 - `expedition.ts` — headless survival simulation wrapping `updateStats()`. A day is 600 real seconds here, 120 in 2D.
-- `environment.ts`, `weatherFx.ts`, `campfires.ts`, `trees.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
+- `environment.ts`, `weatherFx.ts`, `campfires.ts` — visuals only. `hud.ts` fills in markup from `first-person.html`.
 - `journey.ts` — headless quest state: ruins chain, known places, naming, letters. Legs here are 10, 25, 35, 50, then 80 miles to the capital (`RUINS_LEG_MILES`, `CAPITAL_LEG_MILES`), shorter than 2D because walking is slower. Only artifacts that work in first person are awarded (`WORKING_ARTIFACTS`).
-- `landmarks.ts` — the library of features to navigate by (`LIBRARY`: kinds, variants, how directions describe them) and where they stand. Scattered everywhere, so meeting one doesn't mean you're on the route. `reach` is how far off a kind can be recognised: directions use far and mid; near ones are too small to search for. Variants must differ in shape, not just colour. To add one: an entry in `LIBRARY` plus a builder of the same id in `landmarkModels.ts`; hillsides are painted by the ground material instead.
+- `landmarks.ts` — the library of features to navigate by (`LIBRARY`: kinds, variants, wording, where each can stand) and where they stand. Scattered everywhere, so meeting one doesn't mean you're on the route. `reach` is how far off a kind can be recognised; directions use all three, since the spyglass can pick out small things. `water` kinds stand only in water, `forest` kinds are tall enough for woods, `chance` makes the strangest ones rare. Variants must differ in shape, not just colour.
+- `landmarkShapes.ts` — the model for each variant, put together with `modelBuilder.ts`. To add a landmark: an entry in `LIBRARY` plus a shape under the same ids. `landmarkShapes.test.ts` checks that models are as tall as the library says. `landmarkModels.ts` shows those in view. Hillsides are painted by the ground material instead.
+- `landmarks.html` (dev server only, `gallery.ts`) — pictures of every landmark with its wording, by day or after dark.
+- `trees.ts` — five species gathered in groves, each tree tinted on its own.
 - `route.ts` — `planRoute()` writes the directions for one leg as a chain of landmarks, each hidden from the one before, and places those landmarks plus some lookalikes. The player gets only an eight-point heading and a distance to the nearest five miles, never a time, and is meant to wander and search. What's written must still be true, and `firstSights()` checks that people going roughly the right way come within sight of the next landmark; `route.test.ts` checks every leg of several worlds. Water is no obstacle to a route: canoes are planned.
 - `journey.routes` plans all five legs together at load, so their landmarks don't clash. `journey.letters` is what the player has found, newest first, worded with the names they've given. They're recomputed, not saved, so changing the landmark library or planner changes the letters and landmarks of games in progress.
 - The HUD shows no heading, position or distances. `N` shows the compass and a counter of miles walked, reset with `T`. `V` is only a spyglass: no bearings. The 2D game's lodestone isn't used here.
@@ -281,7 +284,7 @@ A separate page, in progress, that renders the same world in first-person 3D. Th
 
 Position is continuous tile space rather than tile steps. The cursor stays visible: dragging looks around, and M toggles captured-mouse look. Losing window focus pauses. For visual checks, run `npm run dev -- --port 5199` and then `npm run shot` (usage in `scripts/fp-screenshot.mjs`).
 
-Test URL params: `gallery` lines up every landmark; `near=ruins_0` (or `capital`, `leg0_mark0`, `leg0_decoy0`) starts beside a site, `away` sets how many metres south of it.
+Test URL params: `near=ruins_0` (or `capital`, `leg0_mark0`, `leg0_decoy0`) starts beside a site, `away` sets how many metres south of it.
 
 Not yet ported: canoes, structures other than campfires, animals, hunting, settlements, rivals, and the robot and coil artifacts.
 

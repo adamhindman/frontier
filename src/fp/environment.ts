@@ -24,6 +24,7 @@ const uniforms = {
   uSunColor:{ value: new THREE.Color() },
   uCover:   { value: 0 },
   uNight:   { value: 0 },
+  uFogDensity: { value: 0 },
 };
 
 // Strangely coloured hillsides: centre x, z, radius (metres) and pattern
@@ -62,16 +63,99 @@ function addHorizonFog(shader: { uniforms: object; fragmentShader: string }) {
     .replace('#include <fog_fragment>', '');
 }
 
-// skylight scales the light reaching shaded faces.
-export function createModelMaterial(skylight = 1): THREE.Material {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// skylight scales the light reaching shaded faces. Landmarks are drawn on both
+// sides and have a 'glow' attribute for parts that shine, mostly after dark.
+export function createModelMaterial(skylight = 1, isLandmark = false): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
+    if (isLandmark) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uNight;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vGlow * mix(0.3, 0.75, uNight);');
+    }
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}`;
   return mat;
+}
+
+const BILLBOARD_FOG = /* glsl */`
+  uniform float uFogDensity; varying float vDepth;
+  float fogged() { return 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth); }`;
+
+// The glow around a light, size metres across at night and lift metres above the
+// ground, which it fades out towards. Never shrinks below a
+// point you could pick out, so lights carry for miles after dark.
+export function createHaloMaterial(color: string, size: number, lift: number): THREE.Material {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uLift: { value: lift } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */`
+      uniform float uSize, uNight, uLift; varying vec2 vAt; varying float vDepth, vClear;
+      void main() {
+        vAt = position.xy;
+        vec4 p = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vDepth = -p.z;
+        float radius = max(uSize * 0.5 * mix(0.45, 1.0, uNight), vDepth * 0.006 * uNight);
+        vClear = 1.0 + position.y * radius / uLift; // 0 at ground level
+        p.xy += position.xy * radius;
+        p.z += 1.5; // clear of whatever is shining
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor; uniform float uNight, uTime; varying vec2 vAt; varying float vClear;
+      ${BILLBOARD_FOG}
+      void main() {
+        float r = length(vAt), flicker = 0.93 + 0.07 * sin(uTime * 9.0) * sin(uTime * 5.3);
+        float strength = pow(max(1.0 - r, 0.0), 2.5) * mix(0.12, 0.5, uNight) * flicker * (1.0 - fogged());
+        strength *= smoothstep(0.0, 0.9, vClear);
+        gl_FragColor = vec4(uColor * strength, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// Puffs that rise 70 m, spreading and drifting downwind as they thin out.
+export function createPlumeMaterial(kind: 'smoke' | 'steam'): THREE.Material {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uTint: { value: kind === 'smoke' ? 0.07 : 1.9 }, uThickness: { value: kind === 'smoke' ? 0.75 : 0.85 } },
+    transparent: true, depthWrite: false,
+    vertexShader: /* glsl */`
+      attribute float puff; uniform float uTime; varying vec2 vAt; varying float vAge, vPuff, vDepth;
+      void main() {
+        vAge = fract(puff + uTime * 0.035);
+        vPuff = puff;
+        vAt = position.xy;
+        float spin = puff * 40.0;
+        vec3 at = vec3((fract(puff * 7.31) - 0.5) * 9.0, 0.0, (fract(puff * 3.77) - 0.5) * 3.0) * (1.0 - vAge * 0.6);
+        at += vec3(sin(spin + vAge * 5.0) * 3.0 * vAge, vAge * 64.0, cos(spin * 1.3 + vAge * 4.0) * 3.0 * vAge);
+        vec4 world = modelMatrix * vec4(at, 1.0);
+        world.xz += vec2(0.85, 0.35) * pow(vAge, 1.6) * 34.0; // the wind blows the same way everywhere
+        vec4 p = viewMatrix * world;
+        vDepth = -p.z;
+        p.xy += position.xy * mix(2.2, 13.0, pow(vAge, 0.8));
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uHorizon; uniform float uTint, uThickness; varying vec2 vAt; varying float vAge, vPuff;
+      ${NOISE_GLSL}
+      ${BILLBOARD_FOG}
+      void main() {
+        float lumps = grain(vAt * 2.2 + vPuff * 50.0 + vAge * 2.0);
+        float body = smoothstep(1.0, 0.25, length(vAt) + (lumps - 0.5) * 0.9);
+        float alpha = body * uThickness * smoothstep(0.0, 0.05, vAge) * pow(1.0 - vAge, 0.8);
+        if (alpha < 0.01) discard;
+        vec3 c = uHorizon * uTint * (0.55 + 0.3 * vAt.y + lumps * 0.5); // lit from above
+        gl_FragColor = vec4(mix(c, uHorizon, fogged()), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 
 export function createGroundMaterial(): THREE.Material {
@@ -229,7 +313,7 @@ export class Environment {
     this.hemi.intensity = THREE.MathUtils.lerp(1.3, 4, toNight) * (1 + sky.cover * (0.3 + toNight * 0.9));
 
     this.fog.color.copy(uniforms.uHorizon.value);
-    this.fog.density = 1.7 / (viewMetres * sky.visibility); // ~94% fogged at the edge of the loaded terrain
+    uniforms.uFogDensity.value = this.fog.density = 1.7 / (viewMetres * sky.visibility); // ~94% fogged at the edge of the loaded terrain
 
     this.sun.target.position.copy(camera.position);
     this.sun.position.copy(camera.position).addScaledVector(dir, 100);
