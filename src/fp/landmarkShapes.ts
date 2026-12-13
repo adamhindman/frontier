@@ -1,7 +1,6 @@
 // What each landmark looks like, by the kinds and variants in landmarks.ts.
 // Metres, base at the origin, front facing +z. Anything that stands in water has
-// its origin at the surface. Keep heights in step with LIBRARY. Hillsides aren't
-// here: the ground material paints them.
+// its origin at the surface. Keep heights in step with LIBRARY.
 
 import * as THREE from 'three';
 import type { KindId } from './landmarks';
@@ -11,7 +10,7 @@ import { turn } from './solids';
 const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
 const WOOD = '#6b5238', PLANK = '#7d6244', BONE = '#ddd5c0', DEADWOOD = '#d9d3c6', MOSS = '#5c6b3f';
 
-const SHAPES: Record<Exclude<KindId, 'hillside'>, Record<string, (b: Builder) => void>> = {
+const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   spire: {
     split(b) {
       b.limb([[0, -12, 0], [0, 12, 0], [0, 26, 0]], [21, 15, 12], ROCK, 10, 0.25);
@@ -748,6 +747,6 @@ function slab(b: Builder) {
 
 export function buildModel(kind: KindId, variant: string): Model {
   const b = new Builder(`${kind}:${variant}`);
-  SHAPES[kind as Exclude<KindId, 'hillside'>][variant](b);
+  SHAPES[kind][variant](b);
   return b.build();
 }

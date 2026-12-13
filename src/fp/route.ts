@@ -38,7 +38,9 @@ export interface RouteOptions {
 }
 
 export const GOOD_SCORE = 0.8;
-const PASSES = [GOOD_SCORE, 0.7, 0.6, 0.4, 0.2, 0]; // how good each stage must be; settle for less if need be
+const WEAK = 0.6;
+const EFFORT = 4000;            // stages to assess at most per leg, about a second's work
+const PASSES = [GOOD_SCORE, 0.7, WEAK, 0.4, 0.2, 0]; // how good each stage must be; settle for less if need be
 const CANDIDATES = 70;          // landmarks to consider for each step
 const STAGE_TILES = 230;        // typical; a bit over 11 miles
 const MAX_TILES = 330;          // longest stage, unless there's no other way
@@ -129,9 +131,9 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   // Several possible landmarks for each step of the way...
   const total = distance(start, goal), course = bearing(start, goal);
   const count = Math.max(1, Math.round((total - LAST_TILES) / STAGE_TILES)), length = (total - LAST_TILES) / count;
-  const steps = Array.from({ length: count }, (_, i) => {
+  const sample = (i: number, wanted: number) => {
     const options: Landmark[] = [];
-    for (let k = 0; k < 5000 && options.length < CANDIDATES; k++) {
+    for (let k = 0; k < 5000 && options.length < wanted; k++) {
       const spread = 1 + k / 1000; // look farther afield where dry land is scarce
       const p = i === count - 1 ? along(goal, course + 180 + between(-80, 80), LAST_TILES * between(0.6, 1.7))
         : along(along(start, course, length * (i + 1 + between(-0.25, 0.25) * Math.min(2, spread))), course + 90, length * between(-0.45, 0.45) * spread);
@@ -139,26 +141,35 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
       if (look) options.push({ id: `${id}_mark${i}`, ...look, x: p.x, y: p.y, rot: 0 });
     }
     return options;
-  });
+  };
+  const steps = Array.from({ length: count }, (_, i) => sample(i, CANDIDATES));
 
   // ...then a chain of them in which every stage is good.
-  const ratings = new Map<Spot, Map<Spot, number>>();
-  const rated = (from: Spot, to: Landmark | null): number => {
+  // Each stage's rating is worked out as far as needed to tell whether it reaches
+  // `least`: the cheap tests first, the walkers only if those pass.
+  interface Rating { cap: number; full?: number } // cap: the most it could be
+  const ratings = new Map<Spot, Map<Spot, Rating>>();
+  let effort = EFFORT;
+  const rated = (from: Spot, to: Landmark | null, least = 0): number => {
     const target = to ? targetOf(to) : goal, key = to ?? goal;
     let known = ratings.get(from);
     if (!known) ratings.set(from, known = new Map());
     let r = known.get(key);
-    if (r === undefined) {
-      const tiles = distance(from, target), stage = { from, to: target };
-      r = tiles < 60 ? 0 : rate(terrain, stage) * (tiles > MAX_TILES ? 0.5 : 1) * (isHidden(terrain, from, target) ? 1 : 0.3);
-      known.set(key, r);
+    if (!r) {
+      const tiles = distance(from, target);
+      const cap = tiles < 60 ? 0 : (tiles > MAX_TILES ? 0.5 : 1) * (isHidden(terrain, from, target) ? 1 : 0.3);
+      known.set(key, r = { cap });
     }
-    return r;
+    if (r.full === undefined && r.cap >= least && r.cap > 0) {
+      if (effort-- <= 0) return 0; // out of time: settle for what's been found
+      r.full = r.cap * rate(terrain, { from, to: target });
+    }
+    return r.full ?? 0;
   };
   const chain = (from: Spot, path: Landmark[], least: number, dead: Set<Spot>): Landmark[] | null => {
-    if (path.length === count) return rated(from, null) >= least ? path : null;
+    if (path.length === count) return rated(from, null, least) >= least ? path : null;
     for (const l of steps[path.length]) {
-      if (dead.has(l) || !isUnique(l.kind, l.variant, l, path) || rated(from, l) < least) continue;
+      if (dead.has(l) || !isUnique(l.kind, l.variant, l, path) || rated(from, l, least) < least) continue;
       const whole = chain(l, [...path, l], least, dead);
       if (whole) return whole;
       dead.add(l);
@@ -167,6 +178,11 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   };
   for (const least of PASSES) {
     landmarks = chain(start, [], least, new Set()) ?? [];
+    // On hard ground, look harder before settling for less.
+    if (!landmarks.length && least === WEAK && steps[0].length < CANDIDATES * 3) {
+      steps.forEach((options, i) => options.push(...sample(i, CANDIDATES * 2)));
+      landmarks = chain(start, [], least, new Set()) ?? [];
+    }
     if (landmarks.length) break;
   }
   if (!landmarks.length) return null;

@@ -3,7 +3,7 @@ import { KINDS, describe as wording, heightOf, kindOf } from './landmarks';
 import { buildModel } from './landmarkShapes';
 
 const all = KINDS.flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
-const modelled = all.filter(l => l.kind !== 'hillside').map(l => {
+const modelled = all.map(l => {
   const model = buildModel(l.kind, l.variant);
   model.geometry.computeBoundingBox();
   return { ...l, name: `${l.kind}.${l.variant}`, model, box: model.geometry.boundingBox! };

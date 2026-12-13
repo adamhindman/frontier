@@ -9,9 +9,11 @@ import { createModelMaterial } from './environment';
 
 const CELL = 16;         // tiles
 const RADIUS = 7;        // cells in each direction
-const PER_TILE: Partial<Record<Biome, number>> = {
-  forest: 0.4, swamp: 0.15, hills: 0.03, plains: 0.012, mountains: 0.02,
+const PER_TILE: Partial<Record<Biome, number>> = { // trees per tile, at most MAX_PER_TILE
+  forest: 1.2, swamp: 0.4, hills: 0.08, plains: 0.035, mountains: 0.06,
 };
+const MAX_PER_TILE = 1.2;
+const NEAR_CELLS = 3;    // full detail within this many cells; simpler shapes beyond
 
 function tinted(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   const c = new THREE.Color(hex), n = geo.getAttribute('position').count;
@@ -46,6 +48,15 @@ const SPECIES = {
     ...[0, 1, 2, 3, 4].map(i => clump(Math.cos(i * 1.257) * 2.1, 2.9, Math.sin(i * 1.257) * 2.1, 0.95, 2.1, i % 2 ? '#72854a' : '#879a58'))),
 };
 type SpeciesId = keyof typeof SPECIES;
+
+// The same trees for far off, at a tenth of the triangles.
+const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {
+  pine: merged(trunk(2.4, 0.28, '#6b5238'), cone(5.4, 2, 8.2, '#4f7c41')),
+  spruce: merged(trunk(1.6, 0.24, '#57432f'), cone(5.6, 1.55, 9.6, '#3a644a')),
+  oak: merged(trunk(3.4, 0.42, '#5f4a35'), clump(0, 4.9, 0, 3.1, 2.4, '#58793a')),
+  birch: merged(trunk(4.6, 0.17, '#d6d2c6'), clump(0, 5.9, 0, 1.7, 3, '#8aa84a')),
+  willow: merged(trunk(2.6, 0.45, '#5a5040'), clump(0, 3.9, 0, 3, 2.2, '#7d8f4e')),
+};
 const LEAFY: Partial<Record<Biome, number>> = { forest: 0.42, swamp: 0.95, hills: 0.5, plains: 0.85, mountains: 0.05 };
 
 // Slow drifts from -1 to 1 across the land, so that kinds and colours gather in groves.
@@ -74,9 +85,11 @@ function rng(cx: number, cy: number) {
   };
 }
 
+interface Cell { near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[] }
+
 export class Trees {
   readonly group = new THREE.Group();
-  private cells = new Map<string, THREE.InstancedMesh[]>();
+  private cells = new Map<string, Cell>();
   private material = createModelMaterial();
 
   // scale is the parent group's scale, undone per instance so trees keep their
@@ -87,43 +100,49 @@ export class Trees {
   update(px: number, py: number, budgetMs: number) {
     const deadline = performance.now() + budgetMs;
     const pcx = Math.floor(px / CELL), pcy = Math.floor(py / CELL);
-    for (const [key, meshes] of this.cells) {
-      const [cx, cy] = key.split(',').map(Number);
-      if (Math.hypot(cx - pcx, cy - pcy) > RADIUS + 1.5) {
-        this.remove(meshes);
+    for (const [key, cell] of this.cells) {
+      const [cx, cy] = key.split(',').map(Number), d = Math.hypot(cx - pcx, cy - pcy);
+      if (d > RADIUS + 1.5) {
+        this.remove(cell);
         this.cells.delete(key);
+        continue;
       }
+      cell.near.forEach(m => { m.visible = d <= NEAR_CELLS; });
+      cell.far.forEach(m => { m.visible = d > NEAR_CELLS; });
     }
     for (let r = 0; r <= RADIUS; r++) {
       for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || Math.hypot(dx, dy) > RADIUS) continue;
         const key = `${pcx + dx},${pcy + dy}`;
         if (this.cells.has(key)) continue;
-        this.cells.set(key, this.build(pcx + dx, pcy + dy));
+        const cell = this.build(pcx + dx, pcy + dy);
+        cell.near.forEach(m => { m.visible = r <= NEAR_CELLS; });
+        cell.far.forEach(m => { m.visible = r > NEAR_CELLS; });
+        this.cells.set(key, cell);
         if (performance.now() > deadline) return;
       }
     }
   }
 
   clear() {
-    for (const meshes of this.cells.values()) this.remove(meshes);
+    for (const cell of this.cells.values()) this.remove(cell);
     this.cells.clear();
   }
 
-  private remove(meshes: THREE.InstancedMesh[]) {
-    for (const mesh of meshes) {
+  private remove(cell: Cell) {
+    for (const mesh of [...cell.near, ...cell.far]) {
       this.group.remove(mesh);
       mesh.dispose();
     }
   }
 
-  // One mesh for each species growing in the cell.
-  private build(cx: number, cy: number): THREE.InstancedMesh[] {
+  // Two meshes, near and far, for each species growing in the cell.
+  private build(cx: number, cy: number): Cell {
     const rand = rng(cx, cy);
     const stands = new Map<SpeciesId, { matrix: THREE.Matrix4; shade: THREE.Color }[]>();
     const inverse = new THREE.Matrix4().makeScale(1 / this.scale.x, 1 / this.scale.y, 1 / this.scale.z);
-    for (let n = 0; n < CELL * CELL * 0.4; n++) {
-      const x = rand() * CELL, y = rand() * CELL, keep = rand() * 0.4, size = 0.6 + rand() * 0.8, turn = rand() * 6.283;
+    for (let n = 0; n < CELL * CELL * MAX_PER_TILE; n++) {
+      const x = rand() * CELL, y = rand() * CELL, keep = rand() * MAX_PER_TILE, size = 0.6 + rand() * 0.8, turn = rand() * 6.283;
       const [a, b, c, d] = [rand(), rand(), rand(), rand()], wx = cx * CELL + x, wy = cy * CELL + y;
       const s = this.terrain.sample(wx, wy);
       if (s.wet > -0.2 || s.elev > 0.75) continue;
@@ -139,12 +158,13 @@ export class Trees {
           .multiply(new THREE.Matrix4().makeScale(size, size * (0.85 + c * 0.3), size)),
       });
     }
-    return [...stands].map(([species, trees]) => {
-      const mesh = new THREE.InstancedMesh(SPECIES[species], this.material, trees.length);
+    const meshes = (shapes: Record<SpeciesId, THREE.BufferGeometry>) => [...stands].map(([species, trees]) => {
+      const mesh = new THREE.InstancedMesh(shapes[species], this.material, trees.length);
       trees.forEach(({ matrix, shade }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, shade); });
       mesh.position.set(cx * CELL, 0, cy * CELL);
       this.group.add(mesh);
       return mesh;
     });
+    return { near: meshes(SPECIES), far: meshes(FAR_SPECIES) };
   }
 }

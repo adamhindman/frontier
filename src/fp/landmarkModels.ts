@@ -1,10 +1,10 @@
 // Shows the features in landmarks.ts that are in view, with their collision.
-// Their shapes are in landmarkShapes.ts; the ground material paints hillsides.
+// Their shapes are in landmarkShapes.ts.
 
 import * as THREE from 'three';
-import { createHaloMaterial, createModelMaterial, createPlumeMaterial, setHillsides } from './environment';
+import { createHaloMaterial, createModelMaterial, createPlumeMaterial } from './environment';
 import { buildModel } from './landmarkShapes';
-import { HILLSIDE_RADIUS, kindOf, type KindId, type Landmark, type Landmarks, type Reach } from './landmarks';
+import { kindOf, type KindId, type Landmark, type Landmarks, type Reach } from './landmarks';
 import type { Model } from './modelBuilder';
 import { turn, type Solids } from './solids';
 
@@ -39,7 +39,6 @@ export function createModelObject(model: Model, material: THREE.Material): THREE
 
 const VISIBLE_TILES: Record<Reach, number> = { far: Infinity, mid: 400, near: 220 };
 const REFRESH_TILES = 4; // how far you walk before checking what's around
-const MAX_HILLSIDES = 8; // as many as the ground material holds
 
 export class LandmarkModels {
   readonly group = new THREE.Group();
@@ -60,12 +59,6 @@ export class LandmarkModels {
     for (const id of this.shown.keys()) if (!ids.has(id)) this.hide(id);
     for (const l of visible) if (!this.shown.has(l.id)) this.show(l, metresPerTile, surface);
 
-    setHillsides(visible.filter(l => l.kind === 'hillside')
-      .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)).slice(0, MAX_HILLSIDES)
-      .map(l => ({
-        x: l.x * metresPerTile, z: l.y * metresPerTile, radius: HILLSIDE_RADIUS * metresPerTile,
-        pattern: ['red', 'ring', 'stripe'].indexOf(l.variant),
-      })));
   }
 
   clear() {
@@ -81,7 +74,6 @@ export class LandmarkModels {
   }
 
   private show(l: Landmark, metresPerTile: number, surface: Surface) {
-    if (l.kind === 'hillside') { this.shown.set(l.id, null); return; }
     const model = this.model(l.kind, l.variant);
     const x = l.x * metresPerTile, z = l.y * metresPerTile, y = surface(x, z, !!kindOf(l.kind).water);
     const mesh = createModelObject(model, this.material);

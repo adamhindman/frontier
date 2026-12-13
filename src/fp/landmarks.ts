@@ -76,11 +76,6 @@ export const LIBRARY = {
     single: 'a lone stone arch',
     triple: 'a row of three stone arches',
   } },
-  hillside: { reach: 'mid', height: 1, radius: 9, variants: {
-    red:    'a hillside covered in red',
-    ring:   'a white ring on a hillside',
-    stripe: 'a hillside striped with violet',
-  } },
   buried_statue: { reach: 'mid', height: 12, variants: {
     head: 'a giant stone head, buried to the chin',
     hand: 'a giant stone hand reaching out of the ground',
@@ -184,9 +179,8 @@ export const describe = (l: Look) => kindOf(l.kind).variants[l.variant];
 export const heightOf = (l: Look) => kindOf(l.kind).heights?.[l.variant] ?? kindOf(l.kind).height;
 
 // Radius in tiles kept free of trees, and of other features.
-export const clearing = (kind: KindId) => kind === 'hillside' ? HILLSIDE_RADIUS
-  : Math.max({ far: 5, mid: 6, near: 4 }[kindOf(kind).reach], (kindOf(kind).radius ?? 0) + 3);
-export const HILLSIDE_RADIUS = 9; // tiles
+export const clearing = (kind: KindId) => Math.max({ far: 5, mid: 6, near: 4 }[kindOf(kind).reach], (kindOf(kind).radius ?? 0) + 3);
+const MAX_CLEARING = 9;
 
 export function randomFrom(text: string): () => number {
   let s = 2166136261;
@@ -214,12 +208,12 @@ export function fits(terrain: Terrain, kind: KindId, x: number, y: number): bool
   // Anything lower than the treetops would be lost in a wood.
   if (!forest && terrain.biomeOf(s) === 'forest') return false;
 
-  const r = kind === 'hillside' ? HILLSIDE_RADIUS * 0.6 : radius;
+  const r = radius;
   const [e, w, n, so] = [[r, 0], [-r, 0], [0, -r], [0, r]].map(([dx, dy]) => terrain.sample(x + dx, y + dy));
   if ([e, w, n, so].some(p => p.wet > -0.1)) return false;
   const slope = Math.hypot(e.height - w.height, so.height - n.height) / (2 * r * METRES_PER_TILE);
-  // A hillside has to face you to be seen; buildings need something like a floor.
-  return kind === 'hillside' ? slope > 0.1 && slope < 0.6 : slope < maxSlope;
+  // Buildings need something like a floor.
+  return slope < maxSlope;
 }
 
 // Picks a feature to stand at a spot, or null to leave it empty. Where few kinds
@@ -271,7 +265,7 @@ export class Landmarks {
   // Whether trees should be kept off this spot.
   clears(x: number, y: number): boolean {
     if (distance({ x, y }, { x: this.camp.tileX, y: this.camp.tileY }) < CAMP_CLEARING) return true;
-    return this.near(x, y, HILLSIDE_RADIUS + 1).some(l => distance(l, { x, y }) < clearing(l.kind));
+    return this.near(x, y, MAX_CLEARING + 1).some(l => distance(l, { x, y }) < clearing(l.kind));
   }
 
   private cell(grid: typeof GRIDS[number], cx: number, cy: number): Landmark | null {
