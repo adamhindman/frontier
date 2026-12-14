@@ -29,6 +29,12 @@ const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it 
 const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
 const CANOE_TIMBER = 3;          // biome timber needed to build one
 
+// Your pace wading, as a share of walking on open ground: ankle-deep water
+// barely slows you; past the waist you're nearly swimming.
+export function wadingPace(depth: number): number {
+  return Math.max(0.15, Math.min(0.85, 0.95 - depth * 0.75));
+}
+
 export interface Campfire {
   x: number; y: number;      // tiles
   litDays: number | null;    // game days since lit; null while being built
@@ -112,7 +118,7 @@ export class Expedition {
 
   // Speed multiplier for moving from (x, y); rise is the gradient ahead.
   travel(x: number, y: number, rise: number, wantsToRun: boolean) {
-    const { biome, effects } = this.conditions(x, y);
+    const { sample, biome, effects } = this.conditions(x, y);
     // Uphill is slow going. Gentle descents carry you along a little; steep
     // ones you pick your way down.
     const slopeMult = rise >= 0
@@ -120,7 +126,10 @@ export class Expedition {
       : Math.max(0.3, 1 + 0.15 * Math.min(1, -rise / 0.25) - Math.max(0, -rise - 0.5) * 0.8);
     const t = getTravel(this.stats, biome, effects, { slopeMult });
     const running = wantsToRun && this.stats.energy > 0 && !t.inWater;
-    return { ...t, running, speed: t.speed * (running ? RUN_SPEED : 1) };
+    let speed = t.speed * (running ? RUN_SPEED : 1);
+    // On foot in water, the deeper it is the harder you push through it.
+    if (t.inWater && !t.usingCanoe) speed *= wadingPace(sample.waterLevel - sample.height) / BIOMES[biome].speedMultiplier;
+    return { ...t, running, speed };
   }
 
   // ── Actions. Each returns a message to show, or null. ──

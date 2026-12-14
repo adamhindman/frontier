@@ -34,6 +34,9 @@ const cone = (y: number, r: number, h: number, hex: string) => tinted(new THREE.
 const clump = (x: number, y: number, z: number, r: number, h: number, hex: string, detail = 0) =>
   tinted(new THREE.IcosahedronGeometry(1, detail).rotateY(x * 3 + y).scale(r, h, r).translate(x, y, z), hex);
 
+// Trunk radius at the base, metres, before each tree's own size.
+const TRUNK: Record<string, number> = { pine: 0.28, spruce: 0.24, oak: 0.42, birch: 0.17, willow: 0.45 };
+
 // Bases at the origin, 6 to 11 m tall before each tree's own size.
 const SPECIES = {
   pine: merged(trunk(2.4, 0.28, '#6b5238'),
@@ -146,7 +149,10 @@ function rng(cx: number, cy: number) {
   };
 }
 
-interface Cell { near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[] }
+interface Cell {
+  near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[];
+  trunks: { x: number; y: number; r: number }[]; // tiles, and radius in metres
+}
 
 export class Trees {
   readonly group = new THREE.Group();
@@ -185,6 +191,21 @@ export class Trees {
     }
   }
 
+  // Whether a body of radius `body` metres at (x, y) in tiles would be inside
+  // a trunk. Only trees already grown around the player count.
+  blocks(x: number, y: number, body: number, metresPerTile: number): boolean {
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const cell = this.cells.get(`${cx + dx},${cy + dy}`);
+      if (!cell) continue;
+      for (const t of cell.trunks) {
+        const reach = (t.r + body) / metresPerTile;
+        if (Math.abs(t.x - x) < reach && Math.abs(t.y - y) < reach && Math.hypot(t.x - x, t.y - y) < reach) return true;
+      }
+    }
+    return false;
+  }
+
   clear() {
     for (const cell of this.cells.values()) this.remove(cell);
     this.cells.clear();
@@ -201,6 +222,7 @@ export class Trees {
   private build(cx: number, cy: number): Cell {
     const rand = rng(cx, cy);
     const stands = new Map<SpeciesId, { matrix: THREE.Matrix4; shade: THREE.Color }[]>();
+    const trunks: Cell['trunks'] = [];
     const inverse = new THREE.Matrix4().makeScale(1 / this.scale.x, 1 / this.scale.y, 1 / this.scale.z);
     const most = MOST_PER_TILE * (1 + treeTuning.densityRange);
     for (let n = 0; n < CELL * CELL * most; n++) {
@@ -215,6 +237,7 @@ export class Trees {
       if (this.isCleared(wx, wy)) continue;
       const species = speciesAt(biome, s, wx, wy, a, b);
       if (!stands.has(species)) stands.set(species, []);
+      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size });
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d),
         matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)
@@ -229,6 +252,6 @@ export class Trees {
       this.group.add(mesh);
       return mesh;
     });
-    return { near: meshes(SPECIES), far: meshes(FAR_SPECIES) };
+    return { near: meshes(SPECIES), far: meshes(FAR_SPECIES), trunks };
   }
 }

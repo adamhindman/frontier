@@ -36,6 +36,8 @@ import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from '
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
+const BODY_RADIUS = 0.3;    // metres, for brushing past tree trunks
+const SNOW_SINK = 0.2;      // metres your feet sink into snow
 const CANOE_DISTANCE = 2.5; // metres in front of you, to the middle of a canoe being built or set down
 const CURRENT_BASE = 1.2;      // m/s, a river on the level
 const CURRENT_PER_SLOPE = 150; // m/s more per unit of the river's fall
@@ -139,7 +141,7 @@ function floorHeight(x: number, y: number) {
   }
   const eye = s.wet > 0
     ? Math.max(s.height * settings.verticalScale + EYE_HEIGHT, s.waterLevel * settings.verticalScale + SWIM_EYE)
-    : s.height * settings.verticalScale + EYE_HEIGHT;
+    : s.height * settings.verticalScale + EYE_HEIGHT - (terrain.biomeOf(s) === 'snow' ? SNOW_SINK : 0);
   // Standing on stonework, if there's any underfoot within a step's reach.
   const stone = solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
@@ -592,8 +594,9 @@ function move(dt: number) {
   velocity.y += (want.y - velocity.y) * ease;
   if (Math.hypot(velocity.x, velocity.y) > 0.01) {
     const stepX = velocity.x * dt / settings.metresPerTile, stepY = velocity.y * dt / settings.metresPerTile;
-    const blocked = (x: number, y: number) =>
-      !player.fly && solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
+    const blocked = (x: number, y: number) => !player.fly && !paddling &&
+      (solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet) ||
+       (settings.trees && trees.blocks(x, y, BODY_RADIUS, settings.metresPerTile)));
     // Slide along walls by trying each axis alone. Never trap someone already inside one.
     if (!blocked(player.x + stepX, player.y + stepY) || blocked(player.x, player.y)) { player.x += stepX; player.y += stepY; }
     else if (!blocked(player.x + stepX, player.y)) { player.x += stepX; velocity.y = 0; }

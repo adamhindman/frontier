@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createTerrain } from './terrain';
-import { densityAt, speciesAt } from './trees';
+import { Vector3 } from 'three';
+import { densityAt, speciesAt, Trees } from './trees';
 
 // Every third tile of a patch of one world, with what would grow there.
 function survey() {
@@ -54,4 +55,30 @@ describe('tree species', () => {
     expect(d.reduce((a, b) => Math.min(a, b))).toBeLessThan(0.5);
     expect(d.reduce((a, b) => Math.max(a, b))).toBeGreaterThan(1.5);
   });
+});
+
+test('trunks block the way in woods, and nowhere in open country', () => {
+  const terrain = createTerrain('expedition-1');
+  const trees = new Trees(terrain, new Vector3(6, 1, 6), () => false);
+  // Find a stretch of forest and of desert near the origin.
+  const find = (biome: string) => {
+    for (let r = 0; r < 2000; r += 7) for (let a = 0; a < 6.28; a += 0.3) {
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      if (terrain.biomeOf(terrain.sample(x, y)) === biome) return { x, y };
+    }
+    throw new Error(biome);
+  };
+  const blockedShare = (at: { x: number; y: number }) => {
+    trees.update(at.x, at.y, Infinity);
+    let blocked = 0, n = 0;
+    for (let dy = -3; dy < 3; dy += 0.1) for (let dx = -3; dx < 3; dx += 0.1) {
+      n++;
+      if (trees.blocks(at.x + dx, at.y + dy, 0.3, 6)) blocked++;
+    }
+    return blocked / n;
+  };
+  const woods = blockedShare(find('forest'));
+  expect(woods).toBeGreaterThan(0.005);
+  expect(woods).toBeLessThan(0.2); // room to pick a way through
+  expect(blockedShare(find('desert'))).toBe(0);
 });

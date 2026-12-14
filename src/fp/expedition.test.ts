@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Expedition, SECONDS_PER_DAY } from './expedition';
+import { Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
 import { createTerrain } from './terrain';
 import type { WeatherEvent, WeatherType } from '../weather';
 
@@ -110,6 +110,13 @@ describe('Expedition', () => {
     expect(at(0.3)).toBeLessThan(at(0));
     expect(at(-0.2)).toBeGreaterThan(at(0));
     expect(at(-1)).toBeLessThan(at(0));
+  });
+
+  it('wades slower the deeper the water', () => {
+    expect(wadingPace(0.1)).toBeGreaterThan(wadingPace(0.6));
+    expect(wadingPace(0.6)).toBeGreaterThan(wadingPace(1.5));
+    expect(wadingPace(0)).toBeLessThan(1);
+    expect(wadingPace(5)).toBeGreaterThan(0);
   });
 
   it('only runs while there is energy', () => {
