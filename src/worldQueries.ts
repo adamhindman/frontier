@@ -1,46 +1,4 @@
-import { type NoiseFunction2D } from 'simplex-noise';
-import { sampleElevation, sampleMoisture, sampleRiver, sampleLake } from './noise';
-import { getBiome, BIOMES, type BiomeProperties } from './biomes';
-
-// ── World sampler factory ─────────────────────────────────────────────────────
-
-// Creates tile-sampling helpers bound to a specific set of noise generators.
-// Returns getBiomeAt, isWaterBiome, and adjacentWaterBiome — suitable for
-// destructuring in main.ts or passing as callbacks to other managers.
-export function createWorldQueries(
-  elevation: NoiseFunction2D,
-  moisture: NoiseFunction2D,
-  river: NoiseFunction2D,
-) {
-  function getBiomeAt(tx: number, ty: number): string {
-    return getBiome(
-      sampleElevation(tx, ty, elevation),
-      sampleMoisture(tx, ty, moisture),
-      sampleRiver(tx, ty, river),
-      sampleLake(tx, ty, river),
-    );
-  }
-
-  function isWaterBiome(tx: number, ty: number): boolean {
-    const b = getBiomeAt(tx, ty);
-    return b === 'deep_water' || b === 'shallow_water';
-  }
-
-  function adjacentWaterBiome(tx: number, ty: number): BiomeProperties | null {
-    for (let ddx = -1; ddx <= 1; ddx++) {
-      for (let ddy = -1; ddy <= 1; ddy++) {
-        if (ddx === 0 && ddy === 0) continue;
-        const b = getBiomeAt(tx + ddx, ty + ddy);
-        if (b === 'deep_water' || b === 'shallow_water') return BIOMES[b];
-      }
-    }
-    return null;
-  }
-
-  return { getBiomeAt, isWaterBiome, adjacentWaterBiome };
-}
-
-// ── Pure logic ────────────────────────────────────────────────────────────────
+// Wording for places and directions, and the air temperature. Pure logic.
 
 // ── Compass / approximate location ─────────────────────────────────────────────
 
@@ -61,7 +19,7 @@ export function compassLabel(bearingDeg: number): string {
 const SHOW_DEGREES = false;
 
 // Every in-world location clue (ruins, capital, man-eater tracks, named survey
-// pins, the lodestone, ...) reports distance and bearing as an estimate rather
+// pins, ...) reports distance and bearing as an estimate rather
 // than precise surveying data: miles rounded to the nearest whole mile,
 // bearing rounded to the nearest 5°. e.g. (94.7, 16) -> "About 95 mi 15° NNE".
 export function formatApproxLocation(miles: number, bearingDeg: number): string {
@@ -82,21 +40,6 @@ export function formatApproxLocationCompact(miles: number, bearingDeg: number): 
   return `About ${roundedMiles} mi ${compassLabel(roundedDeg)}${degPart}`;
 }
 
-// How long ago (in in-game hours/days) a survey snapshot was taken, for the
-// Location Display's "(N hours)" / "(N days)" staleness suffix. Rounds to the
-// nearest whole unit; anything under half an hour reads as "moments ago"
-// rather than "0 hours".
-export function formatElapsedGameTime(daysElapsed: number): string {
-  const totalHours = daysElapsed * 24;
-  if (totalHours < 0.5) return "moments ago";
-  if (totalHours < 24) {
-    const h = Math.round(totalHours);
-    return `${h} hour${h === 1 ? "" : "s"}`;
-  }
-  const d = Math.round(totalHours / 24);
-  return `${d} day${d === 1 ? "" : "s"}`;
-}
-
 // ── Temperature ───────────────────────────────────────────────────────────────
 
 // Returns ambient °F given a pre-sampled biome, elevation, and fractional day.
@@ -114,22 +57,4 @@ export function computeAmbientTemp(biome: string, elev: number, dayFrac: number)
   else baseTemp = 62 - Math.max(0, elev - 0.38) * 70; // plains → hills → mountains → snow
 
   return baseTemp + timeMod + elevMod;
-}
-
-// ── Wading ────────────────────────────────────────────────────────────────────
-
-// Returns true if the current tile (shallow water) is close enough to shore to wade.
-// wadeRadius: 1 (default) or 3 (hip waders).
-// isNeighborWater: callback returning true when the offset tile IS water.
-export function canWadeShallowWater(
-  wadeRadius: number,
-  isNeighborWater: (ddx: number, ddy: number) => boolean,
-): boolean {
-  for (let ddx = -wadeRadius; ddx <= wadeRadius; ddx++) {
-    for (let ddy = -wadeRadius; ddy <= wadeRadius; ddy++) {
-      if (ddx === 0 && ddy === 0) continue;
-      if (!isNeighborWater(ddx, ddy)) return true;
-    }
-  }
-  return false;
 }

@@ -2,23 +2,22 @@ import { describe, it, expect } from 'vitest';
 import type { BiomeProperties } from './biomes';
 import {
   getMoraleLabel, getWeightMultiplier, createStats, updateStats,
-  FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL, MINERALS_CAPACITY,
+  FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL,
   SECONDS_PER_DAY,
 } from './playerStats';
 
 // Minimal biome for use in updateStats tests
 const plainsBiome: BiomeProperties = {
   color: '#6aaa38', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 1.0,
-  baseResources: { plants: 6, game: 5, water: 3, timber: 2, minerals: 2 },
+  baseResources: { plants: 6, game: 5, water: 3, timber: 2 },
   foodDrainPerTile: 0.06, waterDrainPerTile: 0.006, energyDrainPerTile: 0.3,
-  baseTemp: 65, surveyVisibilityMult: 1.0,
   forageYieldLbsPerHour: 0.075, forageWaterGalPerHour: 0.40,
 };
 
 // Zero-resource biome: passive gather never triggers, safe for floor tests
 const barrenBiome: BiomeProperties = {
   ...plainsBiome,
-  baseResources: { plants: 0, game: 0, water: 0, timber: 0, minerals: 0 },
+  baseResources: { plants: 0, game: 0, water: 0, timber: 0 },
 };
 
 // ─── getMoraleLabel ──────────────────────────────────────────────────────────
@@ -56,30 +55,21 @@ describe('getWeightMultiplier', () => {
     stats.food = 100; stats.water = 100;
     expect(getWeightMultiplier(stats)).toBe(0.5);
   });
-
-  it('is unaffected by minerals', () => {
-    const stats = createStats();
-    stats.food = 0; stats.water = 0;
-    stats.minerals = MINERALS_CAPACITY;
-    expect(getWeightMultiplier(stats)).toBe(1.0);
-  });
 });
 
 // ─── createStats ─────────────────────────────────────────────────────────────
 
 describe('createStats', () => {
-  it('initializes all resource fields', () => {
+  it('starts healthy, rested and in good spirits, without a canoe', () => {
     const stats = createStats();
-    expect(stats.minerals).toBe(0);
+    expect(stats.canoes).toBe(0);
     expect(stats.health).toBe(100);
     expect(stats.energy).toBe(100);
     expect(stats.morale).toBe(100);
   });
 
-  it('starts with no active action or status conditions', () => {
-    const stats = createStats();
-    expect(stats.activeAction).toBeNull();
-    expect(stats.statusConditions).toHaveLength(0);
+  it('starts with no active action', () => {
+    expect(createStats().activeAction).toBeNull();
   });
 
   it('starts at 9 AM (daysTraveled = 9/24)', () => {
@@ -123,8 +113,6 @@ describe('updateStats build action', () => {
       label: 'Building canoe',
       durationDays: 1,
       progressDays: 0,
-      structureIndex: 0,
-      timberPerHour: 10 / 24,
     };
 
     const oneHourDelta = SECONDS_PER_DAY / 24;
@@ -142,8 +130,6 @@ describe('updateStats build action', () => {
       label: 'Building canoe',
       durationDays: 1 / 24, // 1 game-hour total
       progressDays: 0,
-      structureIndex: 0,
-      timberPerHour: 10 / 24,
     };
 
     updateStats(stats, SECONDS_PER_DAY / 24 + 0.1, 0, plainsBiome);
@@ -159,8 +145,6 @@ describe('updateStats build action', () => {
       label: 'Building shelter',
       durationDays: 8 / 24,
       progressDays: 0,
-      structureIndex: 0,
-      timberPerHour: 25 / 8,
     };
 
     updateStats(stats, 0.016, 0, plainsBiome); // one frame at sunset
@@ -177,8 +161,6 @@ describe('updateStats build action', () => {
       label: 'Building canoe',
       durationDays: 1,
       progressDays: 0,
-      structureIndex: 0,
-      timberPerHour: 10 / 24,
     };
 
     // Use 1/8 day (~3 hours) so we stay well before sunset
@@ -229,7 +211,7 @@ describe('updateStats forage action', () => {
   it('fishes when a water biome is adjacent (fishBiome provided)', () => {
     const waterBiome: BiomeProperties = {
       ...plainsBiome,
-      baseResources: { plants: 0, game: 5, water: 9, timber: 0, minerals: 0 },
+      baseResources: { plants: 0, game: 5, water: 9, timber: 0 },
     };
     const stats = createStats();
     stats.daysTraveled = 12 / 24;
@@ -243,136 +225,45 @@ describe('updateStats forage action', () => {
   });
 });
 
-// ─── createStats — new fields ────────────────────────────────────────────────
-
-describe('createStats new fields', () => {
-  it('initializes rifleAmmo to 50', () => {
-    expect(createStats().rifleAmmo).toBe(50);
-  });
-
-  it('initializes pelts to 0', () => {
-    expect(createStats().pelts).toBe(0);
-  });
-
-  it('initializes all mileage breakdown fields to 0', () => {
-    const stats = createStats();
-    expect(stats.milesOverland).toBe(0);
-    expect(stats.milesPortaging).toBe(0);
-    expect(stats.milesByCanoe).toBe(0);
-  });
-
-  it('initializes foodSpoiled to 0', () => {
-    expect(createStats().foodSpoiled).toBe(0);
-  });
-});
-
 // ─── updateStats — food spoilage ─────────────────────────────────────────────
 
 describe('updateStats food spoilage', () => {
+  // Food lost over `days` beyond the background metabolic drain (0.9 lb/day).
+  function spoiled(food: number, days: number): number {
+    const stats = createStats();
+    stats.daysTraveled = 12 / 24;
+    stats.food = food;
+    updateStats(stats, SECONDS_PER_DAY * days, 0, barrenBiome);
+    return food - stats.food - (food > 0 ? 0.9 * days : 0);
+  }
+
   it('reduces food each time-tick', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-    stats.food = 10;
-
-    updateStats(stats, SECONDS_PER_DAY / 4, 0, barrenBiome); // 0.25 days
-
-    expect(stats.food).toBeLessThan(10);
-  });
-
-  it('accumulates foodSpoiled', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-    stats.food = 10;
-    stats.foodSpoiled = 0;
-
-    updateStats(stats, SECONDS_PER_DAY / 4, 0, barrenBiome);
-
-    expect(stats.foodSpoiled).toBeGreaterThan(0);
+    expect(spoiled(10, 0.25)).toBeGreaterThan(0);
   });
 
   it('applies 10% rate when food is high enough for rate to exceed 1 lb/day floor', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-    stats.food = 20; // 10% = 2 lb/day — above the 1 lb floor
-
-    updateStats(stats, SECONDS_PER_DAY, 0, barrenBiome); // 1 full game-day
-
-    // Expected spoilage: 10% of 20 = 2 lb — but food also drains from background metabolic,
-    // so just verify spoiled is in the 10%-ish range (not at the 1 lb floor)
-    expect(stats.foodSpoiled).toBeGreaterThan(1.5);
+    expect(spoiled(20, 1)).toBeGreaterThan(1.5); // 10% of a shrinking 20 lb, not the 1 lb floor
   });
 
   it('applies 1 lb/day floor when food is too low for 10% to exceed it', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-    stats.food = 5; // 10% = 0.5 lb/day — below the 1 lb floor
-
-    // Use 0.5 days so expected floor spoilage is ~0.5 lb
-    updateStats(stats, SECONDS_PER_DAY / 2, 0, barrenBiome);
-
-    expect(stats.foodSpoiled).toBeGreaterThan(0.3); // well above zero (floor was applied)
+    expect(spoiled(5, 0.5)).toBeGreaterThan(0.4); // 10% would be only 0.25 lb in half a day
   });
 
   it('does not spoil food when food is 0', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-    stats.food = 0;
-    stats.foodSpoiled = 0;
-
-    updateStats(stats, SECONDS_PER_DAY, 0, barrenBiome);
-
-    expect(stats.foodSpoiled).toBe(0);
+    expect(spoiled(0, 1)).toBe(0);
   });
 });
 
-// ─── updateStats — mileage breakdown ─────────────────────────────────────────
+// ─── updateStats — distance ───────────────────────────────────────────────────
 
-describe('updateStats mileage breakdown', () => {
-  it('counts overland miles when not in canoe and not portaging', () => {
+describe('updateStats distance', () => {
+  it('counts miles walked, portaged and paddled alike', () => {
     const stats = createStats();
     stats.daysTraveled = 12 / 24;
-    const before = stats.milesOverland;
-
-    updateStats(stats, 0, 10, barrenBiome, undefined, false, 70, false, undefined, false);
-
-    expect(stats.milesOverland).toBeGreaterThan(before);
-    expect(stats.milesPortaging).toBe(0);
-    expect(stats.milesByCanoe).toBe(0);
-  });
-
-  it('counts portaging miles when portaging flag is true', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-
-    updateStats(stats, 0, 10, barrenBiome, undefined, false, 70, false, undefined, true);
-
-    expect(stats.milesPortaging).toBeGreaterThan(0);
-    expect(stats.milesOverland).toBe(0);
-    expect(stats.milesByCanoe).toBe(0);
-  });
-
-  it('counts canoe miles when inCanoe is true', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-
-    updateStats(stats, 0, 10, barrenBiome, undefined, true, 70, false, undefined, false);
-
-    expect(stats.milesByCanoe).toBeGreaterThan(0);
-    expect(stats.milesOverland).toBe(0);
-    expect(stats.milesPortaging).toBe(0);
-  });
-
-  it('total milesTraveled equals sum of breakdown fields', () => {
-    const stats = createStats();
-    stats.daysTraveled = 12 / 24;
-
-    updateStats(stats, 0, 5, barrenBiome, undefined, false);   // overland
-    updateStats(stats, 0, 3, barrenBiome, undefined, true);    // canoe
+    updateStats(stats, 0, 5, barrenBiome, undefined, false);   // walking
+    updateStats(stats, 0, 3, barrenBiome, undefined, true);    // paddling
     updateStats(stats, 0, 2, barrenBiome, undefined, false, 70, false, undefined, true); // portaging
-
-    expect(stats.milesTraveled).toBeCloseTo(
-      stats.milesOverland + stats.milesPortaging + stats.milesByCanoe, 5
-    );
+    expect(stats.milesTraveled).toBeCloseTo(10 * 0.05, 5);
   });
 });
 

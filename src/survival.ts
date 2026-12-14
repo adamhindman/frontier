@@ -1,5 +1,5 @@
-// Survival rules shared by the 2D game (main.ts) and the first-person version
-// (fp/). Pure logic: no DOM, no Three.js, no module state.
+// Survival rules: travel, rest and campfires. Pure logic: no DOM, no
+// Three.js, no module state.
 
 import { BIOMES, type Biome, type BiomeProperties } from './biomes';
 import { getWeightMultiplier, isDaylight, type ActiveAction, type PlayerStats } from './playerStats';
@@ -24,7 +24,6 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
 
   // Low morale saps energy — small speed penalty below the "Weary" threshold.
   const moraleMult = stats.morale < 40 ? 0.85 : 1;
-  const cramponsMult = stats.crampons > 0 && (biome === 'mountains' || biome === 'hills') ? 1.5 : 1;
   const nightBootsMult = stats.nightBoots > 0 && !isDaylight(stats.daysTraveled) && !usingCanoe ? 1.5 : 1;
 
   const speed =
@@ -32,7 +31,6 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
     getWeightMultiplier(stats) *
     weather.moveMult *
     moraleMult *
-    cramponsMult *
     nightBootsMult *
     opts.slopeMult *
     (opts.deepWading ? DEEP_WADE_SPEED_MULT : 1);
@@ -44,7 +42,7 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
     : props.energyDrainPerTile * (carryingCanoe ? 2.75 : 1) * slopeEnergyMult;
   const effectiveBiome: BiomeProperties = { ...props, energyDrainPerTile };
 
-  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, moraleMult, cramponsMult, nightBootsMult };
+  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, moraleMult, nightBootsMult };
 }
 
 // ── Rest ──────────────────────────────────────────────────────────────────────
@@ -70,14 +68,13 @@ export function restUntilDawnDays(daysTraveled: number): number {
   return days < 2 / 24 ? days + 1 : days;
 }
 
-export function createRestAction(durationDays: number, inShelter: boolean, sleepingInTent: boolean): ActiveAction {
+export function createRestAction(durationDays: number, inShelter: boolean): ActiveAction {
   return {
     id: 'rest',
     label: 'Resting',
     durationDays,
     progressDays: 0,
     energyMultiplier: inShelter ? 8 : 1.5,
-    sleepingInTent,
   };
 }
 
@@ -93,7 +90,7 @@ const CAMPFIRE_BASE_DAYS = 15 / 60 / 24;
 const CAMPFIRE_MIN_TIMBER = 1;
 const CAMPFIRE_IDEAL_TIMBER = 9;
 // A fire lasts 4 hours, or until dawn + a 2-hour buffer, whichever is longer.
-export const CAMPFIRE_MIN_BURN_HOURS = 4;
+const CAMPFIRE_MIN_BURN_HOURS = 4;
 const CAMPFIRE_DAWN_BURN_BUFFER_HOURS = 2;
 // Scaled by intensity (1=light, 3=heavy). Thunderstorms use the rain curve.
 const CAMPFIRE_RAIN_MULT_BY_INTENSITY     = [1.3, 2.2, 4] as const;

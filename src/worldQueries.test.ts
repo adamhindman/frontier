@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAmbientTemp, canWadeShallowWater, compassLabel, formatApproxLocation, formatApproxLocationCompact, formatElapsedGameTime } from './worldQueries';
+import { computeAmbientTemp, compassLabel, formatApproxLocation, formatApproxLocationCompact } from './worldQueries';
 
 // ─── computeAmbientTemp ───────────────────────────────────────────────────────
 
@@ -65,41 +65,6 @@ describe('computeAmbientTemp', () => {
     // 'hills' uses the plain elevation formula
     const base = 62 - Math.max(0, MID_ELEV - 0.38) * 70;
     expect(computeAmbientTemp('hills', MID_ELEV, NOON)).toBeCloseTo(base + 22, 5);
-  });
-});
-
-// ─── canWadeShallowWater ─────────────────────────────────────────────────────
-
-describe('canWadeShallowWater', () => {
-  it('returns false when all neighbors within radius are water', () => {
-    expect(canWadeShallowWater(1, () => true)).toBe(false);
-  });
-
-  it('returns true when at least one immediate neighbor is land', () => {
-    const isWater = (ddx: number, ddy: number) => !(ddx === 1 && ddy === 0);
-    expect(canWadeShallowWater(1, isWater)).toBe(true);
-  });
-
-  it('returns false with radius 1 when land is 2 tiles away', () => {
-    // Chebyshev distance ≤ 1 is all water; land only at distance 2+
-    const isWater = (ddx: number, ddy: number) => Math.max(Math.abs(ddx), Math.abs(ddy)) <= 1;
-    expect(canWadeShallowWater(1, isWater)).toBe(false);
-  });
-
-  it('returns true with radius 3 when land is 2 tiles away', () => {
-    // Hip-wader extension: reaches land at distance 2
-    const isWater = (ddx: number, ddy: number) => Math.max(Math.abs(ddx), Math.abs(ddy)) <= 1;
-    expect(canWadeShallowWater(3, isWater)).toBe(true);
-  });
-
-  it('returns false with radius 3 when all neighbors within 3 tiles are water', () => {
-    expect(canWadeShallowWater(3, () => true)).toBe(false);
-  });
-
-  it('skips the center tile (0,0) in the search', () => {
-    // The callback returns false only for (0,0) — if center were checked, it would return true
-    const isWater = (ddx: number, ddy: number) => !(ddx === 0 && ddy === 0);
-    expect(canWadeShallowWater(1, isWater)).toBe(false);
   });
 });
 
@@ -178,34 +143,5 @@ describe('formatApproxLocationCompact', () => {
 
   it('normalizes negative bearings', () => {
     expect(formatApproxLocationCompact(10, -5)).toBe('About 10 mi N');
-  });
-});
-
-// ─── formatElapsedGameTime ───────────────────────────────────────────────────
-
-describe('formatElapsedGameTime', () => {
-  it('reads as "moments ago" under half an hour', () => {
-    expect(formatElapsedGameTime(0)).toBe('moments ago');
-    expect(formatElapsedGameTime(0.2 / 24)).toBe('moments ago');
-  });
-
-  it('formats singular vs plural hours', () => {
-    expect(formatElapsedGameTime(1 / 24)).toBe('1 hour');
-    expect(formatElapsedGameTime(2 / 24)).toBe('2 hours');
-  });
-
-  it('rounds hours to the nearest whole hour', () => {
-    expect(formatElapsedGameTime(1.4 / 24)).toBe('1 hour');
-    expect(formatElapsedGameTime(1.6 / 24)).toBe('2 hours');
-  });
-
-  it('switches to days at 24 hours', () => {
-    expect(formatElapsedGameTime(1)).toBe('1 day');
-    expect(formatElapsedGameTime(2)).toBe('2 days');
-  });
-
-  it('rounds days to the nearest whole day', () => {
-    expect(formatElapsedGameTime(1.4)).toBe('1 day');
-    expect(formatElapsedGameTime(1.6)).toBe('2 days');
   });
 });

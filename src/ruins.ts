@@ -1,8 +1,6 @@
-// Where the ruins and capital lie, what they're called, and what clues the
-// player gets about them. Pure logic shared by the 2D game and fp/.
+// Where the ruins and capital lie, and what they're called. Pure logic.
 
 import { MILES_PER_TILE } from './playerStats';
-import { formatApproxLocation } from './worldQueries';
 
 export interface Tile { tileX: number; tileY: number }
 // True where a site can't go. `from` is the previous stop on the chain. urgency
@@ -120,51 +118,6 @@ export function planCapital(opts: {
   let site = roll();
   for (let attempt = 0; attempt < CAPITAL_ATTEMPTS && isBlocked(site.tileX, site.tileY, lastRuins, attempt / CAPITAL_ATTEMPTS); attempt++) site = roll();
   return { site, rng };
-}
-
-// ── Survey fixes ──────────────────────────────────────────────────────────────
-
-// A survey fix's bearing is randomly off, more so the farther away the target:
-// an exact bearing at long range would be an unrealistic freebie, while telling
-// the player nothing leaves them guessing. Floored so it doesn't read as fake
-// precision up close.
-const JITTER_MIN_DEG = 5;
-const JITTER_MAX_DEG = 55;
-const JITTER_DEG_PER_MILE = 0.08;
-// Even a towering vantage doesn't fully eliminate the error.
-const JITTER_BEST_VANTAGE_FACTOR = 0.4;
-
-// vantage runs from 0 (barely high enough) to 1 (towering). Seeded by the
-// observer's rough position, so surveying again from the same spot gives the
-// same reading rather than letting you average the error away.
-export function jitteredBearingDeg(from: Tile, to: Tile, vantage: number): number {
-  const dx = to.tileX - from.tileX, dy = to.tileY - from.tileY;
-  const base = Math.min(JITTER_MAX_DEG, Math.max(JITTER_MIN_DEG, milesBetween(from, to) * JITTER_DEG_PER_MILE));
-  const jitter = base * (1 - vantage * (1 - JITTER_BEST_VANTAGE_FACTOR));
-  const BUCKET_TILES = 20; // ~1 mile
-  const bx = Math.round(from.tileX / BUCKET_TILES), by = Math.round(from.tileY / BUCKET_TILES);
-  const x = Math.sin(bx * 374761393 + by * 668265263 + to.tileX * 2654435761 + to.tileY * 2246822519) * 43758.5453;
-  return bearingOf(dx, dy) + ((x - Math.floor(x)) * 2 - 1) * jitter;
-}
-
-// ── Text ──────────────────────────────────────────────────────────────────────
-
-const ORDINALS = ['first', 'second', 'third', 'fourth'];
-
-// What the player learns from naming ruins number `index`.
-export function ruinsClue(opts: {
-  index: number;
-  start: Tile;
-  next?: Tile;        // the next ruins; absent once the chain is finished
-  finalHint: string;  // shown instead, pointing to the capital
-}): string[] {
-  const { index, start, next, finalHint } = opts;
-  if (!next) return ["You've found the fourth and final clue about the location of the ancient capital.", finalHint];
-  const where = formatApproxLocation(milesBetween(start, next), bearingOf(next.tileX - start.tileX, next.tileY - start.tileY));
-  return [
-    `You've found the ${ORDINALS[index] ?? `${index + 1}th`} of four clues about the location of the ancient capital.`,
-    `Another clue can be found at nameless ruins ${where} of your starting location.`,
-  ];
 }
 
 // Names draw from Quechua and Sanskrit phonetics to evoke a lost civilization.

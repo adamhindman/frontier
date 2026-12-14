@@ -73,25 +73,19 @@ describe('weatherLabel', () => {
 describe('getWeatherEffects', () => {
   it('clear has no penalties', () => {
     const e = getWeatherEffects(ev('clear'));
-    expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0, forageMult: 1.0, moraleDrainPerDay: 0, surveyVisibilityMult: 1.0 });
+    expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0, forageMult: 1.0, moraleDrainPerDay: 0 });
   });
 
   it('blizzard effects scale exactly with intensity', () => {
     expect(getWeatherEffects(ev('blizzard', 1))).toEqual({
-      moveMult: 0.70, warmthDrainMult: 1.80, forageMult: 0.60, moraleDrainPerDay: 8, surveyVisibilityMult: 0.50,
+      moveMult: 0.70, warmthDrainMult: 1.80, forageMult: 0.60, moraleDrainPerDay: 8,
     });
     expect(getWeatherEffects(ev('blizzard', 2))).toEqual({
-      moveMult: 0.50, warmthDrainMult: 2.50, forageMult: 0.40, moraleDrainPerDay: 14, surveyVisibilityMult: 0.30,
+      moveMult: 0.50, warmthDrainMult: 2.50, forageMult: 0.40, moraleDrainPerDay: 14,
     });
     expect(getWeatherEffects(ev('blizzard', 3))).toEqual({
-      moveMult: 0.30, warmthDrainMult: 3.50, forageMult: 0.25, moraleDrainPerDay: 20, surveyVisibilityMult: 0.15,
+      moveMult: 0.30, warmthDrainMult: 3.50, forageMult: 0.25, moraleDrainPerDay: 20,
     });
-  });
-
-  it('fog visibility drops sharply with intensity', () => {
-    expect(getWeatherEffects(ev('fog', 1)).surveyVisibilityMult).toBeCloseTo(0.10);
-    expect(getWeatherEffects(ev('fog', 2)).surveyVisibilityMult).toBeCloseTo(0.05);
-    expect(getWeatherEffects(ev('fog', 3)).surveyVisibilityMult).toBeCloseTo(0.02);
   });
 
   it('thunderstorm has the highest morale drain of the storm types at matching intensity', () => {

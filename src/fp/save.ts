@@ -1,4 +1,4 @@
-// A single autosave, separate from the 2D game's save. Saving any world
+// A single autosave. Saving any world
 // replaces whatever was saved before, so there is only ever one game to resume.
 
 import type { ExpeditionSave } from './expedition';

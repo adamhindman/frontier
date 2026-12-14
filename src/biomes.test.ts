@@ -67,39 +67,7 @@ describe('getBiome moisture thresholds (mid-elevation)', () => {
   });
 });
 
-// ─── River / lake overrides ───────────────────────────────────────────────────
-
-describe('getBiome river and lake overrides', () => {
-  it('returns shallow_water for a river tile in land elevation range', () => {
-    // River: riverVal < 0.07, elev in [0.40, 0.65)
-    expect(getBiome(0.50, 0.50, 0.05, undefined)).toBe('shallow_water');
-  });
-
-  it('does not override if elevation is out of river range', () => {
-    expect(getBiome(0.70, 0.50, 0.05, undefined)).not.toBe('shallow_water');
-  });
-
-  it('does not override if riverVal is above threshold', () => {
-    const biome = getBiome(0.50, 0.50, 0.10, undefined);
-    expect(biome).not.toBe('shallow_water'); // should be plains
-  });
-
-  it('returns shallow_water for a lake tile in flat lowlands', () => {
-    // Lake: lakeVal > 0.78, elev in [0.42, 0.52)
-    expect(getBiome(0.46, 0.50, 1.0, 0.85)).toBe('shallow_water');
-  });
-
-  it('does not apply lake override if elevation is too high', () => {
-    expect(getBiome(0.55, 0.50, 1.0, 0.85)).not.toBe('shallow_water');
-  });
-
-  it('river check takes priority over lake check', () => {
-    // Both conditions met — river fires first
-    expect(getBiome(0.46, 0.50, 0.05, 0.85)).toBe('shallow_water');
-  });
-});
-
-// ─── Water detection (used by canEnterTile) ──────────────────────────────────
+// ─── Water detection ───────────────────────────────────────────────────────────
 
 describe('water biome detection', () => {
   function isWater(biome: ReturnType<typeof getBiome>): boolean {
@@ -120,9 +88,5 @@ describe('water biome detection', () => {
 
   it('plains is not water', () => {
     expect(isWater(getBiome(0.50, 0.50))).toBe(false);
-  });
-
-  it('river tile is water', () => {
-    expect(isWater(getBiome(0.50, 0.50, 0.05))).toBe(true);
   });
 });

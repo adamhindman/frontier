@@ -33,8 +33,8 @@ export interface MapPin {
   notes: string;          // user-editable freeform text
 }
 
-// Miles from start to ruins 0, then ruin to ruin, then on to the capital. The
-// 2D game's legs (25, 125, 150, 200, 500) would take over five hours on foot.
+// Miles from start to ruins 0, then ruin to ruin, then on to the capital: short
+// enough to walk, long enough to need the directions.
 export const RUINS_LEG_MILES   = [10, 25, 35, 50];
 export const CAPITAL_LEG_MILES = 80;
 

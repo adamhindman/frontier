@@ -92,7 +92,7 @@ function applyWeatherSetting() {
 }
 
 // --- Player ---
-// Position is continuous tile space (y = south), unlike the 2D game's tile steps.
+// Position is continuous tile space (y = south).
 const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
 const journey = new Journey(
   terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey);
@@ -224,7 +224,7 @@ async function namePlace(id: string) {
   persist();
 }
 
-// What each artifact does here, where its 2D instructions don't apply.
+// What each artifact does, told when it's found.
 const ARTIFACT_USE: Record<string, string> = {
   night_boots: 'You now walk 50% faster at night.',
   worklight_lantern: 'Press L or the Lantern button to light it. Its glow lets you survey at night.',

@@ -17,7 +17,7 @@ npm run shot       # screenshots for visual checks (needs `npm run dev -- --port
 
 A browser-based first-person expedition game. The player crosses a procedurally generated infinite continent, following letters of directions from ruin to ruin towards an ancient capital, while keeping fed, watered, rested and warm. Built with Three.js and Vite + TypeScript. The page is `index.html`; the game is in `src/fp/`.
 
-There used to be a 2D top-down version; it has been removed. Some shared modules in `src/` still carry fields and rules from it (canoes, timber, minerals, pelts in `PlayerStats`, for instance), and some names still say "tile" for the world's horizontal unit.
+There used to be a 2D top-down version; it has been removed, along with the fields and rules only it used. Some names still say "tile" for the world's horizontal unit.
 
 ## Coordinates
 
@@ -29,11 +29,11 @@ There used to be a 2D top-down version; it has been removed. Some shared modules
 DOM-free rules, unit-tested.
 
 - `noise.ts` — seeded simplex fields: elevation, moisture, river (domain-warped ridged noise; near 0 on a river line) and lakes (blobs). Each seeded via `hashString(seed + suffix)`.
-- `biomes.ts` — `getBiome(elev, moist)` threshold lookup, and `BIOMES`: per-biome properties (speed, drains, base temperature, resources, forage yields). To add a per-biome property, extend `BiomeProperties` and fill in every entry.
-- `playerStats.ts` — `PlayerStats`, `createStats()`, `updateStats()` (drains, actions, regeneration, spoilage), labels for morale and warmth.
+- `biomes.ts` — `getBiome(elev, moist)` threshold lookup for land (water comes from `terrain.ts`), and `BIOMES`: per-biome properties (ground colour and shading range, speed, drains, resources, forage yields). To add a per-biome property, extend `BiomeProperties` and fill in every entry. Air temperature is `computeAmbientTemp()` in `worldQueries.ts`.
+- `playerStats.ts` — `PlayerStats`, `createStats()`, `updateStats()` (drains, actions, regeneration, spoilage, being wet), labels for morale and warmth. Counts its own 120-second day; `expedition.ts` scales real time to it. Loading a save keeps only the fields `createStats()` has.
 - `survival.ts` — travel speed, rest, campfire rules, `TREELINE_ELEV`.
 - `weather.ts` — Markov-chain weather (`createWeatherSystem(weatherSeed)`; the seed is random per game, not the world seed), `resolveWeatherForTemp()`, `getWeatherEffects()`.
-- `ruins.ts` — ruin names, clue text. `quests.ts` — small event-driven quest engine. `artifacts.ts` — artifact definitions. `worldQueries.ts` — compass labels and approximate-location wording.
+- `ruins.ts` — where the ruins chain and capital lie, and ruin names. `quests.ts` — small event-driven quest engine. `artifacts.ts` — artifact definitions. `worldQueries.ts` — compass and approximate-location wording, and `computeAmbientTemp()`.
 
 ## The game (`src/fp/`)
 

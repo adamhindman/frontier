@@ -2,17 +2,6 @@ import type { BiomeProperties } from "./biomes";
 import type { WeatherEffects, WeatherEvent } from "./weather";
 export type { WeatherEffects } from "./weather";
 
-export interface StatusCondition {
-  id: string;
-  label: string;
-}
-
-export interface Trophy {
-  questId:      string;
-  manEaterName: string;
-  animalName:   string;
-}
-
 // Represents a time-consuming activity performed while stationary.
 // Set stats.activeAction to start one; updateStats advances it and clears it on completion.
 export interface ActiveAction {
@@ -20,57 +9,27 @@ export interface ActiveAction {
   label: string; // shown in HUD
   durationDays: number; // how long it takes in game days
   progressDays: number; // how much has elapsed (mutated by updateStats)
-  structureIndex?: number; // for build actions: index into StructureManager
-  timberPerHour?: number;  // for build actions: timber deducted per in-game hour
-  buildTileX?: number;     // tile where the player must stay (if different from structure tile)
-  buildTileY?: number;
   energyMultiplier?: number; // multiplier on energy gain/drain for this action (default 1)
-  sheltered?: boolean;       // treat as inside a shelter (warmth protection, shelter rest bonus)
-  campfireBurnHours?: number;      // build_campfire only: how long the fire stays lit once complete
-  sleepingInTent?: boolean; // rest only: player sprite swaps to a tent + time passes 25% slower (see beginRest)
 }
 
 export interface PlayerStats {
   health: number; // 0–100
   food: number; // lbs
-  water: number; // lbs
-  minerals: number; // units
-  canoes: number; // completed canoes in inventory
-  morale: number; // 0–100 (displayed as emoji face)
+  water: number; // gallons
+  canoes: number; // canoes carried
+  morale: number; // 0–100 (displayed as a word)
   energy: number; // 0–100
   warmth: number; // 0–100; drops in cold, restored by campfire/shelter
   milesTraveled: number;
-  milesOverland: number;    // on foot, no canoe carried
-  milesPortaging: number;   // on foot, carrying a canoe
-  milesByCanoe: number;     // paddling on water
-  foodConsumed: number;  // cumulative lbs eaten; diff at midnight for daily total
+  foodConsumed: number;  // cumulative lbs eaten
   waterConsumed: number; // cumulative gal drunk
-  foodSpoiled: number;   // cumulative lbs lost to spoilage
   daysTraveled: number;
-  daysTraveledSinceRest: number; // resets when a ≥1-day rest completes
-  statusConditions: StatusCondition[];
+  daysTraveledSinceRest: number; // resets when a rest completes
   activeAction: ActiveAction | null;
-  rifleAmmo: number; // rounds remaining; starts at 50
-  pelts: number;     // fur pelts collected; no hard cap but adds to carry weight
-  heavyCoat: number; // count owned; each adds +10°F to effective ambient temp for warmth drain
-  hipWaders: number; // count owned; allows wading 3 tiles from shore instead of 1
-  liquor: number;         // consumable count; restores morale + warmth on use
-  medicine: number;       // consumable count; restores health on use
-  precisionRifle: number; // 1 when owned; increases range +2, wobble ×0.75, jitter ×0.5
-  lodestone: number;      // 1 when owned; click to get bearing to nearest nameless ruin
-  shriekingCoil: number;  // 1 when owned; click to scare aggressive creatures within range
   nightBoots: number;     // 1 when owned; +50% travel speed at night
-  tools: number;          // 1 when owned; halves canoe and shelter build time
-  crampons: number;       // 1 when owned; +50% speed in mountains and hills
-  trophies: Trophy[];     // man-eater kills ready to claim as quest rewards
-  bleeding: boolean;     // true after an animal attack; drains 5 hp/hour until treated
   artifacts: string[];   // ids of ruin artifacts found (see artifacts.ts); one per ruin, no duplicates
-  worklightLantern: number; // 1 when owned; toggle lets you build/harvest/survey/track at night
-  worklightOn: boolean;     // current toggle state; false on load regardless of saved value
-  hasSurveyed: boolean;     // true once the player has entered survey mode at least once
-  lastSurveyMiles: number;      // distance from start at the moment of the last survey
-  lastSurveyBearingDeg: number; // bearing from start (0=N) at the moment of the last survey
-  lastSurveyDaysTraveled: number; // stats.daysTraveled at the moment of the last survey
+  worklightLantern: number; // 1 when owned; lets you survey at night
+  worklightOn: boolean;     // the lantern is lit
   wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10, or 20 in a blizzard)
   wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
 }
@@ -79,7 +38,6 @@ export const SECONDS_PER_DAY    = 120;
 export const MILES_PER_TILE     = 0.05;
 export const FOOD_CAPACITY_LBS  = 20;
 export const WATER_CAPACITY_GAL = 10;
-export const MINERALS_CAPACITY  = 50;
 
 export const SUNRISE = 5  / 24; // 5 AM as a day fraction
 export const SUNSET  = 20 / 24; // 8 PM as a day fraction
@@ -101,9 +59,8 @@ const PASSIVE_FOOD_EMOJIS = ['🌿', '🫐', '🌰', '🍓'] as const;
 const FORAGE_TICKS_PER_HOUR = 4; // tick every 15 game-minutes (~1.25 real seconds)
 // Fish via adjacent water tile — rate set here; plant food and water use per-biome fields.
 const FORAGE_FISH_FACTOR    = 0.375 / FORAGE_TICKS_PER_HOUR;
-const HARVEST_TIMBER_FACTOR = 0.80 / FORAGE_TICKS_PER_HOUR;
 
-export type ForageEvent = { emoji: string; timber?: number };
+export type ForageEvent = { emoji: string };
 
 const BACKGROUND_FOOD_DRAIN_PER_DAY  = 0.9;  // lbs/day — always-on metabolic baseline
 const BACKGROUND_WATER_DRAIN_PER_DAY = 0.5;  // gal/day
@@ -119,11 +76,11 @@ const FORAGE_WATER_DRAIN_PER_DAY   = 0.5; // gal/day (on top of background → ~
 const FORAGE_ENERGY_GAIN_PER_DAY   = 8;   // /day — lighter than rest (25/day) but still restorative
 
 const MORALE_LEVELS = [
-  { min: 0,  emoji: '😭', label: 'Despair'  },
-  { min: 21, emoji: '😔', label: 'Ruined'   },
-  { min: 41, emoji: '😐', label: 'Weary'    },
-  { min: 61, emoji: '🙂', label: 'Resolute' },
-  { min: 81, emoji: '😄', label: 'Elated'   },
+  { min: 0,  label: 'Despair'  },
+  { min: 21, label: 'Ruined'   },
+  { min: 41, label: 'Weary'    },
+  { min: 61, label: 'Resolute' },
+  { min: 81, label: 'Elated'   },
 ] as const;
 
 const WARMTH_LEVELS = [
@@ -148,13 +105,6 @@ export function getMoraleLabel(morale: number): string {
   return MORALE_LEVELS[0].label;
 }
 
-export function getMoraleEmoji(morale: number): string {
-  for (let i = MORALE_LEVELS.length - 1; i >= 0; i--) {
-    if (morale >= MORALE_LEVELS[i].min) return MORALE_LEVELS[i].emoji;
-  }
-  return MORALE_LEVELS[0].emoji;
-}
-
 function stepMoraleUp(morale: number): number {
   for (let i = 0; i < MORALE_LEVELS.length - 1; i++) {
     if (morale < MORALE_LEVELS[i + 1].min) return MORALE_LEVELS[i + 1].min;
@@ -162,7 +112,6 @@ function stepMoraleUp(morale: number): number {
   return morale; // already Elated
 }
 
-const BLEED_HEALTH_DRAIN_PER_DAY = 120; // 5 hp/hour; ~20 hours to die if untreated
 const HEALTH_DRAIN_NO_FOOD_PER_DAY = 20; // ~5 days to die
 const HEALTH_DRAIN_NO_WATER_PER_DAY = 50; // ~2 days to die
 const HEALTH_DRAIN_NO_MORALE_PER_DAY = 5; // slow, more a debuff
@@ -180,51 +129,28 @@ export function createStats(): PlayerStats {
     health: 100,
     food: 20,
     water: 6,
-    minerals: 0,
-    canoes: 1,
+    canoes: 0,
     morale: 100,
     energy: 100,
     warmth: 100,
     milesTraveled: 0,
-    milesOverland: 0,
-    milesPortaging: 0,
-    milesByCanoe: 0,
     foodConsumed: 0,
     waterConsumed: 0,
-    foodSpoiled: 0,
     daysTraveled: 9 / 24,
     daysTraveledSinceRest: 0,
-    statusConditions: [],
     activeAction: null,
-    rifleAmmo: 50,
-    pelts: 0,
-    heavyCoat: 0,
-    hipWaders: 0,
-    liquor: 0,
-    medicine: 0,
-    precisionRifle: 0,
-    lodestone: 0,
-    shriekingCoil: 0,
     nightBoots: 0,
-    tools: 0,
-    crampons: 0,
-    trophies: [],
-    bleeding: false,
     artifacts: [],
     worklightLantern: 0,
     worklightOn: false,
-    hasSurveyed: false,
-    lastSurveyMiles: 0,
-    lastSurveyBearingDeg: 0,
-    lastSurveyDaysTraveled: 0,
     wetPenalty: 0,
     wetHoursExposure: 0,
   };
 }
 
-// Speed penalty from carried food, water, and pelts. 1.0 = unencumbered, floors at 0.5.
+// Speed penalty from carried food and water. 1.0 = unencumbered, floors at 0.5.
 export function getWeightMultiplier(stats: PlayerStats): number {
-  const totalLbs = stats.food + stats.water + stats.pelts * 0.3;
+  const totalLbs = stats.food + stats.water;
   return Math.max(0.5, 1 - totalLbs * 0.01);
 }
 
@@ -236,7 +162,7 @@ const WARMTH_HEALTH_DRAIN_PER_DAY = 400;
 
 // --- Wet condition ---
 // Gained by walking 2+ hours in heavy rain (intensity 3) or a thunderstorm, or
-// by standing in water without hip waders/a canoe. Subtracts from perceived
+// by standing in water outside a canoe. Subtracts from perceived
 // ambient temperature (not the air itself — you just feel colder).
 const WET_WALK_EXPOSURE_HOURS = 2;
 const WET_PENALTY_DEFAULT  = 10; // °F, normal wet penalty
@@ -267,11 +193,7 @@ export function updateStats(
   const timeTicking = true; // clock runs continuously; callers pass delta=0 to pause
   const forageEvents: ForageEvent[] = [];
 
-  const milesThisTick = tilesMoved * MILES_PER_TILE;
-  stats.milesTraveled += milesThisTick;
-  if (inCanoe)        stats.milesByCanoe   += milesThisTick;
-  else if (portaging) stats.milesPortaging += milesThisTick;
-  else                stats.milesOverland  += milesThisTick;
+  stats.milesTraveled += tilesMoved * MILES_PER_TILE;
 
   if (isMoving) {
     const foodBefore = stats.food, waterBefore = stats.water;
@@ -309,9 +231,6 @@ export function updateStats(
       const totalDays = stats.activeAction.durationDays;
       const realSecs = Math.max(Math.min(totalDays, 5), 1) * 1.5;
       gameDays = (delta * totalDays) / realSecs;
-      // Sleeping in the tent (post-campfire "Rest Until Dawn") passes time
-      // 25% slower than a normal rest — a cozier, less rushed night.
-      if (stats.activeAction.sleepingInTent) gameDays *= 0.75;
     } else if (stats.activeAction?.id === 'build_canoe') {
       gameDays *= 4;
     }
@@ -325,10 +244,8 @@ export function updateStats(
 
     // Food spoilage — percentage-based with a 1 lb/day floor.
     if (stats.food > 0) {
-      const before = stats.food;
       const rate = Math.max(SPOILAGE_MIN_PER_DAY, stats.food * SPOILAGE_RATE_PER_DAY);
       stats.food = Math.max(0, stats.food - gameDays * rate);
-      stats.foodSpoiled += before - stats.food;
     }
 
     // Wet condition: gained from heavy rain/thunderstorm exposure while
@@ -427,7 +344,7 @@ export function updateStats(
     // Cold, hunger, and thirst are all "environmental" health threats — being
     // simultaneously freezing, starving, and dehydrated shouldn't kill 3x
     // faster than any one alone, so take the worst of the three rather than
-    // summing them. Morale/energy/bleeding are separate, additive drains.
+    // summing them. Morale and energy are separate, additive drains.
     const foodHealthDrainRate  = stats.food  <= 0 ? HEALTH_DRAIN_NO_FOOD_PER_DAY  : 0;
     const waterHealthDrainRate = stats.water <= 0 ? HEALTH_DRAIN_NO_WATER_PER_DAY : 0;
     const environmentalHealthDrainRate = Math.max(coldHealthDrainRate, foodHealthDrainRate, waterHealthDrainRate);
@@ -442,13 +359,10 @@ export function updateStats(
         0,
         stats.health - gameDays * HEALTH_DRAIN_NO_ENERGY_PER_DAY,
       );
-    if (stats.bleeding)
-      stats.health = Math.max(0, stats.health - gameDays * BLEED_HEALTH_DRAIN_PER_DAY);
 
     // Regeneration when well-supplied: health recovers proportional to morale,
     // morale recovers proportional to health. Shelter while resting multiplies both.
-    const effectivelySheltered = warming === 'shelter' || stats.activeAction?.sheltered === true;
-    const shelterRestBonus = (effectivelySheltered && stats.activeAction?.id === 'rest') ? 3 : 1;
+    const shelterRestBonus = (warming === 'shelter' && stats.activeAction?.id === 'rest') ? 3 : 1;
     if (stats.food > 0 && stats.water > 0 && stats.energy > 0 && stats.health > 0) {
       if (stats.health < 100)
         stats.health = Math.min(100, stats.health + gameDays * HEALTH_REGEN_PER_DAY_MAX * shelterRestBonus);
@@ -541,44 +455,6 @@ export function updateStats(
           stats.waterConsumed += w - stats.water; }
         if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
           stats.activeAction = null;
-        }
-      } else if (stats.activeAction.id === 'build_deadfall') {
-        if (!isDaylight(stats.daysTraveled) && !stats.worklightOn) {
-          stats.activeAction = null;
-        } else {
-          { const f = stats.food, w = stats.water;
-            stats.food  = Math.max(0, stats.food  - gameDays * FORAGE_FOOD_DRAIN_PER_DAY);
-            stats.water = Math.max(0, stats.water - gameDays * FORAGE_WATER_DRAIN_PER_DAY);
-            stats.foodConsumed  += f - stats.food;
-            stats.waterConsumed += w - stats.water; }
-          if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
-            stats.activeAction = null;
-          }
-        }
-      } else if (stats.activeAction.id === 'track_maneater') {
-        if (!isDaylight(stats.daysTraveled) && !stats.worklightOn) {
-          stats.activeAction = null;
-        } else {
-          { const f = stats.food, w = stats.water;
-            stats.food  = Math.max(0, stats.food  - gameDays * FORAGE_FOOD_DRAIN_PER_DAY);
-            stats.water = Math.max(0, stats.water - gameDays * FORAGE_WATER_DRAIN_PER_DAY);
-            stats.foodConsumed  += f - stats.food;
-            stats.waterConsumed += w - stats.water; }
-          if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
-            stats.activeAction = null;
-          }
-        }
-      } else if (stats.activeAction.id === 'treat_wound') {
-        if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
-          stats.activeAction = null;
-        }
-      } else if (stats.activeAction.id === 'harvest_timber') {
-        // Timber can be chopped at night.
-        const hoursBefore = Math.floor((stats.activeAction.progressDays - gameDays) * 24 * FORAGE_TICKS_PER_HOUR);
-        const hoursNow    = Math.floor(stats.activeAction.progressDays * 24 * FORAGE_TICKS_PER_HOUR);
-        if (hoursNow > hoursBefore) {
-          const gained = Math.random() * biome.baseResources.timber * HARVEST_TIMBER_FACTOR;
-          forageEvents.push({ emoji: '🪵', timber: gained });
         }
       }
     }

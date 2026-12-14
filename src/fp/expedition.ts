@@ -1,10 +1,10 @@
-// The survival simulation behind the first-person view: clock, stats, weather,
-// campfires and timed actions. Runs the 2D game's rules on a slower clock. No
+// The survival simulation: clock, stats, weather, campfires and timed actions.
+// Runs the shared rules in playerStats.ts and survival.ts on a slower clock. No
 // DOM or Three.js, so it can be tested headlessly.
 
 import { BIOMES, type Biome } from '../biomes';
 import {
-  createStats, updateStats, isDaylight, SECONDS_PER_DAY as SECONDS_PER_DAY_2D, type PlayerStats,
+  createStats, updateStats, isDaylight, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
   campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
@@ -14,7 +14,7 @@ import { computeAmbientTemp } from '../worldQueries';
 import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, type WeatherEvent } from '../weather';
 import type { Terrain } from './terrain';
 
-// Real seconds per game day. The 2D game uses 120; on foot that would put
+// Real seconds per game day. playerStats.ts counts 120; on foot that would put
 // several sunsets into one short walk.
 export const SECONDS_PER_DAY = 600;
 
@@ -49,8 +49,12 @@ export class Expedition {
   private actionOrigin = { x: 0, y: 0 };
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
-    // No canoe until boats are ported: carrying one only slows you down.
-    this.stats = { ...createStats(), canoes: 0, ...save?.stats, activeAction: null };
+    // Only the fields stats have now: saves from older builds carry extra ones.
+    const fresh = createStats(), saved = (save?.stats ?? {}) as unknown as Record<string, unknown>;
+    for (const key of Object.keys(fresh) as (keyof PlayerStats)[]) {
+      if (key in saved) (fresh as unknown as Record<string, unknown>)[key] = saved[key];
+    }
+    this.stats = { ...fresh, activeAction: null };
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
     this.weatherSystem = createWeatherSystem(this.weatherSeed);
@@ -115,7 +119,7 @@ export class Expedition {
     if (refusal) return refusal;
     // After dark, sleep until morning. By day, take a two-hour break.
     const night = !isDaylight(this.stats.daysTraveled);
-    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false, false));
+    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false));
     return null;
   }
 
@@ -136,7 +140,7 @@ export class Expedition {
     return null;
   }
 
-  // Surveying stops the clock, as in the 2D game.
+  // Surveying stops the clock.
   surveyRefusal(): string | null {
     return isDaylight(this.stats.daysTraveled) || this.stats.worklightOn ? null : 'It’s too dark to survey.';
   }
@@ -195,14 +199,14 @@ export class Expedition {
 
     const before = stats.activeAction;
     const startDays = stats.daysTraveled;
-    // updateStats() converts real time using the 2D day length, except while
+    // updateStats() converts real time using its own day length, except while
     // resting, when it sets its own pace.
-    const ruleDelta = before?.id === 'rest' ? dt * REST_PACE : dt * SECONDS_PER_DAY_2D / SECONDS_PER_DAY;
+    const ruleDelta = before?.id === 'rest' ? dt * REST_PACE : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     const { forageEvents } = updateStats(
       stats, ruleDelta, tilesMoved, biome,
       before?.id === 'forage' ? this.waterside(x, y) : undefined,
       false, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
-      inWater && stats.hipWaders <= 0,
+      inWater,
     );
     for (const e of forageEvents) messages.push(FORAGE_MESSAGES[e.emoji] ?? 'You found wild berries.');
 
