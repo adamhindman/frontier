@@ -1,14 +1,17 @@
-// One autosave per seed, separate from the 2D game's save.
+// A single autosave, separate from the 2D game's save. Saving any world
+// replaces whatever was saved before, so there is only ever one game to resume.
 
 import type { ExpeditionSave } from './expedition';
 import type { JourneySave } from './journey';
 
 const VERSION = 1;
-const CURRENT_KEY = 'frontier-fp-current'; // the world last played
-const key = (seed: string) => `frontier-fp:${seed}`;
+const SAVE_KEY = 'frontier-fp-save';
+// Older builds kept one save per world plus a pointer to the last one played.
+const isOldKey = (k: string) => k.startsWith('frontier-fp:') || k === 'frontier-fp-current';
 
 export interface FirstPersonSave {
   version: number;
+  seed: string;
   x: number; y: number;
   startX: number; startY: number;
   yaw: number;
@@ -17,26 +20,48 @@ export interface FirstPersonSave {
   journey?: JourneySave; // absent in saves from before quests
 }
 
-export function saveFirstPerson(seed: string, data: Omit<FirstPersonSave, 'version'>): void {
+function read(): FirstPersonSave | null {
   try {
-    localStorage.setItem(key(seed), JSON.stringify({ version: VERSION, ...data }));
-    localStorage.setItem(CURRENT_KEY, seed);
-  } catch {
-    // Storage full or unavailable: keep playing without saving.
-  }
-}
-
-export const lastWorld = () => localStorage.getItem(CURRENT_KEY);
-
-export function loadFirstPerson(seed: string): FirstPersonSave | null {
-  try {
-    const data = JSON.parse(localStorage.getItem(key(seed)) ?? 'null');
-    return data?.version === VERSION ? data : null;
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
+    return data?.version === VERSION && typeof data.seed === 'string' ? data : null;
   } catch {
     return null;
   }
 }
 
-export function deleteFirstPerson(seed: string): void {
-  localStorage.removeItem(key(seed));
+function removeOldSaves(): void {
+  const old: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && isOldKey(k)) old.push(k);
+  }
+  for (const k of old) localStorage.removeItem(k);
+}
+
+export function saveFirstPerson(seed: string, data: Omit<FirstPersonSave, 'version' | 'seed'>): void {
+  try {
+    removeOldSaves();
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: VERSION, seed, ...data }));
+  } catch {
+    // Storage full or unavailable: keep playing without saving.
+  }
+}
+
+/** The world in the save, if there is one. */
+export const lastWorld = () => read()?.seed ?? null;
+
+/** The save, if it is of this world. */
+export function loadFirstPerson(seed: string): FirstPersonSave | null {
+  const data = read();
+  return data?.seed === seed ? data : null;
+}
+
+/** Erase the save, and any left by older builds. */
+export function deleteFirstPerson(): void {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    removeOldSaves();
+  } catch {
+    // Storage unavailable: nothing to erase.
+  }
 }

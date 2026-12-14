@@ -339,14 +339,13 @@ async function newGame() {
     title: 'New game', confirm: 'Start',
     text: [
       `Name a world to explore. The same name always makes the same world. You’re in “${seed}” now.`,
-      'You’ll start from scratch, erasing any progress in the world you name. Other worlds keep theirs.',
+      'You’ll start from scratch. There is only one save, so this game’s progress will be erased.',
     ],
     input: { value: randomRuinName(), random: randomRuinName },
   });
   if (!world) return;
-  persist(); // keep the game being left, unless it's the one restarting
   leaving = true;
-  deleteFirstPerson(world);
+  deleteFirstPerson();
   location.href = `${location.pathname}?seed=${encodeURIComponent(world)}`;
 }
 
@@ -494,7 +493,7 @@ function die() {
   dead = true; // also stops persist(), so the last autosave survives
   document.exitPointerLock();
   keys.clear();
-  const restart = () => { deleteFirstPerson(seed); location.reload(); };
+  const restart = () => { deleteFirstPerson(); location.reload(); };
   hud.showDeath(loadFirstPerson(seed) ? () => location.reload() : null, restart);
 }
 
