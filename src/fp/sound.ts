@@ -1,0 +1,262 @@
+// Sound, all of it synthesised: no recordings. Footsteps are short bursts of
+// filtered noise shaped for each kind of ground; wind, water, rain and fire
+// are looping noise, filtered and swelled; birds and crickets are tones.
+// Browsers start audio only after a click or key, so call start() from one.
+
+export const soundTuning = { volume: 0.7 };
+
+export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
+
+// What's around you, for the ambient sound. Levels run from 0 to 1.
+export interface Surroundings {
+  paused: boolean;
+  altitude: number;   // metres above sea level
+  wind: number;       // from the weather
+  rain: number;
+  storm: boolean;     // thunder with the lightning
+  flash: number;      // lightning brightness now
+  river: number;      // running water nearby
+  still: number;      // lake water nearby
+  surf: number;       // the sea nearby
+  fire: number;       // a lit campfire nearby
+  hour: number;
+  tempF: number;
+  wooded: number;     // trees about, for birdsong
+  barren: boolean;    // snow, desert or bare rock: no birds or crickets
+}
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private noise!: AudioBuffer;
+  private beds = new Map<string, { gain: GainNode; filter: BiquadFilterNode }>();
+  private nextBird = 0;
+  private nextCricket = 0;
+  private nextCrackle = 0;
+  private lastFlash = 0;
+  private gust = 0;
+
+  // Call from a click or key press.
+  start() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = this.ctx = new Ctx();
+    this.master = ctx.createGain();
+    const limiter = ctx.createDynamicsCompressor();
+    this.master.connect(limiter).connect(ctx.destination);
+    // Two seconds of white noise, the raw material for most of it.
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // Looping beds of noise, each through its own filter, faded in and out by update().
+    this.bed('wind', 'bandpass', 400, 0.8);
+    this.bed('river', 'lowpass', 1100, 0.5);
+    this.bed('still', 'lowpass', 500, 0.7);
+    this.bed('surf', 'lowpass', 700, 0.6);
+    this.bed('rain', 'highpass', 1400, 0.4);
+    this.bed('fire', 'lowpass', 300, 0.5);
+  }
+
+  private bed(name: string, type: BiquadFilterType, frequency: number, Q: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.playbackRate.value = rand(0.9, 1.1); // so beds sharing the buffer don't comb together
+    const filter = ctx.createBiquadFilter();
+    filter.type = type; filter.frequency.value = frequency; filter.Q.value = Q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(filter).connect(gain).connect(this.master);
+    src.start(ctx.currentTime + Math.random());
+    this.beds.set(name, { gain, filter });
+  }
+
+  private fade(name: string, level: number, seconds = 0.4) {
+    const bed = this.beds.get(name)!;
+    bed.gain.gain.setTargetAtTime(level, this.ctx!.currentTime, seconds);
+  }
+
+  // A burst of filtered noise: the building block of footsteps, crackles and splashes.
+  private burst(at: number, length: number, type: BiquadFilterType, frequency: number, level: number,
+    opts: { Q?: number; attack?: number; sweepTo?: number; pan?: number } = {}) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type; filter.Q.value = opts.Q ?? 0.8;
+    filter.frequency.setValueAtTime(frequency, at);
+    if (opts.sweepTo) filter.frequency.exponentialRampToValueAtTime(opts.sweepTo, at + length);
+    const gain = ctx.createGain();
+    const attack = opts.attack ?? 0.004;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(level, at + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    let out: AudioNode = src.connect(filter).connect(gain);
+    if (opts.pan) { const p = ctx.createStereoPanner(); p.pan.value = opts.pan; out = out.connect(p); }
+    out.connect(this.master);
+    src.start(at, Math.random() * 1.5, length + 0.05);
+  }
+
+  // A short falling tone: the thud of a foot on hard ground.
+  private thud(at: number, from: number, to: number, length: number, level: number) {
+    const ctx = this.ctx!;
+    const osc = ctx.createOscillator();
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + length);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(level, at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(gain).connect(this.master);
+    osc.start(at); osc.stop(at + length + 0.02);
+  }
+
+  // A foot landing. weight: 1 walking, more running or laden.
+  footstep(ground: Ground, weight = 1) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, v = 0.35 * weight * rand(0.8, 1.15), p = rand(0.85, 1.2);
+    switch (ground) {
+      case 'grass': // a soft brush, heel then toe
+        this.burst(t, 0.09, 'bandpass', 1100 * p, v * 0.7, { Q: 0.6, attack: 0.012 });
+        this.burst(t + 0.05, 0.07, 'bandpass', 1600 * p, v * 0.4, { Q: 0.6, attack: 0.01 });
+        break;
+      case 'leaves': // dry litter crackling, over a soft tread
+        this.burst(t, 0.08, 'lowpass', 600, v * 0.5, { attack: 0.01 });
+        for (let i = 0; i < 6; i++) this.burst(t + rand(0, 0.1), rand(0.008, 0.02), 'highpass', 2500 * p, v * rand(0.3, 0.7));
+        break;
+      case 'sand': // a dry hiss
+        this.burst(t, 0.14, 'bandpass', 2800 * p, v * 0.6, { Q: 0.5, attack: 0.03 });
+        break;
+      case 'snow': // packing crunch
+        for (let i = 0; i < 9; i++) this.burst(t + i * 0.013 + rand(0, 0.006), 0.02, 'lowpass', 1900 * p, v * rand(0.5, 0.9));
+        this.burst(t, 0.12, 'lowpass', 400, v * 0.4, { attack: 0.02 });
+        break;
+      case 'rock': // gritty scuff on bare rock
+        this.thud(t, 110 * p, 60, 0.07, v * 0.5);
+        this.burst(t, 0.06, 'bandpass', 2200 * p, v * 0.5, { Q: 1.2 });
+        break;
+      case 'stone': // a hard click on dressed stone
+        this.thud(t, 140 * p, 70, 0.06, v * 0.6);
+        this.burst(t, 0.025, 'highpass', 3200 * p, v * 0.6);
+        break;
+      case 'mud': // a squelch
+        this.burst(t, 0.16, 'lowpass', 900 * p, v * 0.7, { attack: 0.02, sweepTo: 250 });
+        break;
+      case 'shallows': // a splash
+        this.burst(t, 0.22, 'bandpass', 1800 * p, v * 0.8, { Q: 0.7, sweepTo: 500 });
+        break;
+      case 'wading': // a heavy slosh
+        this.burst(t, 0.4, 'lowpass', 900 * p, v * 1.1, { attack: 0.06, sweepTo: 300 });
+        this.burst(t + 0.08, 0.25, 'bandpass', 1400 * p, v * 0.4, { sweepTo: 600 });
+        break;
+    }
+  }
+
+  // A paddle stroke pulling through the water.
+  stroke() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.5, 'lowpass', 700, 0.25, { attack: 0.12, sweepTo: 250, pan: rand(-0.4, 0.4) });
+  }
+
+  // Called every frame with what's around you.
+  update(dt: number, s: Surroundings) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (s.paused) {
+      if (ctx.state === 'running') void ctx.suspend();
+      return;
+    }
+    if (ctx.state === 'suspended') void ctx.resume();
+    this.master.gain.setTargetAtTime(soundTuning.volume, ctx.currentTime, 0.1);
+    const now = ctx.currentTime;
+
+    // Wind: stronger high up and in storms, gusting.
+    this.gust += (rand(-1, 1) * 1.5 - this.gust * 0.6) * dt;
+    const wind = Math.min(1, 0.12 + s.altitude / 900 + s.wind) * (1 + this.gust * 0.5);
+    this.fade('wind', Math.max(0, wind) * 0.22, 0.8);
+    this.beds.get('wind')!.filter.frequency.setTargetAtTime(300 + 500 * Math.max(0, wind) + this.gust * 150, now, 0.5);
+    // Water: a river's rush, a lake's lapping, the sea's surf rolling in.
+    this.fade('river', s.river * 0.25);
+    const lap = 0.6 + 0.4 * Math.sin(now * 2.1) * Math.sin(now * 0.7);
+    this.fade('still', s.still * 0.12 * lap, 0.15);
+    const swell = Math.max(0, Math.sin(now * 2 * Math.PI / 7)) ** 2;
+    this.fade('surf', s.surf * (0.08 + 0.3 * swell), 0.3);
+    this.fade('rain', s.rain * 0.3, 1);
+    this.fade('fire', s.fire * 0.18);
+
+    // Thunder, a moment after each flash.
+    if (s.storm && s.flash > 0.5 && this.lastFlash <= 0.5) {
+      const at = now + rand(0.5, 3);
+      this.burst(at, rand(2.5, 4.5), 'lowpass', 180, rand(0.5, 0.9), { attack: 0.08, Q: 0.4, sweepTo: 60 });
+      this.burst(at, 0.4, 'lowpass', 900, 0.3, { attack: 0.02 });
+    }
+    this.lastFlash = s.flash;
+
+    // A campfire's crackle.
+    if (s.fire > 0.05 && now > this.nextCrackle) {
+      this.nextCrackle = now + rand(0.05, 0.4);
+      this.burst(now + 0.01, rand(0.005, 0.02), 'highpass', rand(1500, 4000), s.fire * rand(0.1, 0.4), { pan: rand(-0.3, 0.3) });
+    }
+
+    const day = s.hour >= 5 && s.hour < 20;
+    const quiet = s.barren || s.rain > 0.3 || s.wind > 0.5;
+    // Birdsong by day, most at dawn and among trees.
+    if (day && !quiet && now > this.nextBird) {
+      const dawn = s.hour < 9 ? 2 : 1;
+      this.nextBird = now + rand(1.5, 7) / (dawn * (0.4 + s.wooded));
+      this.bird(now + 0.05, rand(-0.8, 0.8), 0.04 + 0.05 * s.wooded);
+    }
+    // Crickets on warm nights.
+    if (!day && !s.barren && s.tempF > 50 && s.rain < 0.3 && now > this.nextCricket) {
+      this.nextCricket = now + rand(0.35, 0.8);
+      this.cricket(now + 0.02, rand(-0.7, 0.7), Math.min(1, (s.tempF - 50) / 20) * 0.05);
+    }
+  }
+
+  // A short phrase of chirps, each a quick sweep.
+  private bird(at: number, pan: number, level: number) {
+    const ctx = this.ctx!;
+    const notes = 1 + Math.floor(rand(1, 5)), base = rand(2200, 4200), rise = Math.random() < 0.5 ? 1.4 : 0.7;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    for (let i = 0; i < notes; i++) {
+      const t = at + i * rand(0.09, 0.16), len = rand(0.04, 0.09);
+      const osc = ctx.createOscillator();
+      osc.frequency.setValueAtTime(base * rand(0.9, 1.1), t);
+      osc.frequency.exponentialRampToValueAtTime(base * rise, t + len);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      osc.connect(g).connect(panner);
+      osc.start(t); osc.stop(t + len + 0.02);
+    }
+  }
+
+  // Three quick pulses of a high tone.
+  private cricket(at: number, pan: number, level: number) {
+    const ctx = this.ctx!;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const pitch = rand(4200, 4800);
+    for (let i = 0; i < 3; i++) {
+      const t = at + i * 0.045;
+      const osc = ctx.createOscillator();
+      osc.frequency.value = pitch;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level, t + 0.005);
+      g.gain.linearRampToValueAtTime(0, t + 0.03);
+      osc.connect(g).connect(panner);
+      osc.start(t); osc.stop(t + 0.04);
+    }
+  }
+}

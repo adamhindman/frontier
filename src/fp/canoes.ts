@@ -103,6 +103,8 @@ export class Canoes {
   private own = this.model(true);
   private paddle = new THREE.Mesh(PADDLE, this.wood);
   private stroke = 0;
+  // Paddle strokes pulled so far, for the sound of each.
+  get strokes() { return Math.floor(this.stroke / (2 * Math.PI)); }
 
   constructor() {
     this.own.rotation.order = 'YXZ'; // turn, then pitch and roll about the canoe's own axes

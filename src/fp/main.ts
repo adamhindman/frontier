@@ -27,6 +27,7 @@ import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
 import { Gait, gaitTuning } from './gait';
+import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
 import { ALTERNATIVE, isModalOpen, showModal, showModalWithAlternative } from './modal';
@@ -147,6 +148,47 @@ function floorHeight(x: number, y: number) {
 let paddleEffort = 0; // 0 to 1, for the paddle's stroke
 const velocity = { x: 0, y: 0 }; // metres per second, east and south
 const gait = new Gait();
+const sound = new Sound();
+// Browsers allow sound only after a click or a key.
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), true);
+
+// What a footstep lands on here.
+function groundUnderfoot(): Ground {
+  const s = terrain.sample(player.x, player.y), m = settings.metresPerTile;
+  if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
+  if (solids.floorAt(player.x * m, player.y * m, player.feet + 0.3) !== null) return 'stone';
+  const biome = terrain.biomeOf(s);
+  if (biome === 'snow') return 'snow';
+  if (biome === 'mountains') return 'rock';
+  if (biome === 'desert' || biome === 'beach') return 'sand';
+  if (biome === 'swamp' || s.wet > -0.15) return 'mud';
+  return biome === 'forest' ? 'leaves' : 'grass';
+}
+
+// The ambient sound's view of the surroundings: sampled in rings around you a
+// few times a second, since it changes slowly.
+let heard: Pick<Surroundings, 'river' | 'still' | 'surf' | 'wooded' | 'barren'> = { river: 0, still: 0, surf: 0, wooded: 0, barren: false };
+let heardAt = 0;
+function listen() {
+  let river = 0, still = 0, surf = 0, total = 0;
+  for (const r of [0, 1, 3, 6, 10]) {
+    for (let i = 0; i < (r ? 8 : 1); i++) {
+      const a = i * Math.PI / 4, x = player.x + Math.cos(a) * r, y = player.y + Math.sin(a) * r;
+      const s = terrain.sample(x, y), w = 1 / (1 + r * 0.4);
+      total += w;
+      if (s.wet <= 0) continue;
+      if (s.elev < 0.33) { surf += w; continue; }
+      const f = terrain.flow(x, y), flowing = Math.hypot(f.x, f.y);
+      river += w * flowing; still += w * (1 - flowing);
+    }
+  }
+  const norm = (v: number) => Math.min(1, v / total * 4);
+  const biome = terrain.biomeOf(terrain.sample(player.x, player.y));
+  const wooded = { forest: 1, swamp: 0.8, plains: 0.4, hills: 0.3 }[biome as string] ?? 0;
+  heard = { river: norm(river), still: norm(still), surf: norm(surf), wooded,
+    barren: biome === 'snow' || biome === 'desert' || biome === 'mountains' };
+}
+let strokesHeard = 0;
 // The distance counter. It counts every move, flying included, unlike the
 // expedition's miles traveled, which pause while you fly.
 let milesCounted = save?.milesCounted ?? (save ? save.expedition.stats.milesTraveled - (save.countFrom ?? 0) : 0);
@@ -470,6 +512,7 @@ gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishC
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
 gui.add(gaitTuning, 'bob', 0, 2, 0.1).name('head bob');
+gui.add(soundTuning, 'volume', 0, 1, 0.05).name('volume');
 gui.add(settings, 'viewDistance', 800, 8000, 100).name('view distance (m)').onFinishChange(applyScale);
 gui.add(expedition, 'hour', 0, 23.75, 0.25).name('hour of day').decimals(2).listen();
 gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain', 'thunderstorm', 'blizzard'].flatMap(w => [1, 2, 3].map(i => w + i))])
@@ -579,9 +622,11 @@ function move(dt: number) {
 
   // Your stride, on foot. Drifting with a current isn't walking.
   const walked = paddling || player.fly ? 0 : Math.hypot(player.x - from.x, player.y - from.y) * settings.metresPerTile;
-  gait.update(dt, walked, paddling || player.fly ? null : {
+  const footfalls = gait.update(dt, walked, paddling || player.fly ? null : {
     running, tired: expedition.stats.energy < 25, burdened: expedition.hasCanoe,
   });
+  if (footfalls) sound.footstep(groundUnderfoot(), (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1));
+  if (canoes.strokes !== strokesHeard) { strokesHeard = canoes.strokes; if (paddling) sound.stroke(); }
 
   const floor = floorHeight(player.x, player.y).eye;
   if (player.fly) {
@@ -669,8 +714,24 @@ function tick(now: number) {
   lantern.position.copy(camera.position);
   lantern.intensity = expedition.stats.worklightOn ? 30 : 0;
 
-  const { weather } = expedition.conditions(player.x, player.y);
+  const { weather, tempF } = expedition.conditions(player.x, player.y);
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
+  if (now - heardAt > 250) { heardAt = now; listen(); }
+  const i = weather.intensity;
+  const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
+    .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
+  sound.update(dt, {
+    ...heard,
+    paused: isPaused() || dead,
+    altitude: here.height * settings.verticalScale + (player.fly ? player.eye - floorHeight(player.x, player.y).eye : 0),
+    wind: { overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i }[weather.type as string] ?? 0,
+    rain: weather.type === 'rain' ? i / 3 : weather.type === 'thunderstorm' ? Math.min(1, i / 3 + 0.2) : 0,
+    storm: weather.type === 'thunderstorm',
+    flash: weatherFx.sky.flash,
+    fire: Math.max(0, 1 - nearestFire / 25),
+    hour: expedition.hour,
+    tempF,
+  });
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, clock, camera.position, groundPoint);
   pins.update(journey.places, pinFoot, camera.position, sightRange(), surveying);
