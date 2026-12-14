@@ -11,7 +11,7 @@ page.on('pageerror', e => console.log('PAGE ERROR', e.stack));
 page.on('console', m => { if (m.type() === 'error') console.log('console:', m.text(), m.location().url); });
 for (const shot of shots) {
   const [name, query, keys = '', wait = 1500] = shot.split('|');
-  await page.goto(`http://localhost:5199/frontier/first-person.html?seed=expedition-1&run=1&${query}`);
+  await page.goto(`http://localhost:5199/frontier/?seed=expedition-1&run=1&${query}`);
   const held = keys.split(',').filter(Boolean);
   for (const k of held) await page.keyboard.down(k);
   if (held.length) await page.waitForTimeout(5000);

@@ -3,7 +3,6 @@
 // Three.js.
 
 import { ARTIFACTS, type ArtifactDef } from '../artifacts';
-import type { MapPin } from '../mapPins';
 import type { PlayerStats } from '../playerStats';
 import { QuestManager, type Quest } from '../quests';
 import {
@@ -13,6 +12,23 @@ import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueri
 import type { Landmark } from './landmarks';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
+
+// A named place on the map.
+export interface MapPin {
+  id: string;
+  tileX: number;
+  tileY: number;
+  name: string;
+  color: string;
+  fixed?: boolean;        // auto-placed, non-editable (settlements, villages)
+  suggestName?: () => string; // if set, shows a "random name" button in the edit UI
+  dayPlaced: number;      // game-days elapsed when the pin was created
+  elevationFt: number;    // approximate feet above sea level
+  biome: string;          // biome name at the tile
+  distanceMiles: number;  // straight-line miles from the start tile
+  bearing: string;        // 16-point compass from start, or 'at start'
+  notes: string;          // user-editable freeform text
+}
 
 // Miles from start to ruins 0, then ruin to ruin, then on to the capital. The
 // 2D game's legs (25, 125, 150, 200, 500) would take over five hours on foot.

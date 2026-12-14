@@ -1,5 +1,4 @@
-// First-person version of the game. Standalone page (first-person.html) that
-// shares the 2D game's world generation and survival rules.
+// The game, in first person. Its page is index.html.
 //
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
@@ -39,7 +38,7 @@ const num = (key: string, fallback: number) => {
   const raw = params.get(key);
   return raw && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
 };
-const seed = params.get('seed') ?? lastWorld() ?? localStorage.getItem('lastSeed') ?? SEED;
+const seed = params.get('seed') ?? lastWorld() ?? SEED;
 
 const settings = {
   metresPerTile: num('mpt', METRES_PER_TILE),

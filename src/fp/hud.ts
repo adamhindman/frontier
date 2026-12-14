@@ -1,5 +1,5 @@
 // First-person HUD: vitals, clock and weather, prompts and messages. Markup and
-// styles live in first-person.html.
+// styles live in index.html.
 
 import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL } from '../playerStats';
 import { formatTime } from '../survival';

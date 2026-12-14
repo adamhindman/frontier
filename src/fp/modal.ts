@@ -1,5 +1,5 @@
 // Dialogs over the game: story text, and naming places. One at a time; later
-// ones wait their turn. Markup lives in first-person.html.
+// ones wait their turn. Markup lives in index.html.
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
