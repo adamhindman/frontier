@@ -106,11 +106,6 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    const goals = journey.activeQuests.map(q => line(q.title, ''));
-    if (journey.capitalUnlocked && !journey.find('capital')) goals.push(line('Find the ancient capital', ''));
-    if (!goals.length) goals.push(line('The capital is named', 'Your expedition is complete.'));
-    $('goals').replaceChildren(...goals);
-    $('clues').textContent = `${journey.namedRuins} of 4 ruins named`;
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
       line(p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
   }
