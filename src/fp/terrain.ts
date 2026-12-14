@@ -1,9 +1,9 @@
-// Pure terrain functions for the first-person prototype: turns the 2D game's
-// noise fields into a continuous heightfield plus a water surface. No Three.js
-// or DOM here so it can be unit-tested and later shared with game logic.
+// Pure terrain functions: turns the noise fields into a continuous heightfield
+// plus a water surface. No Three.js or DOM here so it can be unit-tested and
+// shared with game logic.
 //
-// All horizontal inputs are in tile space (same coordinates as the 2D game, Y
-// down/south). Heights are in metres with sea level at 0.
+// All horizontal inputs are in tile space (Y down/south). Heights are in
+// metres with sea level at 0.
 
 import { type NoiseFunction2D } from 'simplex-noise';
 import { createNoiseGenerators, sampleElevation, sampleMoisture, sampleRiver, sampleLake } from '../noise';
@@ -34,31 +34,55 @@ export function elevationToHeight(elev: number): number {
   return 40 * x + 620 * Math.pow(x, 2.6);
 }
 
-// The large-scale half of sampleElevation() only. Water surfaces follow this so
-// rivers don't climb over every local hill.
-function sampleBroadElevation(wx: number, wy: number, noise: NoiseFunction2D): number {
-  return (noise(wx / 900, wy / 900) * 0.55 + noise(wx / 300, wy / 300) * 0.25 + 1) / 2;
+// Rivers carve the land rather than lying on it. Along each river line the
+// land is lowered towards a valley floor that follows only the continental
+// swell of the land, at a fraction of its rise, so water runs nearly level
+// for kilometres. Away from the line the valley sides climb back to the
+// untouched land; in high ground the valley is a pass or gorge, and above
+// RIVER_ENDS the river gives out and its valley closes into the hills.
+export const riverTuning = {
+  floorRise: 0.35,   // share of the continental swell the valley floor keeps
+  valleyWidth: 0.4,  // how far out from the channel the valley reaches, in river-noise units (~60 tiles)
+};
+const FLOOR_MIN = 0.42; // the lowest valley floor: lowland plains. Lower turns wide valleys to beach.
+const RIVER_ENDS = 0.7;     // original elevation where rivers give out
+
+function valleyFloor(wx: number, wy: number, noise: NoiseFunction2D): number {
+  const continental = (noise(wx / 900, wy / 900) * 0.55 + 1) / 2;
+  return Math.max(FLOOR_MIN, SEA_ELEV + (continental - SEA_ELEV) * riverTuning.floorRise);
 }
 
 export function createTerrain(seed: string) {
   const { elevation, moisture, river } = createNoiseGenerators(seed);
 
   function sample(wx: number, wy: number): TerrainSample {
-    const elev  = sampleElevation(wx, wy, elevation);
+    const land  = sampleElevation(wx, wy, elevation);
     const moist = sampleMoisture(wx, wy, moisture);
     const riverVal = sampleRiver(wx, wy, river);
     const lakeVal  = sampleLake(wx, wy, river);
 
-    // Signed versions of getBiome()'s river/lake tests: positive exactly where
-    // it returns water. One deliberate difference: rivers have no lower
-    // elevation cutoff, so they reach the sea instead of stopping at the beach.
-    const riverWet = Math.min((0.07 - riverVal) / 0.07, (0.65 - elev) / 0.05);
-    const lakeWet  = Math.min((lakeVal - 0.78) / 0.04, (0.52 - elev) / 0.03, (elev - 0.42) / 0.02);
+    // The valley: strongest on the river line, fading with distance from it and
+    // where the river gives out in high ground.
+    const floor = valleyFloor(wx, wy, elevation);
+    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, land);
+    // Deeper valleys are wider, so their sides stay walkable slopes, not cliffs.
+    const width = riverTuning.valleyWidth * (0.6 + 4 * Math.max(0, land - floor));
+    const side  = 1 - smoothstep(0.07, 0.07 + width, riverVal); // flat across the channel itself
+    const valley = side * side * (3 - 2 * side) * reach; // flat-bottomed, eased sides
+    const elev = land > floor ? land + (floor - land) * valley : land;
+
+    // Water: river channels, and lakes in flat basins near the valley-floor level.
+    const channel  = (0.07 - riverVal) / 0.07; // > 0 inside a river's course
+    const riverWet = Math.min(channel, (reach - 0.5) / 0.1);
+    const lakeWet  = Math.min((lakeVal - 0.78) / 0.04, (0.52 - elev) / 0.03, (elev - 0.42) / 0.02,
+      (floor + 0.025 - elev) / 0.015);
     const inland   = Math.max(riverWet, lakeWet);
 
-    // Inland water sits on the broad landform and eases down to 0 at the coast.
+    // Inland water sits on the valley floor and eases down to 0 at the coast.
+    // Along a river the land is the valley floor, which is smooth, so the
+    // easing is too.
     const coast = smoothstep(SEA_ELEV, 0.46, elev);
-    const waterLevel = Math.max(0, elevationToHeight(sampleBroadElevation(wx, wy, elevation))) * coast;
+    const waterLevel = Math.max(0, elevationToHeight(floor)) * coast;
 
     let height = elevationToHeight(elev);
     // Sharp ridgelines in the mountains, where the base noise alone is too round.
@@ -67,17 +91,19 @@ export function createTerrain(seed: string) {
       const ridge = (size: number) => 0.5 - Math.abs(elevation(wx / size + 47, wy / size + 13));
       height += craggy * (ridge(40) * 45 + ridge(15) * 16 + ridge(5) * 4);
     }
-    // Pull the land near a channel towards the water level to form a valley…
-    const valley = smoothstep(-2.5, 0, inland);
-    if (valley > 0) {
-      const bank = waterLevel + 1.2 * coast * smoothstep(0, -0.4, inland);
-      height += (bank - height) * valley;
+    // Ease the banks down to just above the water…
+    const wet = Math.max(inland, (SEA_ELEV - elev) / 0.05);
+    // Driven by distance from the channel, not by where water starts, which
+    // changes abruptly where a river gives out in high ground.
+    const banks = Math.max(smoothstep(-2.5, 0, channel) * reach, smoothstep(-2.5, 0, lakeWet));
+    if (banks > 0) {
+      const bank = waterLevel + 1.2 * coast * smoothstep(0, -0.4, wet);
+      height += (bank - height) * banks;
     }
-    // …then cut the bed below it.
-    if (inland > 0) height = Math.min(height, waterLevel) - 4 * smoothstep(0, 0.7, inland);
+    // …then cut the bed below it, wherever there is water.
+    if (wet > 0) height = Math.min(height, waterLevel) - 4 * smoothstep(0, 0.7, wet);
 
     // Sub-tile roughness, for close-up ground only; fades out at the waterline.
-    const wet = Math.max(inland, (SEA_ELEV - elev) / 0.05);
     const dry = smoothstep(0, -0.5, wet);
     height += dry * (elevation(wx / 5 + 91, wy / 5 + 17) * 0.35 + elevation(wx / 1.7, wy / 1.7) * 0.08);
 
