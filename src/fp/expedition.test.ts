@@ -55,6 +55,15 @@ describe('Expedition', () => {
     expect(e.fires).toHaveLength(0);
   });
 
+  it('builds a fire in about four seconds, given good wood and fair weather', () => {
+    const e = create(10);
+    e.startCampfire(forest.x, forest.y, forest.x + 0.4, forest.y);
+    let seconds = 0;
+    while (e.action && seconds < 60) { e.update(0.05, forest.x, forest.y, 0); seconds += 0.05; }
+    expect(seconds).toBeGreaterThan(3.5);
+    expect(seconds).toBeLessThan(4.5);
+  });
+
   it('abandons an unfinished fire when you walk off', () => {
     const e = create();
     e.startCampfire(plains.x, plains.y, plains.x, plains.y);

@@ -52,9 +52,9 @@ describe('rest and campfire timing', () => {
 
   it('builds fires faster with more timber and slower in rain, and never without fuel', () => {
     const minutes = (d: number | null) => d! * 24 * 60;
-    expect(minutes(campfireBuildDays('forest', weather('clear')))).toBeCloseTo(15);
-    expect(minutes(campfireBuildDays('mountains', weather('clear')))).toBeCloseTo(37.5);
-    expect(minutes(campfireBuildDays('mountains', weather('rain', 3)))).toBeCloseTo(150);
+    expect(minutes(campfireBuildDays('forest', weather('clear')))).toBeCloseTo(9.6);
+    expect(minutes(campfireBuildDays('mountains', weather('clear')))).toBeCloseTo(24);
+    expect(minutes(campfireBuildDays('mountains', weather('rain', 3)))).toBeCloseTo(96);
     expect(campfireBuildDays('desert', weather('clear'))).toBeNull();
   });
 

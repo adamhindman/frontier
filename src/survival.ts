@@ -81,8 +81,9 @@ export function createRestAction(durationDays: number, inShelter: boolean): Acti
 // ── Campfire ──────────────────────────────────────────────────────────────────
 
 // Build time is a base duration scaled by timber scarcity and by weather. The
-// worst case is heavy rain × scarce timber (×4 × ×2.5 = 150 min).
-const CAMPFIRE_BASE_DAYS = 15 / 60 / 24;
+// base is about 4 real seconds at the game's 600 seconds a day; the worst case
+// is heavy rain × scarce timber (×4 × ×2.5 = 96 min, about 40 seconds).
+const CAMPFIRE_BASE_DAYS = 9.6 / 60 / 24;
 // Timber availability is read straight off the biome's baseResources.timber
 // (0–9) rather than tracked timber piles — piles are for canoe/shelter material,
 // not fun to manage as a fire-starting gate. Below 1 (water/beach/desert)
