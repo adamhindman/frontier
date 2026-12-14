@@ -98,12 +98,9 @@ describe('Expedition', () => {
     expect(e.startRest(plains.x, plains.y)).toMatch(/Too cold/);
   });
 
-  it('replenishes water by foraging, and soaks you in a river', () => {
+  it('soaks you in a river', () => {
     const e = create();
-    e.stats.water = 1;
-    e.startForage(river.x, river.y);
-    run(e, river, 60);
-    expect(e.stats.water).toBeGreaterThan(2);
+    run(e, river, 10);
     expect(e.stats.wetPenalty).toBeGreaterThan(0);
   });
 
@@ -117,10 +114,10 @@ describe('Expedition', () => {
 
   it('round-trips through a save, dropping half-built fires', () => {
     const e = create();
-    e.stats.food = 7;
+    e.stats.energy = 7;
     e.fires.push({ ...plains, litDays: 0.1, burnDays: 1 }, { ...plains, litDays: null, burnDays: 1 });
     const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
-    expect(loaded.stats.food).toBe(7);
+    expect(loaded.stats.energy).toBe(7);
     expect(loaded.fires).toHaveLength(1);
     expect(loaded.weatherSeed).toBe(e.weatherSeed);
   });

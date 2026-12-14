@@ -2,7 +2,7 @@
 // Three.js, no module state.
 
 import { BIOMES, type Biome, type BiomeProperties } from './biomes';
-import { getWeightMultiplier, isDaylight, type ActiveAction, type PlayerStats } from './playerStats';
+import { isDaylight, type ActiveAction, type PlayerStats } from './playerStats';
 import type { WeatherEffects, WeatherEvent } from './weather';
 
 // ── Travel ────────────────────────────────────────────────────────────────────
@@ -22,15 +22,11 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
   const usingCanoe = inWater && stats.canoes > 0;
   const carryingCanoe = !inWater && stats.canoes > 0;
 
-  // Low morale saps energy — small speed penalty below the "Weary" threshold.
-  const moraleMult = stats.morale < 40 ? 0.85 : 1;
   const nightBootsMult = stats.nightBoots > 0 && !isDaylight(stats.daysTraveled) && !usingCanoe ? 1.5 : 1;
 
   const speed =
     (usingCanoe ? 1.5 : props.speedMultiplier * (carryingCanoe ? 0.45 : 1)) *
-    getWeightMultiplier(stats) *
     weather.moveMult *
-    moraleMult *
     nightBootsMult *
     opts.slopeMult *
     (opts.deepWading ? DEEP_WADE_SPEED_MULT : 1);
@@ -42,7 +38,7 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
     : props.energyDrainPerTile * (carryingCanoe ? 2.75 : 1) * slopeEnergyMult;
   const effectiveBiome: BiomeProperties = { ...props, energyDrainPerTile };
 
-  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, moraleMult, nightBootsMult };
+  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, nightBootsMult };
 }
 
 // ── Rest ──────────────────────────────────────────────────────────────────────

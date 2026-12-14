@@ -1,7 +1,7 @@
 // First-person HUD: vitals, clock and weather, prompts and messages. Markup and
 // styles live in index.html.
 
-import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL } from '../playerStats';
+import { isDaylight, getWarmthLabel } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
@@ -61,7 +61,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.title = refusal ?? '';
     };
   };
-  const forage = button('G', 'forage'), campfire = button('C', 'build_campfire');
+  const campfire = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
@@ -84,7 +84,6 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     };
   };
   const health = bar('Health'), energy = bar('Energy'), warmth = bar('Warmth');
-  const food = bar('Food'), water = bar('Water'), morale = bar('Morale');
 
   const messages: { el: HTMLElement; until: number }[] = [];
   let updatedAt = -1;
@@ -147,12 +146,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       health(stats.health / 100, `${Math.round(stats.health)}`);
       energy(stats.energy / 100, `${Math.round(stats.energy)}`);
       warmth(stats.warmth / 100, getWarmthLabel(stats.warmth) + (stats.wetPenalty > 0 ? ', wet' : ''));
-      food(stats.food / FOOD_CAPACITY_LBS, `${stats.food.toFixed(1)} lb`);
-      water(stats.water / WATER_CAPACITY_GAL, `${stats.water.toFixed(1)} gal`);
-      morale(stats.morale / 100, getMoraleLabel(stats.morale));
 
       const grounded = s.flying ? 'Land first (F).' : null;
-      forage(expedition.waterside(s.x, s.y) ? 'Fish' : 'Forage', grounded);
       campfire('Campfire', grounded ?? expedition.fireRefusal(s.x, s.y));
       rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
 

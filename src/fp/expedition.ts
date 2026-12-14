@@ -25,7 +25,6 @@ const REST_PACE = 0.35;
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
-const FISHING_REACH = 1;         // tiles from water that still count as waterside
 const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
 const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
 const CANOE_TIMBER = 3;          // biome timber needed to build one
@@ -140,11 +139,6 @@ export class Expedition {
     // After dark, sleep until morning. By day, take a two-hour break.
     const night = !isDaylight(this.stats.daysTraveled);
     this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false));
-    return null;
-  }
-
-  startForage(x: number, y: number): string | null {
-    this.begin(x, y, { id: 'forage', label: 'Foraging', durationDays: Infinity, progressDays: 0 });
     return null;
   }
 
@@ -294,13 +288,10 @@ export class Expedition {
     // updateStats() converts real time using its own day length, except while
     // resting, when it sets its own pace.
     const ruleDelta = before?.id === 'rest' ? dt * REST_PACE : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
-    const { forageEvents } = updateStats(
-      stats, ruleDelta, tilesMoved, biome,
-      before?.id === 'forage' ? this.waterside(x, y) : undefined,
-      usingCanoe, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
+    updateStats(
+      stats, ruleDelta, tilesMoved, biome, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe,
     );
-    for (const e of forageEvents) messages.push(FORAGE_MESSAGES[e.emoji] ?? 'You found wild berries.');
 
     const days = stats.daysTraveled - startDays;
     for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
@@ -324,20 +315,4 @@ export class Expedition {
     }
     return messages;
   }
-
-  // Properties of the water in reach, if any: foraging there means fishing.
-  waterside(x: number, y: number) {
-    for (let i = -1; i < 8; i++) {
-      const a = i * Math.PI / 4, r = i < 0 ? 0 : FISHING_REACH;
-      const biome: Biome = this.terrain.biomeOf(this.terrain.sample(x + Math.cos(a) * r, y + Math.sin(a) * r));
-      if (biome === 'deep_water' || biome === 'shallow_water') return BIOMES[biome];
-    }
-    return undefined;
-  }
 }
-
-const FORAGE_MESSAGES: Record<string, string> = {
-  '🐟': 'You caught some fish.',
-  '🌿': 'You gathered wild plants.',
-  '💧': 'You collected water.',
-};

@@ -6,7 +6,7 @@ import { getWeatherEffects, type WeatherEvent, type WeatherType } from './weathe
 
 const weather = (type: WeatherType, intensity: 1 | 2 | 3 = 1): WeatherEvent => ({ type, intensity, durationHours: 6, startDays: 0 });
 const calm = getWeatherEffects(weather('clear'));
-const light = () => ({ ...createStats(), canoes: 0, food: 0, water: 0 });
+const light = () => ({ ...createStats(), canoes: 0 });
 
 describe('getTravel', () => {
   it('is plain biome speed for an unburdened traveller on the flat', () => {
@@ -31,9 +31,8 @@ describe('getTravel', () => {
     expect(land.effectiveBiome.energyDrainPerTile).toBeCloseTo(BIOMES.plains.energyDrainPerTile * 2.75);
   });
 
-  it('slows in blizzards, at low morale and when deep wading', () => {
+  it('slows in blizzards and when deep wading', () => {
     expect(getTravel(light(), 'plains', getWeatherEffects(weather('blizzard', 3)), { slopeMult: 1 }).speed).toBeCloseTo(0.3);
-    expect(getTravel({ ...light(), morale: 10 }, 'plains', calm, { slopeMult: 1 }).speed).toBeCloseTo(0.85);
     expect(getTravel(light(), 'shallow_water', calm, { slopeMult: 1, deepWading: true }).speed)
       .toBeCloseTo(BIOMES.shallow_water.speedMultiplier * 0.2);
   });

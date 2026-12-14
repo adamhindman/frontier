@@ -51,7 +51,7 @@ const seed = params.get('seed') ?? lastWorld() ?? SEED;
 const settings = {
   metresPerTile: num('mpt', METRES_PER_TILE),
   verticalScale: num('vs', 1),
-  walkSpeed: 8,        // m/s before biome, load and slope; about 6 with a full pack
+  walkSpeed: 6,        // m/s before biome, weather and slope
   viewDistance: 3200,  // metres
   weather: params.get('weather') ?? 'natural',
   fov: 70,
@@ -181,13 +181,12 @@ function act(code: string) {
     if (ruin) void namePlace(ruin.id);
     return;
   }
-  const id = { KeyG: 'forage', KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
+  const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
   if (expedition.action?.id === id) { expedition.cancelAction(); return; }
   const { x, y } = player;
   let refusal: string | null = null;
-  if (code === 'KeyG') refusal = expedition.startForage(x, y);
   if (code === 'KeyR') refusal = expedition.startRest(x, y);
   if (code === 'KeyC') {
     const reach = FIRE_DISTANCE / settings.metresPerTile;
@@ -239,7 +238,7 @@ async function namePlace(id: string) {
       title: done.isCapital ? 'The capital is found' : 'Quest complete',
       text: [
         done.isCapital ? `${done.name}. Your name will be remembered with it.` : `You explored ${done.name}.`,
-        `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles, eaten ${stats.foodConsumed.toFixed(1)} lb of food and drunk ${stats.waterConsumed.toFixed(1)} gallons of water.`,
+        `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
       ],
     });
     if (done.clue.length) await ask({ title: 'A letter', text: done.clue });

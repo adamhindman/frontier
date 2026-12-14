@@ -1,6 +1,6 @@
 # Frontier
 
-A first-person expedition game in the browser. You cross a procedurally generated, endless continent with nothing but a letter of directions, searching for a chain of ruins that leads to an ancient capital, while keeping yourself fed, watered, rested and warm.
+A first-person expedition game in the browser. You cross a procedurally generated, endless continent with nothing but a letter of directions, searching for a chain of ruins that leads to an ancient capital, while keeping yourself rested and warm.
 
 ## Running
 
@@ -17,7 +17,6 @@ npm test         # run tests
 |---|---|
 | `WASD` | Walk (`Shift` to run) |
 | Drag, or `←` `→` | Look around (`M` to look without dragging) |
-| `G` | Forage, or fish beside water |
 | `C` | Build a fire |
 | `R` | Rest, or sleep after dark |
 | `B` | Build a canoe in the woods, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |

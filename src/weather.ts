@@ -10,8 +10,6 @@ export interface WeatherEvent {
 export interface WeatherEffects {
   moveMult: number;
   warmthDrainMult: number;
-  forageMult: number;
-  moraleDrainPerDay: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -115,21 +113,19 @@ export function getWeatherEffects(event: WeatherEvent): WeatherEffects {
   const i = event.intensity;
   switch (event.type) {
     case 'clear':
-      return { moveMult: 1.0, warmthDrainMult: 1.0, forageMult: 1.0, moraleDrainPerDay: 0 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 };
     case 'overcast':
-      return { moveMult: 1.0, warmthDrainMult: 1.0, forageMult: 0.95, moraleDrainPerDay: 1 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 };
     case 'fog':
-      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.05, forageMult: 0.9, moraleDrainPerDay: i * 2 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.05 };
     case 'rain':
-      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.4, forageMult: 1.0 - i * 0.15, moraleDrainPerDay: i * 3 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.4 };
     case 'thunderstorm':
-      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.5, forageMult: 1.0 - i * 0.15, moraleDrainPerDay: i * 5 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.5 };
     case 'blizzard':
       return {
         moveMult:             i === 1 ? 0.70 : i === 2 ? 0.50 : 0.30,
         warmthDrainMult:      i === 1 ? 1.80 : i === 2 ? 2.50 : 3.50,
-        forageMult:           i === 1 ? 0.60 : i === 2 ? 0.40 : 0.25,
-        moraleDrainPerDay:    i === 1 ? 8    : i === 2 ? 14   : 20,
       };
   }
 }

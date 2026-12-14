@@ -73,25 +73,25 @@ describe('weatherLabel', () => {
 describe('getWeatherEffects', () => {
   it('clear has no penalties', () => {
     const e = getWeatherEffects(ev('clear'));
-    expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0, forageMult: 1.0, moraleDrainPerDay: 0 });
+    expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0 });
   });
 
   it('blizzard effects scale exactly with intensity', () => {
     expect(getWeatherEffects(ev('blizzard', 1))).toEqual({
-      moveMult: 0.70, warmthDrainMult: 1.80, forageMult: 0.60, moraleDrainPerDay: 8,
+      moveMult: 0.70, warmthDrainMult: 1.80,
     });
     expect(getWeatherEffects(ev('blizzard', 2))).toEqual({
-      moveMult: 0.50, warmthDrainMult: 2.50, forageMult: 0.40, moraleDrainPerDay: 14,
+      moveMult: 0.50, warmthDrainMult: 2.50,
     });
     expect(getWeatherEffects(ev('blizzard', 3))).toEqual({
-      moveMult: 0.30, warmthDrainMult: 3.50, forageMult: 0.25, moraleDrainPerDay: 20,
+      moveMult: 0.30, warmthDrainMult: 3.50,
     });
   });
 
-  it('thunderstorm has the highest morale drain of the storm types at matching intensity', () => {
+  it('thunderstorms chill more than rain at matching intensity', () => {
     const rain = getWeatherEffects(ev('rain', 2));
     const storm = getWeatherEffects(ev('thunderstorm', 2));
-    expect(storm.moraleDrainPerDay).toBeGreaterThan(rain.moraleDrainPerDay);
+    expect(storm.warmthDrainMult).toBeGreaterThan(rain.warmthDrainMult);
   });
 });
 
