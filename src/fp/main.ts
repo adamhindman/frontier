@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
+import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
@@ -141,7 +142,9 @@ function floorHeight(x: number, y: number) {
 }
 
 let paddleEffort = 0; // 0 to 1, for the paddle's stroke
-let countFrom = save?.countFrom ?? 0; // miles traveled when the distance counter was last reset
+// The distance counter. It counts every move, flying included, unlike the
+// expedition's miles traveled, which pause while you fly.
+let milesCounted = save?.milesCounted ?? (save ? save.expedition.stats.milesTraveled - (save.countFrom ?? 0) : 0);
 
 // --- Input ---
 const keys = new Set<string>();
@@ -167,7 +170,7 @@ addEventListener('blur', () => { if (!autorun) setPaused(true); });
 function act(code: string) {
   if (code === 'KeyQ') { hud.toggleJournal(); return; }
   if (code === 'KeyN') { hud.toggleCompass(); return; }
-  if (code === 'KeyT') { countFrom = expedition.stats.milesTraveled; return; }
+  if (code === 'KeyT') { milesCounted = 0; return; }
   if (code === 'KeyL') { toggleLantern(); return; }
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
   if (code === 'KeyM') { toggleMouseLook(); return; }
@@ -554,6 +557,8 @@ function move(dt: number) {
     }
   }
 
+  milesCounted += Math.hypot(player.x - from.x, player.y - from.y) * MILES_PER_TILE;
+
   const floor = floorHeight(player.x, player.y).eye;
   if (player.fly) {
     player.eye += (held('Space') - held('KeyC')) * 80 * dt;
@@ -572,7 +577,7 @@ function move(dt: number) {
 function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
-    x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, countFrom, expedition: expedition.toSave(),
+    x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
     journey: journey.toSave(),
   });
 }
@@ -644,7 +649,7 @@ function tick(now: number) {
   renderer.render(scene, camera);
   hud.update(now, {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
-    milesCounted: expedition.stats.milesTraveled - countFrom,
+    milesCounted,
     surveying: surveying ? surveyTarget : null,
   });
   hud.updateLabels(labelsInView());
