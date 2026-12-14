@@ -104,6 +104,14 @@ describe('Expedition', () => {
     expect(e.stats.wetPenalty).toBeGreaterThan(0);
   });
 
+  it('slows you uphill, carries you down gentle slopes and slows steep descents', () => {
+    const e = create();
+    const at = (rise: number) => e.travel(plains.x, plains.y, rise, false).speed;
+    expect(at(0.3)).toBeLessThan(at(0));
+    expect(at(-0.2)).toBeGreaterThan(at(0));
+    expect(at(-1)).toBeLessThan(at(0));
+  });
+
   it('only runs while there is energy', () => {
     const e = create();
     const walk = e.travel(plains.x, plains.y, 0, false), dash = e.travel(plains.x, plains.y, 0, true);

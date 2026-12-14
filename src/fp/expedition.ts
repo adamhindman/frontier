@@ -113,7 +113,11 @@ export class Expedition {
   // Speed multiplier for moving from (x, y); rise is the gradient ahead.
   travel(x: number, y: number, rise: number, wantsToRun: boolean) {
     const { biome, effects } = this.conditions(x, y);
-    const slopeMult = Math.max(0.15, 1 - Math.max(0, rise) * 0.9);
+    // Uphill is slow going. Gentle descents carry you along a little; steep
+    // ones you pick your way down.
+    const slopeMult = rise >= 0
+      ? Math.max(0.15, 1 - rise * 0.9)
+      : Math.max(0.3, 1 + 0.15 * Math.min(1, -rise / 0.25) - Math.max(0, -rise - 0.5) * 0.8);
     const t = getTravel(this.stats, biome, effects, { slopeMult });
     const running = wantsToRun && this.stats.energy > 0 && !t.inWater;
     return { ...t, running, speed: t.speed * (running ? RUN_SPEED : 1) };

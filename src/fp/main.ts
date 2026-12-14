@@ -26,6 +26,7 @@ import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
+import { Gait, gaitTuning } from './gait';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
 import { ALTERNATIVE, isModalOpen, showModal, showModalWithAlternative } from './modal';
@@ -144,6 +145,8 @@ function floorHeight(x: number, y: number) {
 }
 
 let paddleEffort = 0; // 0 to 1, for the paddle's stroke
+const velocity = { x: 0, y: 0 }; // metres per second, east and south
+const gait = new Gait();
 // The distance counter. It counts every move, flying included, unlike the
 // expedition's miles traveled, which pause while you fly.
 let milesCounted = save?.milesCounted ?? (save ? save.expedition.stats.milesTraveled - (save.countFrom ?? 0) : 0);
@@ -466,6 +469,7 @@ const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModel
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
+gui.add(gaitTuning, 'bob', 0, 2, 0.1).name('head bob');
 gui.add(settings, 'viewDistance', 800, 8000, 100).name('view distance (m)').onFinishChange(applyScale);
 gui.add(expedition, 'hour', 0, 23.75, 0.25).name('hour of day').decimals(2).listen();
 gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain', 'thunderstorm', 'blizzard'].flatMap(w => [1, 2, 3].map(i => w + i))])
@@ -518,6 +522,8 @@ function move(dt: number) {
   const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0;
   paddleEffort = paddling ? Math.min(1, Math.hypot(forward, strafe)) : 0;
 
+  // Where you're trying to go, and how fast.
+  const want = { x: 0, y: 0 };
   if (forward || strafe) {
     const len = Math.hypot(forward, strafe);
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / len;
@@ -534,13 +540,24 @@ function move(dt: number) {
       running = travel.running;
       speed *= travel.speed;
     }
-    const stepX = dx * speed * dt / settings.metresPerTile, stepY = dy * speed * dt / settings.metresPerTile;
+    want.x = dx * speed; want.y = dy * speed;
+  }
+  // You take a moment to get going and to stop; a canoe glides on.
+  const pickUp = player.fly ? 4 : paddling ? (forward || strafe ? 1.2 : 0.5) : (forward || strafe ? 6 : 9);
+  const ease = 1 - Math.exp(-dt * pickUp);
+  velocity.x += (want.x - velocity.x) * ease;
+  velocity.y += (want.y - velocity.y) * ease;
+  if (Math.hypot(velocity.x, velocity.y) > 0.01) {
+    const stepX = velocity.x * dt / settings.metresPerTile, stepY = velocity.y * dt / settings.metresPerTile;
     const blocked = (x: number, y: number) =>
       !player.fly && solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
     // Slide along walls by trying each axis alone. Never trap someone already inside one.
     if (!blocked(player.x + stepX, player.y + stepY) || blocked(player.x, player.y)) { player.x += stepX; player.y += stepY; }
-    else if (!blocked(player.x + stepX, player.y)) player.x += stepX;
-    else if (!blocked(player.x, player.y + stepY)) player.y += stepY;
+    else if (!blocked(player.x + stepX, player.y)) { player.x += stepX; velocity.y = 0; }
+    else if (!blocked(player.x, player.y + stepY)) { player.y += stepY; velocity.x = 0; }
+    else { velocity.x = 0; velocity.y = 0; }
+  } else {
+    velocity.x = 0; velocity.y = 0;
   }
 
   if (paddling) {
@@ -559,6 +576,12 @@ function move(dt: number) {
   }
 
   milesCounted += Math.hypot(player.x - from.x, player.y - from.y) * MILES_PER_TILE;
+
+  // Your stride, on foot. Drifting with a current isn't walking.
+  const walked = paddling || player.fly ? 0 : Math.hypot(player.x - from.x, player.y - from.y) * settings.metresPerTile;
+  gait.update(dt, walked, paddling || player.fly ? null : {
+    running, tired: expedition.stats.energy < 25, burdened: expedition.hasCanoe,
+  });
 
   const floor = floorHeight(player.x, player.y).eye;
   if (player.fly) {
@@ -620,10 +643,13 @@ function tick(now: number) {
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
   const here = terrain.sample(player.x, player.y);
   const boat = player.fly || !expedition.hasCanoe ? 'none' : here.wet > 0 ? 'paddling' : 'carrying';
-  // Afloat, you rock with the canoe.
+  // Your head moves with your stride; afloat, you rock with the canoe.
+  const step = gait.offsets;
   const rock = boat === 'paddling' ? 1 : 0;
-  camera.position.y += rock * Math.sin(clock * 1.3) * 0.015;
-  camera.rotation.set(pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, rock * Math.sin(clock * 1.1) * 0.02);
+  camera.position.x += Math.cos(yaw) * step.right;
+  camera.position.z -= Math.sin(yaw) * step.right;
+  camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
+  camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
     boat, camera.position, yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
