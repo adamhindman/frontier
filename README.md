@@ -20,6 +20,7 @@ npm test         # run tests
 | `G` | Forage, or fish beside water |
 | `C` | Build a fire |
 | `R` | Rest, or sleep after dark |
+| `B` | Build a canoe in the woods, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Name ruins you have reached |
 | `N` | Compass and miles-walked counter (`T` resets it) |
@@ -30,6 +31,6 @@ npm test         # run tests
 
 ## The world
 
-Every world comes from a name (`?seed=` in the URL, or New game in the tuning panel): the same name always makes the same world. Biomes come from elevation and moisture. Rivers carve their own valleys and run nearly level, and woods grow in stands of species that suit the ground.
+Every world comes from a name (`?seed=` in the URL, or New game in the tuning panel): the same name always makes the same world. Biomes come from elevation and moisture. Rivers carve their own valleys and run nearly level, carrying a canoe downstream, and woods grow in stands of species that suit the ground.
 
 There is one save. It autosaves as you play; starting a new game erases it.

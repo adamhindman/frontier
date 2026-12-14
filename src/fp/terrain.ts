@@ -47,9 +47,10 @@ export const riverTuning = {
 const FLOOR_MIN = 0.42; // the lowest valley floor: lowland plains. Lower turns wide valleys to beach.
 const RIVER_ENDS = 0.7;     // original elevation where rivers give out
 
+const continental = (wx: number, wy: number, noise: NoiseFunction2D) => (noise(wx / 900, wy / 900) * 0.55 + 1) / 2;
+
 function valleyFloor(wx: number, wy: number, noise: NoiseFunction2D): number {
-  const continental = (noise(wx / 900, wy / 900) * 0.55 + 1) / 2;
-  return Math.max(FLOOR_MIN, SEA_ELEV + (continental - SEA_ELEV) * riverTuning.floorRise);
+  return Math.max(FLOOR_MIN, SEA_ELEV + (continental(wx, wy, noise) - SEA_ELEV) * riverTuning.floorRise);
 }
 
 export function createTerrain(seed: string) {
@@ -116,7 +117,43 @@ export function createTerrain(seed: string) {
     return getBiome(s.elev, s.moist);
   }
 
-  return { sample, biomeOf };
+  // Which way a river carries a boat at (x, y): along the river line, towards
+  // lower country (by the swell of the land, so that rivers on a level valley
+  // floor still flow). `x, y` is a unit direction in tile space, scaled by how
+  // far into the channel this is (0 at the banks and away from rivers, 1 mid-
+  // stream); `fall` is how many metres the water drops per tile that way.
+  // Lakes and the sea have no current.
+  function flow(x: number, y: number): { x: number; y: number; fall: number } {
+    const still = { x: 0, y: 0, fall: 0 };
+    const land = sampleElevation(x, y, elevation);
+    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, land);
+    const channel = (0.07 - sampleRiver(x, y, river)) / 0.07;
+    const strength = smoothstep(0, 0.5, Math.min(channel, (reach - 0.5) / 0.1));
+    if (strength <= 0) return still;
+    // The river line runs across the river noise's gradient. Either side of
+    // the line the gradient flips, so average its square (the structure
+    // tensor) over a few points, which doesn't care about the sign.
+    const h = 0.75;
+    let a = 0, b = 0, c = 0;
+    for (const [ox, oy] of [[h, 0], [-h, 0], [0, h], [0, -h]]) {
+      const px = x + ox, py = y + oy;
+      const gx = sampleRiver(px + 0.25, py, river) - sampleRiver(px - 0.25, py, river);
+      const gy = sampleRiver(px, py + 0.25, river) - sampleRiver(px, py - 0.25, river);
+      a += gx * gx; b += gx * gy; c += gy * gy;
+    }
+    if (a + c === 0) return still;
+    const across = 0.5 * Math.atan2(2 * b, a - c);
+    let tx = -Math.sin(across), ty = Math.cos(across); // along the river
+    const span = 4; // tiles: both fields are smooth, so look a little way off
+    if (continental(x + tx * span, y + ty * span, elevation) > continental(x - tx * span, y - ty * span, elevation)) {
+      tx = -tx; ty = -ty;
+    }
+    const level = (d: number) => sample(x + tx * d, y + ty * d).waterLevel;
+    const fall = Math.max(0, level(-span) - level(span)) / (2 * span);
+    return { x: tx * strength, y: ty * strength, fall };
+  }
+
+  return { sample, biomeOf, flow };
 }
 
 export type Terrain = ReturnType<typeof createTerrain>;

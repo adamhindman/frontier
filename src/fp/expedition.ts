@@ -26,6 +26,9 @@ const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
 const FISHING_REACH = 1;         // tiles from water that still count as waterside
+const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
+const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
+const CANOE_TIMBER = 3;          // biome timber needed to build one
 
 export interface Campfire {
   x: number; y: number;      // tiles
@@ -33,20 +36,33 @@ export interface Campfire {
   burnDays: number;
 }
 
+// A canoe on land: pulled up on a bank, set down, or still being built.
+export interface Canoe {
+  x: number; y: number;      // tiles
+  heading: number;           // radians, as the player's yaw: the way its bow points
+  built: number;             // share of the work done, 0 to 1
+}
+
 export interface ExpeditionSave {
   weatherSeed: number;
   stats: PlayerStats;
   fires: Campfire[];
+  canoes?: Canoe[];
 }
+
+// What the canoe key would do here.
+export type CanoeOption = 'build' | 'resume' | 'carry' | 'set_down' | 'paddling';
 
 export class Expedition {
   readonly stats: PlayerStats;
   readonly weatherSeed: number;
   fires: Campfire[];
+  canoes: Canoe[];           // on land; the one carried or paddled is stats.canoes
   weatherOverride: WeatherEvent | null = null;
 
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
   private actionOrigin = { x: 0, y: 0 };
+  private building: Canoe | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -56,6 +72,8 @@ export class Expedition {
     }
     this.stats = { ...fresh, activeAction: null };
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
+    this.canoes = save?.canoes ?? [];
+    this.stats.canoes = Math.min(1, this.stats.canoes);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
     this.weatherSystem = createWeatherSystem(this.weatherSeed);
   }
@@ -65,6 +83,7 @@ export class Expedition {
       weatherSeed: this.weatherSeed,
       stats: { ...this.stats, activeAction: null },
       fires: this.fires.filter(f => f.litDays !== null),
+      canoes: this.canoes,
     };
   }
 
@@ -72,6 +91,7 @@ export class Expedition {
   set hour(h: number) { this.stats.daysTraveled = Math.floor(this.stats.daysTraveled) + Math.min(h, 23.99) / 24; }
   get dead() { return this.stats.health <= 0; }
   get action() { return this.stats.activeAction; }
+  get hasCanoe() { return this.stats.canoes > 0; }
 
   conditions(x: number, y: number) {
     const sample = this.terrain.sample(x, y);
@@ -152,7 +172,79 @@ export class Expedition {
     return null;
   }
 
+  // ── Canoes ──
+
+  // The nearest canoe on land within reach, if any.
+  canoeNear(x: number, y: number): Canoe | null {
+    let best: Canoe | null = null, bestD = CANOE_REACH;
+    for (const c of this.canoes) {
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d <= bestD) { best = c; bestD = d; }
+    }
+    return best;
+  }
+
+  canoeOption(x: number, y: number): CanoeOption {
+    if (this.hasCanoe) return this.terrain.sample(x, y).wet > 0 ? 'paddling' : 'set_down';
+    const near = this.canoeNear(x, y);
+    return !near ? 'build' : near.built < 1 ? 'resume' : 'carry';
+  }
+
+  canoeRefusal(x: number, y: number): string | null {
+    const option = this.canoeOption(x, y);
+    if (option === 'paddling') return 'Paddle ashore to get out.';
+    if (option === 'carry' || option === 'set_down') return null;
+    if (!isDaylight(this.stats.daysTraveled) && !this.stats.worklightOn) return 'It’s too dark to work.';
+    if (option === 'resume') return null;
+    const blocked = this.campBlocked(x, y, 'build a canoe');
+    if (blocked) return blocked;
+    const { biome } = this.conditions(x, y);
+    return BIOMES[biome].baseResources.timber < CANOE_TIMBER ? 'There are no trees here big enough for a canoe.' : null;
+  }
+
+  // Build, carry or set down a canoe. (x, y) is where the player stands, and
+  // (fx, fy) just in front, where a canoe is set down; heading is the yaw.
+  startCanoe(x: number, y: number, fx: number, fy: number, heading: number): string | null {
+    const refusal = this.canoeRefusal(x, y);
+    if (refusal) return refusal;
+    const option = this.canoeOption(x, y);
+    if (option === 'set_down') {
+      this.cancelAction();
+      this.stats.canoes = 0;
+      this.canoes.push({ x: fx, y: fy, heading, built: 1 });
+      return null;
+    }
+    const near = this.canoeNear(x, y);
+    if (option === 'carry' && near) {
+      this.cancelAction();
+      this.canoes = this.canoes.filter(c => c !== near);
+      this.stats.canoes = 1;
+      return 'You shoulder the canoe. Walk into the water to launch it.';
+    }
+    const canoe = near ?? { x: fx, y: fy, heading, built: 0 };
+    if (!near) this.canoes.push(canoe);
+    this.begin(x, y, {
+      id: 'build_canoe', label: 'Building canoe',
+      durationDays: CANOE_WORK_DAYS, progressDays: canoe.built * CANOE_WORK_DAYS,
+    });
+    this.building = canoe;
+    return null;
+  }
+
+  // Paddling onto dry land: the canoe is pulled up where the water ends.
+  beach(x: number, y: number, heading: number): string | null {
+    if (!this.hasCanoe) return null;
+    this.stats.canoes = 0;
+    this.canoes.push({ x, y, heading, built: 1 });
+    return 'You pull the canoe up the bank.';
+  }
+
   cancelAction() {
+    const work = this.stats.activeAction;
+    if (work?.id === 'build_canoe' && this.building) {
+      this.building.built = Math.min(1, work.progressDays / work.durationDays);
+    }
+    this.building = null;
     this.stats.activeAction = null;
     this.fires = this.fires.filter(f => f.litDays !== null);
   }
@@ -192,7 +284,7 @@ export class Expedition {
     }
 
     const here = this.conditions(x, y);
-    const { inWater, effectiveBiome } = this.travel(x, y, rise, false);
+    const { inWater, usingCanoe, effectiveBiome } = this.travel(x, y, rise, false);
     const biome = running
       ? { ...effectiveBiome, energyDrainPerTile: effectiveBiome.energyDrainPerTile * RUN_ENERGY }
       : effectiveBiome;
@@ -205,8 +297,8 @@ export class Expedition {
     const { forageEvents } = updateStats(
       stats, ruleDelta, tilesMoved, biome,
       before?.id === 'forage' ? this.waterside(x, y) : undefined,
-      false, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
-      inWater,
+      usingCanoe, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
+      inWater && !usingCanoe,
     );
     for (const e of forageEvents) messages.push(FORAGE_MESSAGES[e.emoji] ?? 'You found wild berries.');
 
@@ -217,7 +309,13 @@ export class Expedition {
     this.fires = burning;
 
     if (before && !stats.activeAction && !this.dead) {
-      if (before.id === 'build_campfire') {
+      if (before.id === 'build_canoe' && this.building) {
+        this.building.built = Math.min(1, before.progressDays / before.durationDays);
+        messages.push(this.building.built >= 1
+          ? 'The canoe is finished. Press B to carry it.'
+          : 'It’s too dark to work. The canoe will wait for morning.');
+        this.building = null;
+      } else if (before.id === 'build_campfire') {
         for (const f of this.fires) f.litDays ??= 0;
         messages.push('The fire catches.');
       } else if (before.id === 'rest') {

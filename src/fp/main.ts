@@ -3,8 +3,9 @@
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
-// (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it)
-// and away (metres). To see every landmark, open landmarks.html.
+// (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it),
+// away (metres) and canoe (start carrying one). To see every landmark, open
+// landmarks.html.
 
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
@@ -23,6 +24,7 @@ import { RuinSites } from './ruinSites';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
+import { Canoes } from './canoes';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
 import { ALTERNATIVE, isModalOpen, showModal, showModalWithAlternative } from './modal';
@@ -31,6 +33,10 @@ import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from '
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
+const CANOE_DISTANCE = 2.5; // metres in front of you, to the middle of a canoe being built or set down
+const CURRENT_BASE = 1.2;      // m/s, a river on the level
+const CURRENT_PER_SLOPE = 150; // m/s more per unit of the river's fall
+const CURRENT_MAX = 3.5;       // m/s
 const AUTOSAVE_SECONDS = 20;
 const SWIM_EYE   = 0.5; // eye height above the surface when out of depth
 
@@ -91,6 +97,8 @@ function applyWeatherSetting() {
   };
 }
 
+if (params.has('canoe')) expedition.stats.canoes = 1;
+
 // --- Player ---
 // Position is continuous tile space (y = south).
 const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
@@ -102,6 +110,8 @@ const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
 const pins = new Pins();
 scene.add(pins.group);
+const canoes = new Canoes();
+scene.add(canoes.group);
 
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
@@ -121,6 +131,7 @@ let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
 
 function floorHeight(x: number, y: number) {
   const s = terrain.sample(x, y);
+  if (expedition.hasCanoe && s.wet > 0) return { s, eye: s.waterLevel * settings.verticalScale + Canoes.seatedEye };
   const eye = s.wet > 0
     ? Math.max(s.height * settings.verticalScale + EYE_HEIGHT, s.waterLevel * settings.verticalScale + SWIM_EYE)
     : s.height * settings.verticalScale + EYE_HEIGHT;
@@ -129,6 +140,7 @@ function floorHeight(x: number, y: number) {
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
 }
 
+let paddleEffort = 0; // 0 to 1, for the paddle's stroke
 let countFrom = save?.countFrom ?? 0; // miles traveled when the distance counter was last reset
 
 // --- Input ---
@@ -164,7 +176,7 @@ function act(code: string) {
     if (ruin) void namePlace(ruin.id);
     return;
   }
-  const id = { KeyG: 'forage', KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey' }[code];
+  const id = { KeyG: 'forage', KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
   if (expedition.action?.id === id) { expedition.cancelAction(); return; }
@@ -178,6 +190,16 @@ function act(code: string) {
     refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null
       ? 'Build your fire on open ground, away from the stonework.'
       : expedition.startCampfire(x, y, fx, fy);
+  }
+  if (code === 'KeyB') {
+    // Built, or set down, a couple of paces ahead.
+    const reach = CANOE_DISTANCE / settings.metresPerTile;
+    const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
+    const option = expedition.canoeOption(x, y);
+    refusal = (option === 'build' || option === 'set_down') &&
+      (terrain.sample(fx, fy).wet > 0 || solids.floorAt(fx * m, fy * m, Infinity) !== null)
+      ? 'There’s no room for it here. Find open, dry ground.'
+      : expedition.startCanoe(x, y, fx, fy, yaw);
   }
   if (code === 'KeyV') {
     refusal = expedition.startSurvey(x, y);
@@ -436,7 +458,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); canoes.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -489,6 +511,8 @@ function move(dt: number) {
   yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
+  const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0;
+  paddleEffort = paddling ? Math.min(1, Math.hypot(forward, strafe)) : 0;
 
   if (forward || strafe) {
     const len = Math.hypot(forward, strafe);
@@ -499,8 +523,8 @@ function move(dt: number) {
     if (player.fly) {
       speed *= wantsToRun ? 25 : 10;
     } else {
-      const probe = 0.5; // tiles
-      rise = (terrain.sample(player.x + dx * probe, player.y + dy * probe).height - terrain.sample(player.x, player.y).height)
+      const probe = paddling ? 0 : 0.5; // tiles; on the water the bed's slope doesn't matter
+      if (probe) rise = (terrain.sample(player.x + dx * probe, player.y + dy * probe).height - terrain.sample(player.x, player.y).height)
         * settings.verticalScale / (probe * settings.metresPerTile);
       const travel = expedition.travel(player.x, player.y, rise, wantsToRun);
       running = travel.running;
@@ -513,6 +537,21 @@ function move(dt: number) {
     if (!blocked(player.x + stepX, player.y + stepY) || blocked(player.x, player.y)) { player.x += stepX; player.y += stepY; }
     else if (!blocked(player.x + stepX, player.y)) player.x += stepX;
     else if (!blocked(player.x, player.y + stepY)) player.y += stepY;
+  }
+
+  if (paddling) {
+    if (terrain.sample(player.x, player.y).wet <= 0) {
+      // Run aground: step out, and the canoe stays at the water's edge.
+      const said = expedition.beach(from.x, from.y, yaw);
+      if (said) hud.say(said);
+    } else if (!expedition.action) {
+      // The river carries you, faster where it falls. Never onto the bank.
+      const f = terrain.flow(player.x, player.y);
+      const slope = f.fall * settings.verticalScale / settings.metresPerTile;
+      const drift = Math.min(CURRENT_MAX, CURRENT_BASE + CURRENT_PER_SLOPE * slope) * dt / settings.metresPerTile;
+      const x = player.x + f.x * drift, y = player.y + f.y * drift;
+      if (terrain.sample(x, y).wet > 0.05) { player.x = x; player.y = y; }
+    }
   }
 
   const floor = floorHeight(player.x, player.y).eye;
@@ -573,7 +612,15 @@ function tick(now: number) {
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
 
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
-  camera.rotation.set(pitch, yaw, 0);
+  const here = terrain.sample(player.x, player.y);
+  const boat = player.fly || !expedition.hasCanoe ? 'none' : here.wet > 0 ? 'paddling' : 'carrying';
+  // Afloat, you rock with the canoe.
+  const rock = boat === 'paddling' ? 1 : 0;
+  camera.position.y += rock * Math.sin(clock * 1.3) * 0.015;
+  camera.rotation.set(pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, rock * Math.sin(clock * 1.1) * 0.02);
+  canoes.update(expedition.canoes, settings.metresPerTile,
+    (x, y) => terrain.sample(x, y).height * settings.verticalScale,
+    boat, camera.position, yaw, here.waterLevel * settings.verticalScale, paddleEffort, dt, clock);
   const surveying = isSurveying();
   const fov = surveying ? spyglassFov : settings.fov;
   if (Math.abs(camera.fov - fov) > 0.01) {

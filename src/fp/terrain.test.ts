@@ -47,6 +47,34 @@ describe('terrain', () => {
     expect(flooded / near).toBeLessThan(0.005);
   });
 
+  it('carries boats along rivers, downstream, and not on lakes or the sea', () => {
+    let rivers = 0, stayed = 0, downhill = 0, still = 0, open = 0;
+
+    for (const [x, y] of grid()) {
+      const s = t.sample(x, y);
+      if (s.wet <= 0) continue;
+      const f = t.flow(x, y);
+      const strength = Math.hypot(f.x, f.y);
+      if (strength < 0.9) {
+        if (s.elev < 0.36) { open++; if (strength === 0) still++; }
+        continue;
+      }
+      rivers++;
+      // Drifting with the current stays on the water and goes down the valley.
+      let px = x, py = y;
+      for (let i = 0; i < 30; i++) {
+        const g = t.flow(px, py), m = Math.hypot(g.x, g.y) || 1;
+        px += g.x / m; py += g.y / m;
+      }
+      if (t.sample(px, py).wet > 0) stayed++;
+      if (t.sample(px, py).waterLevel <= s.waterLevel + 0.25) downhill++; // the coast easing ripples level floors a little
+    }
+    expect(rivers).toBeGreaterThan(100);
+    expect(stayed / rivers).toBeGreaterThan(0.8);
+    expect(downhill / rivers).toBeGreaterThan(0.9);
+    expect(still / open).toBeGreaterThan(0.9); // all but river mouths
+  });
+
   it('lowers the land into valleys along rivers', () => {
     let lowered = 0, rivers = 0;
     for (const [x, y] of grid()) {

@@ -18,6 +18,7 @@ const plains = find((s, b) => b === 'plains' && s.wet < -3);
 const desert = find((_, b) => b === 'desert');
 const peak   = find(s => s.elev > 0.8);
 const river  = find(s => s.wet > 0.5);
+const forest = find((s, b) => b === 'forest' && s.wet < -3 && s.elev < 0.6);
 
 function create(hour = 10) {
   const e = new Expedition(terrain, undefined);
@@ -113,5 +114,82 @@ describe('Expedition', () => {
     expect(loaded.stats.food).toBe(7);
     expect(loaded.fires).toHaveLength(1);
     expect(loaded.weatherSeed).toBe(e.weatherSeed);
+  });
+
+  describe('canoes', () => {
+    it('builds one in the woods over most of a day', () => {
+      const e = create(8);
+      expect(e.canoeOption(forest.x, forest.y)).toBe('build');
+      expect(e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toBeNull();
+      const messages = run(e, forest, SECONDS_PER_DAY, () => !e.action);
+      expect(messages).toContain('The canoe is finished. Press B to carry it.');
+      expect(e.hour).toBeGreaterThan(15);
+      expect(e.canoes).toHaveLength(1);
+      expect(e.canoeOption(forest.x, forest.y)).toBe('carry');
+    });
+
+    it('needs trees and daylight', () => {
+      expect(create(10).startCanoe(desert.x, desert.y, desert.x, desert.y, 0)).toMatch(/no trees/);
+      expect(create(23).startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toMatch(/too dark/);
+    });
+
+    it('keeps the work done when stopped, and carries on from there', () => {
+      const e = create(8);
+      e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      run(e, forest, 10);
+      e.cancelAction();
+      const built = e.canoes[0].built;
+      expect(built).toBeGreaterThan(0.05);
+      expect(built).toBeLessThan(1);
+      expect(e.canoeOption(forest.x, forest.y)).toBe('resume');
+      e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      expect(e.action!.progressDays / e.action!.durationDays).toBeCloseTo(built);
+      expect(e.canoes).toHaveLength(1);
+    });
+
+    it('stops at nightfall and waits for morning', () => {
+      const e = create(18);
+      e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      const messages = run(e, forest, SECONDS_PER_DAY, () => !e.action);
+      expect(messages.some(m => /too dark/.test(m))).toBe(true);
+      expect(e.canoes[0].built).toBeGreaterThan(0);
+      expect(e.canoes[0].built).toBeLessThan(1);
+    });
+
+    it('is carried, set down, paddled dry and pulled up the bank', () => {
+      const e = create(10);
+      e.canoes.push({ x: forest.x, y: forest.y, heading: 0, built: 1 });
+      e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      expect(e.hasCanoe).toBe(true);
+      expect(e.canoes).toHaveLength(0);
+      expect(e.travel(forest.x, forest.y, 0, false).carryingCanoe).toBe(true);
+      expect(e.canoeOption(forest.x, forest.y)).toBe('set_down');
+      e.startCanoe(forest.x, forest.y, forest.x + 0.2, forest.y, 1);
+      expect(e.hasCanoe).toBe(false);
+      expect(e.canoes[0]).toMatchObject({ x: forest.x + 0.2, heading: 1, built: 1 });
+
+      const boat = create(10);
+      boat.stats.canoes = 1;
+      expect(boat.canoeOption(river.x, river.y)).toBe('paddling');
+      expect(boat.travel(river.x, river.y, 0, false).usingCanoe).toBe(true);
+      run(boat, river, 60);
+      expect(boat.stats.wetPenalty).toBe(0);
+      expect(boat.beach(river.x, river.y, 0)).toMatch(/bank/);
+      expect(boat.hasCanoe).toBe(false);
+      expect(boat.canoes).toHaveLength(1);
+
+      const wader = create(10);
+      run(wader, river, 60);
+      expect(wader.stats.wetPenalty).toBeGreaterThan(0);
+    });
+
+    it('saves canoes on land and in hand', () => {
+      const e = create(10);
+      e.canoes.push({ x: 1, y: 2, heading: 0, built: 0.5 });
+      e.stats.canoes = 1;
+      const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
+      expect(loaded.canoes).toEqual(e.canoes);
+      expect(loaded.hasCanoe).toBe(true);
+    });
   });
 });

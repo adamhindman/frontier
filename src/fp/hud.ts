@@ -4,11 +4,14 @@
 import { isDaylight, getMoraleLabel, getWarmthLabel, FOOD_CAPACITY_LBS, WATER_CAPACITY_GAL } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
-import type { Expedition } from './expedition';
+import type { CanoeOption, Expedition } from './expedition';
 import type { Journey } from './journey';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
+const CANOE_LABELS: Record<CanoeOption, string> = {
+  build: 'Build canoe', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
+};
 
 export interface HudState {
   x: number; y: number;
@@ -59,7 +62,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     };
   };
   const forage = button('G', 'forage'), campfire = button('C', 'build_campfire');
-  const rest = button('R', 'rest'), survey = button('V', 'survey');
+  const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
@@ -154,6 +157,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
 
       survey('Survey', grounded ?? expedition.surveyRefusal());
+      const option = expedition.canoeOption(s.x, s.y);
+      canoe(CANOE_LABELS[option], grounded ?? expedition.canoeRefusal(s.x, s.y));
       const ruin = s.flying ? null : journey.nameableAt(s.x, s.y);
       $('name').hidden = !ruin;
       if (ruin) $('name').querySelector('span')!.textContent = ruin.id === 'capital' ? 'Name the capital' : 'Name these ruins';
@@ -166,7 +171,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('compass-button').classList.toggle('active', !$('compass').hidden);
       $('clock').textContent = `${formatTime(stats.daysTraveled)} · ${getSeasonLabel(stats.daysTraveled)}`;
       $('sky').textContent = `${Math.round(tempF)}°F · ${weatherLabel(weather)} · next: ${weatherLabel(expedition.forecast(tempF))}`;
-      $('place').textContent = s.flying ? 'Flying, survival paused' : '';
+      $('place').textContent = s.flying ? 'Flying, survival paused' : option === 'set_down' ? 'Carrying the canoe' : '';
 
       // Edges redden as health fails and frost over as you freeze.
       const hurt = Math.max(0, 1 - stats.health / 40), cold = Math.max(0, 1 - stats.warmth / 40);
