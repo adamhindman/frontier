@@ -1,18 +1,19 @@
-// Ordinary trees: five species that gather in groves, each tree shaded a little
-// differently. Landmark trees are in landmarkShapes.ts.
+// Ordinary trees: five species growing in stands that suit the ground, each
+// tree shaded a little differently. Landmark trees are in landmarkShapes.ts.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Biome } from '../biomes';
-import { type Terrain } from './terrain';
+import { createNoise2D } from 'simplex-noise';
+import { type Terrain, type TerrainSample } from './terrain';
 import { createModelMaterial } from './environment';
 
 const CELL = 16;         // tiles
 const RADIUS = 7;        // cells in each direction
-const PER_TILE: Partial<Record<Biome, number>> = { // trees per tile, at most MAX_PER_TILE
+const PER_TILE: Partial<Record<Biome, number>> = { // average trees per tile, before density varies it
   forest: 1.2, swamp: 0.4, hills: 0.08, plains: 0.035, mountains: 0.06,
 };
-const MAX_PER_TILE = 1.2;
+const MOST_PER_TILE = Math.max(...Object.values(PER_TILE));
 const NEAR_CELLS = 3;    // full detail within this many cells; simpler shapes beyond
 
 function tinted(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
@@ -57,16 +58,76 @@ const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {
   birch: merged(trunk(4.6, 0.17, '#d6d2c6'), clump(0, 5.9, 0, 1.7, 3, '#8aa84a')),
   willow: merged(trunk(2.6, 0.45, '#5a5040'), clump(0, 3.9, 0, 3, 2.2, '#7d8f4e')),
 };
-const LEAFY: Partial<Record<Biome, number>> = { forest: 0.42, swamp: 0.95, hills: 0.5, plains: 0.85, mountains: 0.05 };
+const SPECIES_IDS = Object.keys(SPECIES) as SpeciesId[];
 
-// Slow drifts from -1 to 1 across the land, so that kinds and colours gather in groves.
+/** Adjustable in the tuning panel; trees must be rebuilt after a change. */
+export const treeTuning = {
+  standSize: 200,     // tiles across a typical stand
+  standStrength: 0.6, // how much the stand outweighs the ground; low gives neat bands by height and wetness
+  strayRate: 0.1,     // share of trees that are the runner-up species instead
+  densityRange: 0.7,  // 0: even cover; 0.7: from 0.3× to 1.7× the biome's average
+  densitySize: 80,    // tiles across a thick or thin patch
+};
+
+// Slow drifts from -1 to 1 across the land, so that colours gather in groves.
 const drift = (x: number, y: number, size: number) =>
   Math.sin(x / size + 1.7 * Math.sin(y / size * 0.7)) * Math.cos(y / size * 1.1 + 1.3 * Math.sin(x / size * 0.6));
 
-function speciesAt(biome: Biome, elev: number, x: number, y: number, r: number, r2: number): SpeciesId {
-  const leafy = (LEAFY[biome] ?? 0.5) + drift(x, y, 23) * 0.4 - Math.max(0, elev - 0.55) * 2.5;
-  if (r < leafy) return biome === 'swamp' && r2 < 0.7 ? 'willow' : r2 < 0.4 + drift(x + 200, y, 17) * 0.45 ? 'birch' : 'oak';
-  return r2 < 0.4 + drift(x, y + 300, 19) * 0.4 + Math.max(0, elev - 0.5) * 1.5 ? 'spruce' : 'pine';
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smooth = (a: number, b: number, v: number) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// How well each species suits a biome, on top of the ground itself.
+const BIOME_BONUS: Partial<Record<Biome, Partial<Record<SpeciesId, number>>>> = {
+  swamp: { willow: 1.1, oak: -0.2 },
+  plains: { oak: 0.4, birch: 0.2 },
+  hills: { pine: 0.2, birch: 0.1 },
+  mountains: { spruce: 0.5, pine: 0.3, oak: -0.6, willow: -1 },
+};
+
+// How well each species suits the ground: willows by water, spruce high and
+// cold, pine on dry ground, oak in moist lowland, birch on cool middle ground.
+function groundScores(biome: Biome, elev: number, moist: number, wet: number): Record<SpeciesId, number> {
+  const high = smooth(0.52, 0.68, elev), low = 1 - high;
+  const damp = clamp01((moist - 0.45) / 0.4);
+  const nearWater = clamp01(1 + wet / 0.8); // 1 at the water's edge, 0 a little way off
+  const bonus = BIOME_BONUS[biome] ?? {};
+  return {
+    willow: 1.8 * nearWater * low + 0.2 * damp - 0.5 + (bonus.willow ?? 0),
+    spruce: 1.1 * high + 0.15 * damp + (bonus.spruce ?? 0),
+    pine: 0.55 * (1 - damp) + 0.3 * high + (bonus.pine ?? 0),
+    oak: 0.5 * damp * low + 0.35 * low - 0.4 * high + (bonus.oak ?? 0),
+    birch: 0.35 + 0.15 * clamp01(1 - Math.abs(elev - 0.56) / 0.1) + (bonus.birch ?? 0),
+  };
+}
+
+// One slow noise field per species: where a species' field is highest, its stand grows.
+const STAND_NOISE = SPECIES_IDS.map((_, i) => createNoise2D(rng(i + 1, 7919)));
+
+// Thick and thin woods: a multiple of the biome's trees per tile, averaging 1.
+const DENSITY_NOISE = createNoise2D(rng(0, 4241));
+export function densityAt(x: number, y: number): number {
+  const size = Math.max(1, treeTuning.densitySize);
+  const n = DENSITY_NOISE(x / size, y / size) * 0.8 + DENSITY_NOISE(x / size * 3.3 + 50, y / size * 3.3) * 0.2;
+  return Math.max(0, 1 + treeTuning.densityRange * n);
+}
+
+/**
+ * The ground says which species can grow here, the stand field which of those
+ * wins, and `stray` (0–1) lets a few trees be the runner-up. `jitter` (0–1)
+ * blurs the edges between stands.
+ */
+export function speciesAt(biome: Biome, s: TerrainSample, x: number, y: number, stray: number, jitter: number): SpeciesId {
+  const ground = groundScores(biome, s.elev, s.moist, s.wet);
+  const size = Math.max(1, treeTuning.standSize);
+  let best: SpeciesId = 'pine', second: SpeciesId = 'pine', bestScore = -Infinity, secondScore = -Infinity;
+  SPECIES_IDS.forEach((id, i) => {
+    const stand = STAND_NOISE[i](x / size, y / size) * 0.85 + STAND_NOISE[i](x / size * 3.1, y / size * 3.1) * 0.15;
+    const own = (jitter * (i + 1) * 7.31) % 1; // a different blur for each species
+    const score = ground[id] + treeTuning.standStrength * stand + (own - 0.5) * 0.15;
+    if (score > bestScore) { second = best; secondScore = bestScore; best = id; bestScore = score; }
+    else if (score > secondScore) { second = id; secondScore = score; }
+  });
+  return stray < treeTuning.strayRate && secondScore > -Infinity ? second : best;
 }
 
 // Each tree's own shade: lighter or darker, yellower or bluer.
@@ -141,15 +202,18 @@ export class Trees {
     const rand = rng(cx, cy);
     const stands = new Map<SpeciesId, { matrix: THREE.Matrix4; shade: THREE.Color }[]>();
     const inverse = new THREE.Matrix4().makeScale(1 / this.scale.x, 1 / this.scale.y, 1 / this.scale.z);
-    for (let n = 0; n < CELL * CELL * MAX_PER_TILE; n++) {
-      const x = rand() * CELL, y = rand() * CELL, keep = rand() * MAX_PER_TILE, size = 0.6 + rand() * 0.8, turn = rand() * 6.283;
+    const most = MOST_PER_TILE * (1 + treeTuning.densityRange);
+    for (let n = 0; n < CELL * CELL * most; n++) {
+      const x = rand() * CELL, y = rand() * CELL, keep = rand() * most, size = 0.6 + rand() * 0.8, turn = rand() * 6.283;
       const [a, b, c, d] = [rand(), rand(), rand(), rand()], wx = cx * CELL + x, wy = cy * CELL + y;
+      const density = densityAt(wx, wy);
+      if (keep > MOST_PER_TILE * density) continue; // too thin here for any biome; skips sampling the ground
       const s = this.terrain.sample(wx, wy);
       if (s.wet > -0.2 || s.elev > 0.75) continue;
       const biome = this.terrain.biomeOf(s);
-      if (keep > (PER_TILE[biome] ?? 0)) continue;
+      if (keep > (PER_TILE[biome] ?? 0) * density) continue;
       if (this.isCleared(wx, wy)) continue;
-      const species = speciesAt(biome, s.elev, wx, wy, a, b);
+      const species = speciesAt(biome, s, wx, wy, a, b);
       if (!stands.has(species)) stands.set(species, []);
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d),

@@ -13,7 +13,7 @@ import { SEED } from '../constants';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
-import { Trees } from './trees';
+import { Trees, treeTuning } from './trees';
 import { Environment, createGroundMaterial, createWaterMaterial } from './environment';
 import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
@@ -402,6 +402,13 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
   .onChange(applyWeatherSetting);
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
+const woods = gui.addFolder('Woods').close();
+const regrow = () => trees.clear();
+woods.add(treeTuning, 'standSize', 5, 400, 5).name('stand size (tiles)').onFinishChange(regrow);
+woods.add(treeTuning, 'standStrength', 0, 2, 0.05).name('stand vs ground').onFinishChange(regrow);
+woods.add(treeTuning, 'strayRate', 0, 0.5, 0.01).name('strays').onFinishChange(regrow);
+woods.add(treeTuning, 'densityRange', 0, 1, 0.05).name('thick vs thin').onFinishChange(regrow);
+woods.add(treeTuning, 'densitySize', 10, 400, 5).name('thicket size (tiles)').onFinishChange(regrow);
 // Kept in here, away from the click-to-resume screen, so nobody starts over by accident.
 gui.add({ newGame }, 'newGame').name('New game…');
 
