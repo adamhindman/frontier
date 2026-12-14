@@ -13,6 +13,9 @@ import type { Landmark } from './landmarks';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
 
+/** The colours pins take in turn: red, green, blue, purple. */
+export const PIN_COLORS = ['#ff5544', '#4fe36b', '#4f9dff', '#b46bff'];
+
 // A named place on the map.
 export interface MapPin {
   id: string;
@@ -77,6 +80,9 @@ export class Journey {
     save?: JourneySave,
   ) {
     this.places = save?.places ?? [];
+    this.places.filter(p => p.id.startsWith('pin_')).forEach((p, i) => {
+      if (!PIN_COLORS.includes(p.color)) p.color = PIN_COLORS[i % PIN_COLORS.length];
+    });
     const saved = (i: number) => this.places.find(p => p.id === `ruins_${i}`);
     // Directions lead to the first ruins, so prefer a spot they can describe well.
     let routesToTry = save ? 0 : ROUTE_TRIALS;
@@ -190,8 +196,22 @@ export class Journey {
     return 'You’ve spotted the ruins!';
   }
 
+  // A pin the player drops. Each takes the next colour after the last one's.
   addLandmark(x: number, y: number, name: string, day: number): Place {
-    return this.addPlace(`pin_${Date.now()}`, { tileX: Math.round(x), tileY: Math.round(y) }, name, 'found', false, day);
+    const pins = this.places.filter(p => p.id.startsWith('pin_')), last = pins[pins.length - 1];
+    let id = `pin_${Date.now()}`;
+    for (let n = 2; this.find(id); n++) id = `pin_${Date.now()}_${n}`;
+    const place = this.addPlace(id, { tileX: Math.round(x), tileY: Math.round(y) }, name, 'found', false, day);
+    place.color = PIN_COLORS[(PIN_COLORS.indexOf(last?.color ?? '') + 1) % PIN_COLORS.length];
+    return place;
+  }
+
+  // Forgets a pin. Other places can't be removed.
+  removePin(id: string): boolean {
+    const i = this.places.findIndex(p => p.id === id && p.id.startsWith('pin_'));
+    if (i < 0) return false;
+    this.places.splice(i, 1);
+    return true;
   }
 
   // Names a place. If that finishes a quest, returns what to show for it.

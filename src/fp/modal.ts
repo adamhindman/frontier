@@ -9,33 +9,53 @@ export interface ModalOptions {
   confirm?: string;
   // Asks for a name. random, if given, adds a button that suggests one.
   input?: { value: string; random?: () => string };
+  // A Cancel button even without an input (there always is one with an input).
+  cancel?: boolean;
+  // A second action, such as Delete; choosing it resolves to ALTERNATIVE.
+  alternative?: string;
 }
+
+/** What showModal resolves to when the alternative button is chosen. */
+export const ALTERNATIVE = Symbol('alternative');
 
 let queue: Promise<unknown> = Promise.resolve();
 let pending = 0;
 export const isModalOpen = () => pending > 0;
 
 // Resolves to the entered name ('' without an input), or null if cancelled.
-export function showModal(options: ModalOptions): Promise<string | null> {
+export function showModal(options: Omit<ModalOptions, 'alternative'>): Promise<string | null> {
+  return enqueue(options) as Promise<string | null>;
+}
+
+// The same, with a second action button; choosing it resolves to ALTERNATIVE.
+export function showModalWithAlternative(options: ModalOptions & { alternative: string }) {
+  return enqueue(options);
+}
+
+function enqueue(options: ModalOptions): Promise<string | null | typeof ALTERNATIVE> {
   pending++;
   const result = queue.then(() => present(options));
   queue = result.then(() => { pending--; });
   return result;
 }
 
-function present({ title, text, confirm = 'Continue', input }: ModalOptions): Promise<string | null> {
+function present({ title, text, confirm = 'Continue', input, cancel: cancellable, alternative }: ModalOptions): Promise<string | null | typeof ALTERNATIVE> {
   return new Promise(resolve => {
     const root = $('modal'), field = $<HTMLInputElement>('modal-input');
-    const ok = $<HTMLButtonElement>('modal-ok'), cancel = $('modal-cancel'), random = $('modal-random');
+    const ok = $<HTMLButtonElement>('modal-ok'), cancel = $('modal-cancel'), random = $('modal-random'), alt = $('modal-alt');
+    const canCancel = !!input || !!cancellable;
     $('modal-title').textContent = title;
     $('modal-text').replaceChildren(...text.map(t => Object.assign(document.createElement('p'), { textContent: t })));
     ok.textContent = confirm;
-    $('modal-field').hidden = cancel.hidden = !input;
+    $('modal-field').hidden = !input;
+    cancel.hidden = !canCancel;
+    alt.hidden = !alternative;
+    alt.textContent = alternative ?? '';
     random.hidden = !input?.random;
     field.value = input?.value ?? '';
     root.hidden = false;
 
-    const close = (value: string | null) => {
+    const close = (value: string | null | typeof ALTERNATIVE) => {
       root.hidden = true;
       removeEventListener('keydown', onKey, true);
       (document.activeElement as HTMLElement | null)?.blur();
@@ -48,11 +68,12 @@ function present({ title, text, confirm = 'Continue', input }: ModalOptions): Pr
     };
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation(); // the game must not see keys typed here
-      if (e.key === 'Escape') close(input ? null : '');
+      if (e.key === 'Escape') close(canCancel ? null : '');
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
     };
     ok.onclick = submit;
     cancel.onclick = () => close(null);
+    alt.onclick = () => close(ALTERNATIVE);
     random.onclick = () => { field.value = input!.random!(); field.focus(); };
     // Wait a frame so the key that opened this doesn't land in it.
     requestAnimationFrame(() => {

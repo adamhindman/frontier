@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES } from './journey';
+import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, PIN_COLORS } from './journey';
 import { createTerrain, findStart } from './terrain';
 import { createStats } from '../playerStats';
 import { milesBetween } from '../ruins';
@@ -91,5 +91,31 @@ describe('Journey', () => {
     const { journey } = create();
     journey.name('start', 'Nope');
     expect(journey.find('start')!.name).toBe('Starting camp');
+  });
+
+  it('colours pins in turn, keeping each colour when others are deleted', () => {
+    const { journey } = create();
+    const pins = [0, 1, 2, 3, 4].map(i => journey.addLandmark(i * 10, 0, `Pin ${i}`, 1));
+    expect(pins.map(p => p.color)).toEqual([...PIN_COLORS, PIN_COLORS[0]]);
+    expect(new Set(pins.map(p => p.id)).size).toBe(5);
+    expect(journey.removePin(pins[1].id)).toBe(true);
+    expect(journey.find(pins[1].id)).toBeUndefined();
+    expect(journey.find(pins[2].id)?.color).toBe(PIN_COLORS[2]);
+    expect(journey.addLandmark(60, 0, 'Pin 5', 1).color).toBe(PIN_COLORS[1]); // after the last one's
+  });
+
+  it('only deletes pins', () => {
+    const { journey } = create();
+    expect(journey.removePin('start')).toBe(false);
+    expect(journey.removePin('ruins_0')).toBe(false);
+    expect(journey.find('ruins_0')).toBeDefined();
+  });
+
+  it('colours pins saved before pins had colours, by age', () => {
+    const first = create();
+    const a = first.journey.addLandmark(0, 0, 'A', 1), b = first.journey.addLandmark(10, 0, 'B', 1);
+    a.color = b.color = '#000';
+    const again = create('expedition-1', first.journey.toSave()).journey;
+    expect([again.find(a.id)?.color, again.find(b.id)?.color]).toEqual([PIN_COLORS[0], PIN_COLORS[1]]);
   });
 });

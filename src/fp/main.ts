@@ -22,9 +22,10 @@ import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
+import { Pins } from './pins';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
-import { isModalOpen, showModal } from './modal';
+import { ALTERNATIVE, isModalOpen, showModal, showModalWithAlternative } from './modal';
 import { randomRuinName } from '../ruins';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
 
@@ -99,6 +100,8 @@ const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
+const pins = new Pins();
+scene.add(pins.group);
 
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
@@ -190,6 +193,7 @@ function toggleLantern() {
 
 // --- Naming places and completing quests ---
 async function namePlace(id: string) {
+  if (id.startsWith('pin_')) return editPin(id);
   const place = journey.find(id);
   if (!place || place.fixed || isModalOpen()) return;
   const isRuin = id === 'capital' || id.startsWith('ruins_');
@@ -233,6 +237,34 @@ function ask(options: Parameters<typeof showModal>[0]) {
   return showModal(options);
 }
 
+// Rename a pin, or delete it after making sure.
+async function editPin(id: string) {
+  const pin = journey.find(id);
+  if (!pin || isModalOpen()) return;
+  keys.clear();
+  document.exitPointerLock();
+  const answer = await showModalWithAlternative({
+    title: 'Rename this pin', text: [], confirm: 'Save', alternative: 'Delete pin', input: { value: pin.name },
+  });
+  if (answer === ALTERNATIVE) {
+    const sure = await ask({
+      title: `Delete “${pin.name}”?`, text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
+    });
+    if (sure === null) return;
+    journey.removePin(id);
+  } else if (answer) {
+    journey.name(id, answer);
+  } else return;
+  persist();
+}
+
+// The pin at a screen point, if one is there and nothing stands in the way.
+function pinAt(screenX: number, screenY: number): string | null {
+  const hit = pins.pick(screenX, screenY, camera, innerWidth, innerHeight);
+  if (!hit) return null;
+  return canSee(camera.position, hit.point.clone().setY(hit.point.y + 2), groundAt) ? hit.id : null;
+}
+
 // --- Surveying ---
 const SPYGLASS_FOV = 18, SPYGLASS_FOV_MIN = 5, SPYGLASS_FOV_MAX = 45;
 let spyglassFov = SPYGLASS_FOV;
@@ -268,14 +300,15 @@ function lookForSites() {
   }
 }
 
-async function nameSpot(screenX: number, screenY: number) {
-  const hit = groundUnder(screenX, screenY);
+// Drops a pin where the crosshair points and asks for its name.
+async function dropPin() {
+  const hit = groundUnder();
   if (!hit) { hud.say('That’s too far away to make out.'); return; }
   const x = hit.x / settings.metresPerTile, y = hit.z / settings.metresPerTile;
   const s = terrain.sample(x, y);
   const biome = terrain.biomeOf(s).replace('_', ' ');
   const suggestion = biome[0].toUpperCase() + biome.slice(1) + (s.elev > 0.76 ? ' peak' : '');
-  const name = await ask({ title: 'Name this place', text: [], confirm: 'Name it', input: { value: suggestion } });
+  const name = await ask({ title: 'Name this place', text: ['A column of light will mark it, to steer by.'], confirm: 'Drop pin', input: { value: suggestion } });
   if (name) { journey.addLandmark(x, y, name, expedition.stats.daysTraveled); persist(); }
 }
 
@@ -298,6 +331,12 @@ function labelsInView(): Label[] {
     });
   }
   return labels;
+}
+
+// Where a pin's column of light stands: on the ground, or on the water over it.
+function pinFoot(p: { tileX: number; tileY: number }) {
+  const x = p.tileX * settings.metresPerTile, z = p.tileY * settings.metresPerTile;
+  return new THREE.Vector3(x, Math.max(surfaceAt(x, z, false), surfaceAt(x, z, true)), z);
 }
 
 let dead = false;
@@ -373,9 +412,11 @@ view.addEventListener('pointerup', e => {
   view.classList.remove('dragging');
   // A click rather than a drag.
   const still = Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
-  if (!still || e.button !== 0 || isPaused() || !isSurveying()) return;
-  if (document.pointerLockElement) void nameSpot(innerWidth / 2, innerHeight / 2);
-  else void nameSpot(e.clientX, e.clientY);
+  if (!still || e.button !== 0 || isPaused()) return;
+  if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
+  const locked = !!document.pointerLockElement;
+  const id = pinAt(locked ? innerWidth / 2 : e.clientX, locked ? innerHeight / 2 : e.clientY);
+  if (id) void editPin(id);
 });
 view.addEventListener('pointercancel', () => view.classList.remove('dragging'));
 view.addEventListener('wheel', e => {
@@ -387,11 +428,15 @@ document.addEventListener('pointermove', e => {
   if (isPaused()) return;
   if (document.pointerLockElement) look(e, FREE_LOOK);
   else if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
+  // A pointer over a pin says it can be clicked.
+  const overPin = e.target === view && !document.pointerLockElement && !view.classList.contains('dragging')
+    && !isSurveying() && pinAt(e.clientX, e.clientY) !== null;
+  view.classList.toggle('over-pin', overPin);
 });
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -548,6 +593,7 @@ function tick(now: number) {
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, clock, camera.position, groundPoint);
+  pins.update(journey.places, pinFoot, camera.position, sightRange(), surveying);
   renderer.render(scene, camera);
   hud.update(now, {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,

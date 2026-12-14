@@ -20,7 +20,7 @@ npm test         # run tests
 | `G` | Forage, or fish beside water |
 | `C` | Build a fire |
 | `R` | Rest, or sleep after dark |
-| `V` | Survey with the spyglass; click the ground to name a landmark |
+| `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Name ruins you have reached |
 | `N` | Compass and miles-walked counter (`T` resets it) |
 | `Q` | Journal |

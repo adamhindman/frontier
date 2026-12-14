@@ -52,7 +52,8 @@ DOM-free rules, unit-tested.
 - `solids.ts` — collision and standing surfaces for ruins and landmarks.
 - `ruinSites.ts` — ruins as lists of blocks used for both the mesh and collision. `sight.ts` — ray-to-ground and line-of-sight tests.
 - `modal.ts` — queued dialogs for story text and naming; the game pauses while one is open.
-- Surveying (`V`) zooms the camera as a spyglass. Looking at ruins marks them as spotted, and clicking the ground names a landmark.
+- Surveying (`V`) zooms the camera as a spyglass. Looking at ruins marks them as spotted. A click drops a pin where the crosshair points (wherever the click was) and asks for its name.
+- `pins.ts` — each pin (a place with a `pin_` id, saved with the journey) is a soft column of light 150 m tall in the pin's colour, turned to face the viewer, with its name floating 9 m up. Colours go red, green, blue, purple in turn (`PIN_COLORS` in `journey.ts`): each new pin takes the one after the last pin's, and keeps it. Both are world objects: they shrink with distance, hide behind hills and trees, and fade out between 55% and 100% of the sight range. Outside survey, clicking a column or its name (`Pins.pick`, in screen space, then a line-of-sight check) opens Rename / Delete; delete asks to confirm. While surveying, the names hide and the spyglass's own clickable labels take over.
 - `E` names ruins you have reached, `Q` opens the journal, `L` lights the lantern.
 - `save.ts` — a single autosave. Saving any world replaces it, and New game erases it, so there is only ever one game to resume.
 
