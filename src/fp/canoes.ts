@@ -12,17 +12,26 @@ const FREEBOARD = 0.2;  // gunwale above the water, loaded
 const SEAT_BACK = 1.15; // how far behind the middle you sit, in the stern seat
 const SEATED_EYE = 0.85; // eye above the water, sitting in it
 
-// An open hull, bow towards -z, gunwale at y = 0 amidships. The ends sweep up
-// and the keel rocks up to meet them.
+// The hull's shape at u, from 0 at the stern to 1 at the bow: half its width
+// and the height of its gunwale (the top edge) and keel. The ends sweep up and
+// the keel rocks up to meet them.
+function section(u: number) {
+  const mid = Math.sin(Math.PI * u), end = (2 * u - 1) ** 4;
+  return {
+    z: (0.5 - u) * LENGTH,                     // bow towards -z
+    half: BEAM / 2 * mid ** 0.6,
+    top: 0.22 * end,                           // the sheer: ends higher than the middle
+    keel: -DEPTH * mid ** 0.25 + 0.1 * end,
+  };
+}
+const uAt = (z: number) => 0.5 - z / LENGTH;
+
+// An open hull, gunwale at y = 0 amidships.
 function hullGeometry(): THREE.BufferGeometry {
   const STATIONS = 28, ACROSS = 12;
   const pos: number[] = [], index: number[] = [];
   for (let i = 0; i <= STATIONS; i++) {
-    const u = i / STATIONS, mid = Math.sin(Math.PI * u), end = (2 * u - 1) ** 4;
-    const z = (u - 0.5) * LENGTH;
-    const half = BEAM / 2 * mid ** 0.6;
-    const top = 0.22 * end;                    // the sheer: ends higher than the middle
-    const keel = -DEPTH * mid ** 0.25 + 0.1 * end;
+    const { z, half, top, keel } = section(i / STATIONS);
     for (let j = 0; j <= ACROSS; j++) {
       const a = Math.PI * j / ACROSS;          // left gunwale, keel, right gunwale
       pos.push(-half * Math.cos(a), top - (top - keel) * Math.sin(a) ** 0.8, z);
@@ -30,7 +39,7 @@ function hullGeometry(): THREE.BufferGeometry {
   }
   for (let i = 0; i < STATIONS; i++) for (let j = 0; j < ACROSS; j++) {
     const a = i * (ACROSS + 1) + j, b = a + ACROSS + 1;
-    index.push(a, a + 1, b, b, a + 1, b + 1);
+    index.push(a, b, a + 1, b, b + 1, a + 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -39,20 +48,41 @@ function hullGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-// Thwarts and seats across the gunwales, and the rails along them.
-function fittingsGeometry(): THREE.BufferGeometry {
-  const parts = [
-    new THREE.BoxGeometry(BEAM * 0.92, 0.03, 0.08).translate(0, -0.02, 0),          // centre thwart
-    new THREE.BoxGeometry(BEAM * 0.78, 0.03, 0.24).translate(0, -0.08, -1.35),      // bow seat
-    new THREE.BoxGeometry(BEAM * 0.8, 0.03, 0.26).translate(0, -0.08, SEAT_BACK),   // stern seat
-  ];
-  for (const side of [-1, 1]) {
-    parts.push(new THREE.BoxGeometry(0.035, 0.035, LENGTH * 0.8).translate(side * BEAM * 0.47, 0, 0));
+// A surface across the top of the hull, from gunwale to gunwale.
+function lidGeometry(): THREE.BufferGeometry {
+  const STATIONS = 40, pos: number[] = [], index: number[] = [];
+  for (let i = 0; i <= STATIONS; i++) {
+    const { z, half, top } = section(i / STATIONS);
+    pos.push(-half, top, z, half, top, z);
+    if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
   }
-  return mergeGeometries(parts)!;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return g;
+}
+
+// Seats and a thwart across the hull, just inside it, and the rails that run
+// along the gunwales from end to end.
+function fittingsGeometry(): THREE.BufferGeometry {
+  const across = (z: number, drop: number, depth: number) => {
+    const { half, top } = section(uAt(z));
+    return new THREE.BoxGeometry(half * 1.9, 0.03, depth).translate(0, top - drop, z);
+  };
+  const parts: THREE.BufferGeometry[] = [across(0, 0.03, 0.08), across(-1.35, 0.08, 0.24), across(SEAT_BACK, 0.08, 0.26)];
+  for (const side of [-1, 1]) {
+    const points: THREE.Vector3[] = [];
+    for (let i = 1; i < 40; i++) {
+      const { z, half, top } = section(i / 40);
+      points.push(new THREE.Vector3(side * half, top + 0.01, z));
+    }
+    parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 60, 0.022, 5));
+  }
+  return mergeGeometries(parts.map(p => p.toNonIndexed()))!;
 }
 
 const HULL = hullGeometry();
+const LID = lidGeometry();
 const FITTINGS = fittingsGeometry();
 const PADDLE = mergeGeometries([
   new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6),
@@ -66,6 +96,9 @@ export class Canoes {
   private inside = new THREE.MeshLambertMaterial({ color: '#b08a5e', side: THREE.BackSide });
   private raw    = new THREE.MeshLambertMaterial({ color: '#c9ab7f', side: THREE.DoubleSide });
   private wood   = new THREE.MeshLambertMaterial({ color: '#8a6a45' });
+  // Keeps the water out of the boat: the hull's floor is below the surface, so
+  // the lid, drawn after the hull but invisibly, hides the water behind it.
+  private dry    = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
   private models = new Map<Canoe, THREE.Group>();
   private own = this.model(true);
   private paddle = new THREE.Mesh(PADDLE, this.wood);
@@ -80,10 +113,18 @@ export class Canoes {
   // The eye height above the water while sitting in a canoe, in metres.
   static readonly seatedEye = SEATED_EYE;
 
+  // The height a canoe floats at, in metres: on the water, or resting on the
+  // bottom where it's too shallow to float.
+  static waterline(water: number, bed: number): number {
+    return Math.max(water, bed + DEPTH - FREEBOARD + 0.03);
+  }
+
   private model(finished: boolean): THREE.Group {
     const g = new THREE.Group();
     if (finished) {
-      g.add(new THREE.Mesh(HULL, this.bark), new THREE.Mesh(HULL, this.inside), new THREE.Mesh(FITTINGS, this.wood));
+      const lid = new THREE.Mesh(LID, this.dry);
+      lid.renderOrder = 1; // after the hull and fittings; the water is transparent, so later still
+      g.add(new THREE.Mesh(HULL, this.bark), new THREE.Mesh(HULL, this.inside), new THREE.Mesh(FITTINGS, this.wood), lid);
     } else {
       // Bare, unfinished wood, up on two logs.
       g.add(new THREE.Mesh(HULL, this.raw));
@@ -112,9 +153,14 @@ export class Canoes {
         this.models.set(c, m);
         this.group.add(m);
       }
-      // Resting on its keel, or on the trestles while being built.
-      const lift = c.built >= 1 ? DEPTH - 0.05 : DEPTH + 0.1;
-      m.position.set(c.x * metresPerTile, ground(c.x, c.y) + lift, c.y * metresPerTile);
+      // Resting on its keel where the ground under it is highest, or up on
+      // the trestles while being built.
+      let rest = -Infinity;
+      for (let z = -LENGTH * 0.4; z <= LENGTH * 0.4; z += LENGTH * 0.1) {
+        const under = ground(c.x + Math.sin(c.heading) * z / metresPerTile, c.y + Math.cos(c.heading) * z / metresPerTile);
+        rest = Math.max(rest, under - section(uAt(z)).keel);
+      }
+      m.position.set(c.x * metresPerTile, rest + (c.built >= 1 ? 0.02 : 0.15), c.y * metresPerTile);
       m.rotation.set(0, c.heading, 0);
     }
 

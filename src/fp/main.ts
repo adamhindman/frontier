@@ -132,7 +132,9 @@ let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
 
 function floorHeight(x: number, y: number) {
   const s = terrain.sample(x, y);
-  if (expedition.hasCanoe && s.wet > 0) return { s, eye: s.waterLevel * settings.verticalScale + Canoes.seatedEye };
+  if (expedition.hasCanoe && s.wet > 0) {
+    return { s, eye: Canoes.waterline(s.waterLevel * settings.verticalScale, s.height * settings.verticalScale) + Canoes.seatedEye };
+  }
   const eye = s.wet > 0
     ? Math.max(s.height * settings.verticalScale + EYE_HEIGHT, s.waterLevel * settings.verticalScale + SWIM_EYE)
     : s.height * settings.verticalScale + EYE_HEIGHT;
@@ -625,7 +627,8 @@ function tick(now: number) {
   camera.rotation.set(pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, rock * Math.sin(clock * 1.1) * 0.02);
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
-    boat, camera.position, yaw, here.waterLevel * settings.verticalScale, paddleEffort, dt, clock);
+    boat, camera.position, yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
+    paddleEffort, dt, clock);
   const surveying = isSurveying();
   const fov = surveying ? spyglassFov : settings.fov;
   if (Math.abs(camera.fov - fov) > 0.01) {
