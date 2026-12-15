@@ -32,6 +32,10 @@ npm test         # run tests
 
 You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Look down to see your boots. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running or climbing leaves you short of breath. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
 
+## Finding your way
+
+Your journal (Q) has a sketch map that draws itself as you go: the country near the path you've walked, wider around each place you surveyed from (marked with an x), and the places you know. Drag to move it, scroll to zoom. If you're lost, climb to a hilltop and survey, or reach a place you know: you take your bearings, and the journal notes roughly which way and how far the nearest places you know lie.
+
 ## The world
 
 Every world comes from a name (`?seed=` in the URL, or New game in the tuning panel): the same name always makes the same world. Biomes come from elevation and moisture. Rivers carve their own valleys and run nearly level, carrying a canoe downstream, and woods grow in stands of species that suit the ground.

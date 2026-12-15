@@ -29,6 +29,8 @@ import { Canoes } from './canoes';
 import { Gait, gaitTuning, exertion } from './gait';
 import { Body } from './body';
 import { Footprints } from './footprints';
+import { Sketch, bearings, isLookout } from './sketch';
+import { SketchMap } from './mapView';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
@@ -123,11 +125,35 @@ scene.add(pins.group);
 const canoes = new Canoes();
 scene.add(canoes.group);
 
+const sketch = new Sketch(save?.sketch);
+const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
+const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces);
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   rename: id => { void namePlace(id); },
-});
+}, sketch, sketchMap);
+
+// Notes in the journal of roughly where the nearest places you know lie,
+// taken from high ground or at a place you know (`at`, left out).
+function takeBearings(where: string, at: string | null) {
+  const places = knownPlaces().map(p => ({ id: p.id, name: p.id === 'start' ? 'Where you began' : p.name, x: p.tileX, y: p.tileY }));
+  const lines = bearings(player.x, player.y, places, at);
+  if (!lines.length) return;
+  const day = Math.floor(expedition.stats.daysTraveled) + 1;
+  if (sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`)) hud.say('You take your bearings. They’re in your journal (Q).');
+}
+
+// The known place you're at, if any, so arriving at one takes your bearings.
+const AT_PLACE_TILES = { pin: 2, start: 3, ruins: 7 };
+let atPlace: string | null | undefined;
+function arrive() {
+  const here = knownPlaces().find(p => Math.hypot(p.tileX - player.x, p.tileY - player.y) <=
+    (p.id.startsWith('pin_') ? AT_PLACE_TILES.pin : p.id === 'start' ? AT_PLACE_TILES.start : AT_PLACE_TILES.ruins));
+  const id = here?.id ?? null;
+  if (atPlace !== undefined && id && id !== atPlace) takeBearings(`at ${here!.id === 'start' ? 'where you began' : here!.name}`, id);
+  atPlace = id;
+}
 const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y), eye: 0, feet: 0, fly: params.has('fly') };
 {
   const id = params.get('near');
@@ -278,7 +304,11 @@ function act(code: string) {
   }
   if (code === 'KeyV') {
     refusal = expedition.startSurvey(x, y);
-    if (!refusal) spyglassFov = SPYGLASS_FOV;
+    if (!refusal) {
+      spyglassFov = SPYGLASS_FOV;
+      sketch.survey(x, y);
+      if (isLookout(x, y, (a, b) => terrain.sample(a, b).height)) takeBearings('from high ground', null);
+    }
   }
   if (refusal) hud.say(refusal);
 }
@@ -679,6 +709,8 @@ function move(dt: number) {
     const tilesMoved = Math.hypot(player.x - from.x, player.y - from.y);
     expedition.update(dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     journey.update(player.x, player.y).forEach(hud.say);
+    sketch.record(player.x, player.y);
+    arrive();
     if (expedition.dead) die();
   }
 }
@@ -687,7 +719,7 @@ function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
-    journey: journey.toSave(),
+    journey: journey.toSave(), sketch: sketch.toSave(),
   });
 }
 setInterval(() => { if (!isPaused()) persist(); }, AUTOSAVE_SECONDS * 1000);

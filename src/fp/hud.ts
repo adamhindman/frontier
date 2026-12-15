@@ -6,6 +6,8 @@ import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
 import type { Journey } from './journey';
+import { type Sketch } from './sketch';
+import { type SketchMap } from './mapView';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
@@ -43,7 +45,7 @@ function compassCard(): string {
   return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
 }
 
-export function createHud(expedition: Expedition, journey: Journey, controls: HudControls) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -93,7 +95,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   function fillJournal() {
     // Rebuilt only when something changed, or opened letters would snap shut.
     const letters = journey.letters;
-    const contents = JSON.stringify([letters, journey.places, journey.activeQuests]);
+    map.draw();
+    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, sketch.notes]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('letters').replaceChildren(...letters.map(l => {
@@ -108,6 +111,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
+    $('bearings-heading').hidden = !sketch.notes.length;
+    $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
       line(p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
   }
@@ -174,7 +179,10 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     },
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
-    toggleJournal() { $('journal').hidden = !$('journal').hidden; },
+    toggleJournal() {
+      $('journal').hidden = !$('journal').hidden;
+      if (!$('journal').hidden) map.centre();
+    },
 
     // Called every frame with the labels now in view.
     updateLabels(visible: Label[]) {
