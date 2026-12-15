@@ -51,7 +51,7 @@ describe('Expedition', () => {
     run(e, plains, 0.1);
     expect(e.stats.warmth).toBeGreaterThanOrEqual(81);
     e.fires[0].burnDays = 0;
-    expect(run(e, plains, 0.1)).toContain('A campfire has burned out.');
+    expect(run(e, plains, 0.1)).not.toContain('A campfire has burned out.');
     expect(e.fires).toHaveLength(0);
   });
 

@@ -316,9 +316,8 @@ export class Expedition {
 
     const days = stats.daysTraveled - startDays;
     for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
-    const burning = this.fires.filter(f => f.litDays === null || f.litDays < f.burnDays);
-    if (burning.length < this.fires.length) messages.push('A campfire has burned out.');
-    this.fires = burning;
+    // Fires burn out quietly.
+    this.fires = this.fires.filter(f => f.litDays === null || f.litDays < f.burnDays);
 
     if (before && !stats.activeAction && !this.dead) {
       if (before.id === 'build_canoe' && this.building) {
