@@ -57,3 +57,24 @@ export class Gait {
   // How much the stride shows, 0 standing to about 1 walking and more running.
   get strength() { return this.amount; }
 }
+
+// How winded you are, 0 to 1. Running, climbing and wading deep raise it;
+// it eases off as you walk on and faster when you stop. Low energy leaves you
+// short of breath even at rest.
+export interface Effort {
+  running: boolean;
+  rise: number;      // gradient ahead, while moving
+  wading: boolean;   // pushing through deep water
+  moving: boolean;
+  energy: number;    // 0 to 100
+}
+
+export function exertion(winded: number, dt: number, e: Effort): number {
+  let gain = 0;
+  if (e.running) gain += 0.12;
+  if (e.moving && e.rise > 0.1) gain += Math.min(0.12, e.rise * 0.2);
+  if (e.wading) gain += 0.06;
+  const recover = e.moving ? 0.05 : 0.15;
+  const floor = Math.max(0, (25 - e.energy) / 25) * 0.6;
+  return Math.max(floor, Math.min(1, winded + (gain > 0 ? gain : -recover) * dt));
+}

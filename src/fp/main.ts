@@ -26,7 +26,7 @@ import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
-import { Gait, gaitTuning } from './gait';
+import { Gait, gaitTuning, exertion } from './gait';
 import { Body } from './body';
 import { Footprints } from './footprints';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
@@ -209,6 +209,8 @@ function listen() {
     barren: biome === 'snow' || biome === 'desert' || biome === 'mountains' };
 }
 let strokesHeard = 0;
+let winded = 0; // 0 to 1, from exertion()
+const windedEl = document.getElementById('winded')!;
 // The distance counter. It counts every move, flying included, unlike the
 // expedition's miles traveled, which pause while you fly.
 let milesCounted = save?.milesCounted ?? (save ? save.expedition.stats.milesTraveled - (save.countFrom ?? 0) : 0);
@@ -643,8 +645,15 @@ function move(dt: number) {
 
   // Your stride, on foot. Drifting with a current isn't walking.
   const walked = paddling || player.fly ? 0 : Math.hypot(player.x - from.x, player.y - from.y) * settings.metresPerTile;
+  if (!player.fly) {
+    const here = terrain.sample(player.x, player.y);
+    winded = exertion(winded, dt, {
+      running, rise, moving: walked > 0.001 || paddleEffort > 0, energy: expedition.stats.energy,
+      wading: !paddling && here.wet > 0 && (here.waterLevel - here.height) * settings.verticalScale > 0.6,
+    });
+  }
   const footfalls = gait.update(dt, walked, paddling || player.fly ? null : {
-    running, tired: expedition.stats.energy < 25, burdened: expedition.hasCanoe,
+    running, tired: expedition.stats.energy < 25 || winded > 0.7, burdened: expedition.hasCanoe,
   });
   if (footfalls) {
     const ground = groundUnderfoot();
@@ -762,7 +771,11 @@ function tick(now: number) {
     fire: Math.max(0, 1 - nearestFire / 25),
     hour: expedition.hour,
     tempF,
+    winded: player.fly ? 0 : winded,
   });
+  // Winded, the edges of the view darken and lift with each breath.
+  const heave = winded > 0.2 ? Math.sin(Math.PI * sound.breath) : 0;
+  windedEl.style.opacity = String(Math.min(1, Math.max(0, winded - 0.25) * 1.4) * (0.75 + 0.25 * heave));
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, clock, camera.position, groundPoint);
   footprints.update(clock);

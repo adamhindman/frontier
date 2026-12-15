@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Gait, gaitTuning } from './gait';
+import { Gait, gaitTuning, exertion } from './gait';
 
 const walk = { running: false, tired: false, burdened: false };
 
@@ -38,5 +38,29 @@ describe('Gait', () => {
     gaitTuning.bob = 0;
     expect(g.offsets).toEqual({ up: 0, right: 0, roll: -0, pitch: -0 });
     gaitTuning.bob = 1;
+  });
+});
+
+describe('exertion', () => {
+  const calm = { running: false, rise: 0, wading: false, moving: true, energy: 100 };
+  const after = (seconds: number, effort: typeof calm, start = 0) => {
+    let w = start;
+    for (let t = 0; t < seconds; t += 0.1) w = exertion(w, 0.1, effort);
+    return w;
+  };
+
+  it('winds you running, and more so climbing', () => {
+    expect(after(5, { ...calm, running: true })).toBeGreaterThan(0.5);
+    expect(after(5, { ...calm, rise: 0.4 })).toBeGreaterThan(0.3);
+    expect(after(5, calm)).toBe(0);
+  });
+
+  it('lets you catch your breath, faster standing still', () => {
+    expect(after(5, calm, 1)).toBeGreaterThan(after(5, { ...calm, moving: false }, 1));
+    expect(after(10, { ...calm, moving: false }, 1)).toBe(0);
+  });
+
+  it('leaves you short of breath when exhausted', () => {
+    expect(after(30, { ...calm, moving: false, energy: 5 })).toBeGreaterThan(0.4);
   });
 });

@@ -28,6 +28,10 @@ npm test         # run tests
 | `P` | Pause and open the tuning panel |
 | `F` | Fly (`Space` up, `C` down), for testing |
 
+## Walking
+
+You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Look down to see your boots. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running or climbing leaves you short of breath. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
+
 ## The world
 
 Every world comes from a name (`?seed=` in the URL, or New game in the tuning panel): the same name always makes the same world. Biomes come from elevation and moisture. Rivers carve their own valleys and run nearly level, carrying a canoe downstream, and woods grow in stands of species that suit the ground.

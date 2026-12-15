@@ -11,7 +11,8 @@
       canvas { display: block; cursor: grab; touch-action: none; }
       canvas.dragging { cursor: grabbing; }
       canvas.over-pin { cursor: pointer; }
-      #edges, #asleep { position: fixed; inset: 0; pointer-events: none; }
+      #edges, #asleep, #winded { position: fixed; inset: 0; pointer-events: none; }
+      #winded { background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 5, 3, 0.55) 65%, rgba(8, 5, 3, 0.95) 100%); opacity: 0; }
       #asleep { background: radial-gradient(#0003, #000c); opacity: 0; transition: opacity 0.6s; }
       #hud { position: fixed; inset: 16px; pointer-events: none; text-shadow: 0 1px 3px #000c; }
       #top { position: absolute; top: 0; left: 0; }
@@ -81,6 +82,7 @@
   </head>
   <body>
     <div id="edges"></div>
+    <div id="winded"></div>
     <div id="asleep"></div>
     <div id="labels"></div>
     <div id="spyglass" hidden>

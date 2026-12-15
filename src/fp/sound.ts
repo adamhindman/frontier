@@ -23,6 +23,7 @@ export interface Surroundings {
   tempF: number;
   wooded: number;     // trees about, for birdsong
   barren: boolean;    // snow, desert or bare rock: no birds or crickets
+  winded: number;     // how hard you're breathing
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -37,6 +38,11 @@ export class Sound {
   private nextCrackle = 0;
   private lastFlash = 0;
   private gust = 0;
+  private nextBreath = 0;
+  // Where the current breath is, 0 to 1: in, then out. For the view to pulse with.
+  breath = 0;
+  private breathStart = 0;
+  private breathLength = 1;
 
   // Call from a click or key press.
   start() {
@@ -219,6 +225,17 @@ export class Sound {
       this.nextCrackle = now + rand(0.05, 0.4);
       this.burst(now + 0.01, rand(0.005, 0.02), 'highpass', rand(1500, 4000), s.fire * rand(0.1, 0.4), { pan: rand(-0.3, 0.3) });
     }
+
+    // Breathing: faster and louder the more winded you are; unheard when calm.
+    if (s.winded > 0.2 && now > this.nextBreath) {
+      this.breathLength = 3.2 - 2 * s.winded;
+      this.breathStart = now;
+      this.nextBreath = now + this.breathLength;
+      const level = (s.winded - 0.2) * 0.22, inhale = this.breathLength * 0.4;
+      this.burst(now, inhale, 'bandpass', 1300, level * 0.7, { Q: 1.2, attack: inhale * 0.6 });
+      this.burst(now + inhale, this.breathLength * 0.5, 'bandpass', 900, level, { Q: 0.9, attack: 0.05 });
+    }
+    this.breath = Math.min(1, (now - this.breathStart) / this.breathLength);
 
     const day = s.hour >= 5 && s.hour < 20;
     const quiet = s.barren || s.rain > 0.3 || s.wind > 0.5;
