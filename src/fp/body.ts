@@ -54,7 +54,7 @@ export class Body {
   // feet: the point on the ground under you, in metres; eye: the camera's
   // height above it. steps and strength come from the Gait. Returns true on
   // the frame the stick is planted.
-  update(feet: THREE.Vector3, eye: number, yaw: number, steps: number, strength: number, mode: BodyMode): boolean {
+  update(feet: THREE.Vector3, eye: number, yaw: number, steps: number, stepLength: number, strength: number, mode: BodyMode): boolean {
     this.group.visible = mode !== 'hidden';
     if (mode === 'hidden') return false;
     this.group.position.copy(feet);
@@ -81,9 +81,11 @@ export class Body {
     const cycle = ((steps / 2) % 1 + 1) % 1;   // one plant every two steps
     const planted = cycle < 0.5;
     const through = planted ? cycle / 0.5 : (cycle - 0.5) / 0.5;
+    const reach = Math.min(1.3, stepLength);
     const tipZ = walking > 0.05
-      // Planted, the tip stays put while you walk a step past it.
-      ? (planted ? -0.5 + 0.8 * through : 0.3 - 0.8 * through) * walking - 0.25 * (1 - walking)
+      // Planted, the tip falls behind as you walk a step past it: as far as an
+      // arm allows, since game steps are longer than real ones.
+      ? (planted ? -reach / 2 + reach * through : reach / 2 - reach * through) * walking - 0.25 * (1 - walking)
       : -0.25;
     const tipY = planted ? 0 : 0.15 * Math.sin(Math.PI * through) * walking;
     const hand = new THREE.Vector3(HAND.x, eye + HAND.y, HAND.z + 0.12 * Math.sin(2 * Math.PI * cycle) * walking);

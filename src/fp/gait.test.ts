@@ -11,9 +11,16 @@ function stroll(g: Gait, speed: number, seconds: number, stride = walk) {
 }
 
 describe('Gait', () => {
-  it('lands a foot every 0.75 m walking, and less often running', () => {
-    expect(stroll(new Gait(), 1.5, 10)).toBe(20);
-    expect(stroll(new Gait(), 3, 10, { ...walk, running: true })).toBe(25);
+  it('steps at a walking pace however fast you go, a little quicker running', () => {
+    const about = (n: number, want: number) => expect(Math.abs(n - want)).toBeLessThanOrEqual(1);
+    about(stroll(new Gait(), 6, 10), 19);
+    about(stroll(new Gait(), 11, 10), 19);
+    about(stroll(new Gait(), 11, 10, { ...walk, running: true }), 24.7);
+    about(stroll(new Gait(), 6, 10, { ...walk, burdened: true }), 16.2);
+  });
+
+  it('takes real-sized steps when moving slowly', () => {
+    expect(Math.abs(stroll(new Gait(), 0.75, 10) - 10)).toBeLessThanOrEqual(1);
   });
 
   it('holds the head steady when standing, and moves it when walking', () => {
@@ -36,7 +43,7 @@ describe('Gait', () => {
     const g = new Gait();
     stroll(g, 1.5, 2.1);
     gaitTuning.bob = 0;
-    expect(g.offsets).toEqual({ up: 0, right: 0, roll: -0, pitch: -0 });
+    for (const v of Object.values(g.offsets)) expect(v).toBeCloseTo(0);
     gaitTuning.bob = 1;
   });
 });

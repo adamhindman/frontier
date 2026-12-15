@@ -124,7 +124,7 @@ export class Sound {
   footstep(ground: Ground, weight = 1) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + 0.005, v = 0.35 * weight * rand(0.8, 1.15), p = rand(0.85, 1.2);
+    const t = ctx.currentTime + 0.005, v = 0.16 * weight * rand(0.8, 1.15), p = rand(0.85, 1.2);
     switch (ground) {
       case 'grass': // a soft brush, heel then toe
         this.burst(t, 0.09, 'bandpass', 1100 * p, v * 0.7, { Q: 0.6, attack: 0.012 });

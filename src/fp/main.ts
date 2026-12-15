@@ -534,6 +534,7 @@ gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishC
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
 gui.add(gaitTuning, 'bob', 0, 2, 0.1).name('head bob');
+gui.add(gaitTuning, 'pace', 1, 3, 0.1).name('steps per second');
 gui.add(soundTuning, 'volume', 0, 1, 0.05).name('volume');
 gui.add(settings, 'viewDistance', 800, 8000, 100).name('view distance (m)').onFinishChange(applyScale);
 gui.add(expedition, 'hour', 0, 23.75, 0.25).name('hour of day').decimals(2).listen();
@@ -733,7 +734,7 @@ function tick(now: number) {
     const feetY = player.eye - EYE_HEIGHT;
     const mode = player.fly || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
-    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.strength, mode)) sound.tap(groundUnderfoot());
+    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, mode)) sound.tap(groundUnderfoot());
   }
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
