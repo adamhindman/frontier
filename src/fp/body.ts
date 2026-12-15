@@ -36,6 +36,7 @@ export class Body {
   private legs: THREE.Mesh[] = [];
   private boots: THREE.Mesh[] = [];
   private wasPlanted = true;
+  private carried = 0; // 0 walking with the stick, 1 carrying it while running
 
   constructor() {
     const wood = new THREE.MeshLambertMaterial({ color: '#a07a52', emissive: '#2a1f14' }); // a little of its own light, so it reads against the sun
@@ -54,7 +55,8 @@ export class Body {
   // feet: the point on the ground under you, in metres; eye: the camera's
   // height above it. steps and strength come from the Gait. Returns true on
   // the frame the stick is planted.
-  update(feet: THREE.Vector3, eye: number, yaw: number, steps: number, stepLength: number, strength: number, mode: BodyMode): boolean {
+  update(feet: THREE.Vector3, eye: number, yaw: number, steps: number, stepLength: number, strength: number,
+    running: boolean, dt: number, mode: BodyMode): boolean {
     this.group.visible = mode !== 'hidden';
     if (mode === 'hidden') return false;
     this.group.position.copy(feet);
@@ -90,10 +92,21 @@ export class Body {
     const tipY = planted ? 0 : 0.15 * Math.sin(Math.PI * through) * walking;
     const hand = new THREE.Vector3(HAND.x, eye + HAND.y, HAND.z + 0.12 * Math.sin(2 * Math.PI * cycle) * walking);
     const tip = new THREE.Vector3(HAND.x + 0.05, tipY, tipZ);
+
+    // Running, you don't use it: you carry it angled forward, tip down ahead,
+    // jogging with your stride. Ease between the two.
+    this.carried += ((running ? 1 : 0) - this.carried) * (1 - Math.exp(-dt * 8));
+    if (this.carried > 0.001) {
+      const jog = 0.03 * Math.sin(2 * Math.PI * steps);
+      const runHand = new THREE.Vector3(HAND.x, eye - 0.45 + jog, -0.3);
+      const runTip = new THREE.Vector3(0.15, eye - 0.72 + jog * 1.5, -1.5);
+      hand.lerp(runHand, this.carried);
+      tip.lerp(runTip, this.carried);
+    }
     this.stick.position.copy(tip);
     this.stick.quaternion.setFromUnitVectors(UP, hand.clone().sub(tip).normalize());
 
-    const plant = planted && !this.wasPlanted && walking > 0.2;
+    const plant = planted && !this.wasPlanted && walking > 0.2 && this.carried < 0.5;
     this.wasPlanted = planted;
     return plant;
   }

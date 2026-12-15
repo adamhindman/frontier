@@ -210,6 +210,7 @@ function listen() {
 }
 let strokesHeard = 0;
 let winded = 0; // 0 to 1, from exertion()
+let runningNow = false;
 const windedEl = document.getElementById('winded')!;
 // The distance counter. It counts every move, flying included, unlike the
 // expedition's miles traveled, which pause while you fly.
@@ -653,6 +654,7 @@ function move(dt: number) {
       wading: !paddling && here.wet > 0 && (here.waterLevel - here.height) * settings.verticalScale > 0.6,
     });
   }
+  runningNow = running && walked > 0.001;
   const footfalls = gait.update(dt, walked, paddling || player.fly ? null : {
     running, tired: expedition.stats.energy < 25 || winded > 0.7, burdened: expedition.hasCanoe,
   });
@@ -734,7 +736,9 @@ function tick(now: number) {
     const feetY = player.eye - EYE_HEIGHT;
     const mode = player.fly || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
-    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, mode)) sound.tap(groundUnderfoot());
+    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
+      sound.tap(groundUnderfoot());
+    }
   }
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
