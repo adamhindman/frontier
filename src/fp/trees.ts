@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Biome } from '../biomes';
 import { createNoise2D } from 'simplex-noise';
-import { type Terrain, type TerrainSample } from './terrain';
+import { type Terrain, type TerrainSample, METRES_PER_TILE } from './terrain';
 import { createModelMaterial } from './environment';
 
 const CELL = 16;         // tiles
@@ -14,6 +14,7 @@ const PER_TILE: Partial<Record<Biome, number>> = { // average trees per tile, be
   forest: 1.2, swamp: 0.4, hills: 0.08, plains: 0.035, mountains: 0.06,
 };
 const MOST_PER_TILE = Math.max(...Object.values(PER_TILE));
+const STEEPEST = 0.78;   // rise per metre beyond which no tree grows: about 38°
 const NEAR_CELLS = 3;    // full detail within this many cells; simpler shapes beyond
 
 function tinted(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
@@ -245,6 +246,9 @@ export class Trees {
       if (keep > MOST_PER_TILE * density) continue; // too thin here for any biome; skips sampling the ground
       const s = this.terrain.sample(wx, wy);
       if (s.wet > -0.2 || s.elev > 0.75) continue;
+      // Nothing takes root on ground too steep to stand on.
+      const rise = Math.hypot(this.terrain.sample(wx + 0.3, wy).height - s.height, this.terrain.sample(wx, wy + 0.3).height - s.height);
+      if (rise > STEEPEST * 0.3 * METRES_PER_TILE) continue;
       const biome = this.terrain.biomeOf(s);
       if (keep > (PER_TILE[biome] ?? 0) * density) continue;
       if (this.isCleared(wx, wy)) continue;

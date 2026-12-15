@@ -42,10 +42,23 @@ export function elevationToHeight(elev: number): number {
 // RIVER_ENDS the river gives out and its valley closes into the hills.
 export const riverTuning = {
   floorRise: 0.35,   // share of the continental swell the valley floor keeps
-  valleyWidth: 0.4,  // how far out from the channel the valley reaches, in river-noise units (~60 tiles)
+  valleyWidth: 1,    // gentleness of valley sides: 2 climbs half as steeply
 };
 const FLOOR_MIN = 0.42; // the lowest valley floor: lowland plains. Lower turns wide valleys to beach.
 const RIVER_ENDS = 0.7;     // original elevation where rivers give out
+const RIPPLE_METRES = 150;  // metres per unit of the finest elevation octave: about ±6 m
+const SIDE_SLOPE = 0.3;     // a valley side's average rise, metres per metre; 1.5 times that at its steepest (about 24°)
+
+// The inverse of elevationToHeight, for land.
+function heightToElevation(h: number): number {
+  if (h <= 0) return SEA_ELEV + h / 150;
+  let x = Math.min(1, h / 660);
+  for (let i = 0; i < 6; i++) {
+    const f = 40 * x + 620 * Math.pow(x, 2.6) - h, df = 40 + 1612 * Math.pow(x, 1.6);
+    x = Math.max(0, x - f / df);
+  }
+  return SEA_ELEV + x * (1 - SEA_ELEV);
+}
 
 const continental = (wx: number, wy: number, noise: NoiseFunction2D) => (noise(wx / 900, wy / 900) * 0.55 + 1) / 2;
 
@@ -57,7 +70,14 @@ export function createTerrain(seed: string) {
   const { elevation, moisture, river } = createNoiseGenerators(seed);
 
   function sample(wx: number, wy: number): TerrainSample {
-    const land  = sampleElevation(wx, wy, elevation);
+    // The finer octaves of the elevation noise (see sampleElevation). In high
+    // country a little elevation is a lot of height, so they would make cliffs
+    // of every ripple: the land's shape comes from the broad octaves, and the
+    // ripples are added back as a few metres.
+    const ripples = elevation(wx / 25, wy / 25) * 0.04;
+    const hills = elevation(wx / 80, wy / 80) * 0.06;
+    const land  = sampleElevation(wx, wy, elevation) - ripples;
+    const broad = land - hills; // only the continental and regional octaves
     const moist = sampleMoisture(wx, wy, moisture);
     const riverVal = sampleRiver(wx, wy, river);
     const lakeVal  = sampleLake(wx, wy, river);
@@ -65,16 +85,38 @@ export function createTerrain(seed: string) {
     // The valley: strongest on the river line, fading with distance from it and
     // where the river gives out in high ground.
     const floor = valleyFloor(wx, wy, elevation);
-    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, land);
-    // Deeper valleys are wider, so their sides stay walkable slopes, not cliffs.
-    const width = riverTuning.valleyWidth * (0.6 + 4 * Math.max(0, land - floor));
-    const side  = 1 - smoothstep(0.07, 0.07 + width, riverVal); // flat across the channel itself
-    const valley = side * side * (3 - 2 * side) * reach; // flat-bottomed, eased sides
-    const elev = land > floor ? land + (floor - land) * valley : land;
+    // Follows the broad lie of the land: following its hills too would
+    // steepen every hillside where a valley closes.
+    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, broad);
+    let elev = land, carve = 0;
+    if (reach > 0 && land > floor) {
+      // The valley floor is flat across the channel, and its sides climb no
+      // steeper than SIDE_SLOPE, so a deep valley is a wide one. The sides
+      // follow the river noise, whose rate of change over distance varies a
+      // lot (the warp folds it), so their width in noise units is scaled by
+      // that rate, measured over a few tiles. Where two river lines fold close
+      // together the ridge between them is lowered rather than left a wall.
+      const e = 3;
+      const rate = Math.max(1e-3, Math.hypot(
+        sampleRiver(wx + e, wy, river) - sampleRiver(wx - e, wy, river),
+        sampleRiver(wx, wy + e, river) - sampleRiver(wx, wy - e, river)) / (2 * e));
+      const landH = elevationToHeight(land), depth = landH - elevationToHeight(floor);
+      const span = depth / (SIDE_SLOPE * METRES_PER_TILE / riverTuning.valleyWidth) * rate;
+      const side = 1 - smoothstep(0.07, 0.07 + span, riverVal);
+      carve = side * reach;
+      const carved = landH - depth * carve;
+      if (carved < landH) elev = heightToElevation(carved);
+    }
+    // The ripples go back in: in full in the lowlands, where they're a metre
+    // or two, no more than RIPPLE_METRES of height higher up, and smoothed
+    // away on valley floors.
+    const x = clamp01((elev - SEA_ELEV) / (1 - SEA_ELEV));
+    const metresPerUnit = (40 + 1612 * Math.pow(x, 1.6)) / (1 - SEA_ELEV);
+    elev += ripples * Math.min(1, RIPPLE_METRES / metresPerUnit) * (1 - carve);
 
     // Water: river channels, and lakes in flat basins near the valley-floor level.
     const channel  = (0.07 - riverVal) / 0.07; // > 0 inside a river's course
-    const riverWet = Math.min(channel, (reach - 0.5) / 0.1);
+    const riverWet = Math.min(channel, (reach - 0.85) / 0.1); // only where the valley is cut nearly to its floor
     const lakeWet  = Math.min((lakeVal - 0.78) / 0.04, (0.52 - elev) / 0.03, (elev - 0.42) / 0.02,
       (floor + 0.025 - elev) / 0.015);
     const inland   = Math.max(riverWet, lakeWet);
