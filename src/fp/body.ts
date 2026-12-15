@@ -93,13 +93,13 @@ export class Body {
     const hand = new THREE.Vector3(HAND.x, eye + HAND.y, HAND.z + 0.12 * Math.sin(2 * Math.PI * cycle) * walking);
     const tip = new THREE.Vector3(HAND.x + 0.05, tipY, tipZ);
 
-    // Running, you don't use it: you carry it angled forward, tip down ahead,
-    // jogging with your stride. Ease between the two.
+    // Running, you don't use it: you carry it at your side, top leaning
+    // forward and foot trailing behind, jogging with your stride.
     this.carried += ((running ? 1 : 0) - this.carried) * (1 - Math.exp(-dt * 8));
     if (this.carried > 0.001) {
       const jog = 0.03 * Math.sin(2 * Math.PI * steps);
-      const runHand = new THREE.Vector3(HAND.x, eye - 0.45 + jog, -0.3);
-      const runTip = new THREE.Vector3(0.15, eye - 0.72 + jog * 1.5, -1.5);
+      const runHand = new THREE.Vector3(HAND.x, eye - 0.6 + jog, -0.4);
+      const runTip = new THREE.Vector3(HAND.x + 0.05, eye - 1.3 + jog * 0.5, 0.35);
       hand.lerp(runHand, this.carried);
       tip.lerp(runTip, this.carried);
     }
