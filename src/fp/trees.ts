@@ -206,6 +206,19 @@ export class Trees {
     return false;
   }
 
+  // How many trees stand within `radius` tiles of (x, y). Only trees already
+  // grown around the player count.
+  countNear(x: number, y: number, radius: number): number {
+    let count = 0;
+    const span = Math.ceil(radius / CELL);
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let dy = -span; dy <= span; dy++) for (let dx = -span; dx <= span; dx++) {
+      const cell = this.cells.get(`${cx + dx},${cy + dy}`);
+      if (cell) for (const t of cell.trunks) if (Math.hypot(t.x - x, t.y - y) < radius) count++;
+    }
+    return count;
+  }
+
   clear() {
     for (const cell of this.cells.values()) this.remove(cell);
     this.cells.clear();

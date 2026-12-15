@@ -19,7 +19,7 @@ npm test         # run tests
 | Drag, or `←` `→` | Look around (`M` to look without dragging) |
 | `C` | Build a fire |
 | `R` | Rest, or sleep after dark |
-| `B` | Build a canoe in the woods, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
+| `B` | Build a canoe wherever a few trees stand nearby, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Name ruins you have reached |
 | `N` | Compass and miles-walked counter (`T` resets it) |

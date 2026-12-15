@@ -27,7 +27,8 @@ const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
 const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
 const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
-const CANOE_TIMBER = 3;          // biome timber needed to build one
+const CANOE_TIMBER = 3;          // biome timber needed to build one, when trees can't be counted
+export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell for one
 
 // Your pace wading, as a share of walking on open ground: ankle-deep water
 // barely slows you; past the waist you're nearly swimming.
@@ -68,6 +69,10 @@ export class Expedition {
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
   private actionOrigin = { x: 0, y: 0 };
   private building: Canoe | null = null;
+
+  // Trees standing within reach of (x, y), for building a canoe. Set by the
+  // game; without it, or when it returns null, the biome's timber decides.
+  treesNear: ((x: number, y: number) => number | null) | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -205,8 +210,11 @@ export class Expedition {
     if (option === 'resume') return null;
     const blocked = this.campBlocked(x, y, 'build a canoe');
     if (blocked) return blocked;
-    const { biome } = this.conditions(x, y);
-    return BIOMES[biome].baseResources.timber < CANOE_TIMBER ? 'There are no trees here big enough for a canoe.' : null;
+    const counted = this.treesNear?.(x, y) ?? null;
+    const enough = counted !== null
+      ? counted >= CANOE_TREES
+      : BIOMES[this.conditions(x, y).biome].baseResources.timber >= CANOE_TIMBER;
+    return enough ? null : 'There are no trees near enough to build a canoe.';
   }
 
   // Build, carry or set down a canoe. (x, y) is where the player stands, and

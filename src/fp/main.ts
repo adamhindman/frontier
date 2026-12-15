@@ -90,6 +90,9 @@ scene.add(ruins.group);
 const autorun = params.has('run');
 const save = autorun ? null : loadFirstPerson(seed);
 const expedition = new Expedition(terrain, save?.expedition);
+// A canoe needs a few trees within 50 m; with trees turned off, the biome decides.
+const CANOE_TREE_REACH = 50; // metres
+expedition.treesNear = (x, y) => settings.trees ? trees.countNear(x, y, CANOE_TREE_REACH / settings.metresPerTile) : null;
 if (params.has('hour')) expedition.hour = num('hour', 9);
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();

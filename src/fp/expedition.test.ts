@@ -154,6 +154,17 @@ describe('Expedition', () => {
       expect(create(23).startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toMatch(/too dark/);
     });
 
+    it('can be built wherever a few trees stand near, whatever the country', () => {
+      const e = create(10);
+      e.treesNear = () => 3;
+      expect(e.startCanoe(desert.x, desert.y, desert.x, desert.y, 0)).toBeNull();
+      const f = create(10);
+      f.treesNear = () => 2;
+      expect(f.startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toMatch(/no trees/);
+      f.treesNear = () => null; // trees not counted: the biome decides
+      expect(f.startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toBeNull();
+    });
+
     it('keeps the work done when stopped, and carries on from there', () => {
       const e = create(8);
       e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
