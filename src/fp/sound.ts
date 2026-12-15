@@ -156,6 +156,22 @@ export class Sound {
     }
   }
 
+  // The walking stick planted.
+  tap(ground: Ground) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || ground === 'wading') return;
+    const t = ctx.currentTime + 0.005, v = rand(0.08, 0.12);
+    if (ground === 'stone' || ground === 'rock') {
+      this.burst(t, 0.02, 'highpass', 3500, v * 1.4);
+      this.thud(t, 260, 150, 0.04, v);
+    } else if (ground === 'shallows' || ground === 'mud') {
+      this.burst(t, 0.1, 'bandpass', 1500, v, { sweepTo: 600 });
+    } else {
+      this.thud(t, 180, 90, 0.05, v * 0.8);
+      this.burst(t, 0.03, 'bandpass', 1800, v * 0.5);
+    }
+  }
+
   // A paddle stroke pulling through the water.
   stroke() {
     const ctx = this.ctx;

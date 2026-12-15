@@ -54,4 +54,6 @@ export class Gait {
   }
 
   get stepsTaken() { return this.steps; }
+  // How much the stride shows, 0 standing to about 1 walking and more running.
+  get strength() { return this.amount; }
 }

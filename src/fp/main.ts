@@ -27,6 +27,7 @@ import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
 import { Gait, gaitTuning } from './gait';
+import { Body } from './body';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
@@ -150,6 +151,8 @@ function floorHeight(x: number, y: number) {
 let paddleEffort = 0; // 0 to 1, for the paddle's stroke
 const velocity = { x: 0, y: 0 }; // metres per second, east and south
 const gait = new Gait();
+const body = new Body();
+scene.add(body.group);
 const sound = new Sound();
 // Browsers allow sound only after a click or a key.
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), true);
@@ -698,6 +701,12 @@ function tick(now: number) {
   camera.position.z -= Math.sin(yaw) * step.right;
   camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
+  {
+    const feetY = player.eye - EYE_HEIGHT;
+    const mode = player.fly || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
+    const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
+    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.strength, mode)) sound.tap(groundUnderfoot());
+  }
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
     boat, camera.position, yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
