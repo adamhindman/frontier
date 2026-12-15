@@ -28,6 +28,7 @@ import { Pins } from './pins';
 import { Canoes } from './canoes';
 import { Gait, gaitTuning } from './gait';
 import { Body } from './body';
+import { Footprints } from './footprints';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
@@ -153,6 +154,20 @@ const velocity = { x: 0, y: 0 }; // metres per second, east and south
 const gait = new Gait();
 const body = new Body();
 scene.add(body.group);
+const footprints = new Footprints();
+scene.add(footprints.mesh);
+
+// Press a print into soft ground under the foot that just landed.
+function leavePrint(ground: Ground) {
+  const kind = ground === 'snow' || ground === 'sand' || ground === 'mud' ? ground : null;
+  if (!kind) return;
+  const m = settings.metresPerTile, vs = settings.verticalScale;
+  const side = Math.floor(gait.stepsTaken) % 2 ? 1 : -1;
+  const x = player.x * m + Math.cos(yaw) * 0.11 * side, z = player.y * m - Math.sin(yaw) * 0.11 * side;
+  const h = (dx: number, dz: number) => terrain.sample((x + dx) / m, (z + dz) / m).height * vs;
+  const normal = new THREE.Vector3(h(-0.3, 0) - h(0.3, 0), 0.6, h(0, -0.3) - h(0, 0.3)).normalize();
+  footprints.add(new THREE.Vector3(x, h(0, 0), z), yaw, normal, kind, clock);
+}
 const sound = new Sound();
 // Browsers allow sound only after a click or a key.
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), true);
@@ -512,7 +527,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); canoes.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -631,7 +646,11 @@ function move(dt: number) {
   const footfalls = gait.update(dt, walked, paddling || player.fly ? null : {
     running, tired: expedition.stats.energy < 25, burdened: expedition.hasCanoe,
   });
-  if (footfalls) sound.footstep(groundUnderfoot(), (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1));
+  if (footfalls) {
+    const ground = groundUnderfoot();
+    sound.footstep(ground, (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1));
+    leavePrint(ground);
+  }
   if (canoes.strokes !== strokesHeard) { strokesHeard = canoes.strokes; if (paddling) sound.stroke(); }
 
   const floor = floorHeight(player.x, player.y).eye;
@@ -746,6 +765,7 @@ function tick(now: number) {
   });
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, clock, camera.position, groundPoint);
+  footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange(), surveying);
   renderer.render(scene, camera);
   hud.update(now, {
