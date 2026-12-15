@@ -14,6 +14,7 @@ const PER_TILE: Partial<Record<Biome, number>> = { // average trees per tile, be
   forest: 1.2, swamp: 0.4, hills: 0.08, plains: 0.035, mountains: 0.06,
 };
 const MOST_PER_TILE = Math.max(...Object.values(PER_TILE));
+const EDGE_MOIST = 0.07, EDGE_ELEV = 0.025; // how far past a biome's edge its trees straggle
 const STEEPEST = 0.78;   // rise per metre beyond which no tree grows: about 38°
 const NEAR_CELLS = 3;    // full detail within this many cells; simpler shapes beyond
 
@@ -249,7 +250,11 @@ export class Trees {
       // Nothing takes root on ground too steep to stand on.
       const rise = Math.hypot(this.terrain.sample(wx + 0.3, wy).height - s.height, this.terrain.sample(wx, wy + 0.3).height - s.height);
       if (rise > STEEPEST * 0.3 * METRES_PER_TILE) continue;
-      const biome = this.terrain.biomeOf(s);
+      // Each tree judges the ground with a little shift in moisture and
+      // height, so woods thin out over a few hundred metres at their edge
+      // rather than stopping at a line.
+      const edge = rand(), shift = (edge - 0.5) * 2;
+      const biome = this.terrain.biomeOf({ ...s, moist: s.moist + shift * EDGE_MOIST, elev: s.elev + shift * EDGE_ELEV });
       if (keep > (PER_TILE[biome] ?? 0) * density) continue;
       if (this.isCleared(wx, wy)) continue;
       const species = speciesAt(biome, s, wx, wy, a, b);

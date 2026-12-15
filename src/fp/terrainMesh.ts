@@ -10,6 +10,9 @@ import * as THREE from 'three';
 import { BIOMES } from '../biomes';
 import { smoothstep, type Terrain, type TerrainSample } from './terrain';
 
+// Offsets in moisture and elevation whose biome colours are averaged for the ground.
+const EDGE_BLEND = [[0, 0], [0.05, 0], [-0.05, 0], [0, 0.018], [0, -0.018], [0.025, 0.009], [-0.025, -0.009]];
+
 const CELLS     = 32;    // grid cells per patch side
 const LEAF_SIZE = 16;    // tiles; leaf cells are LEAF_SIZE / CELLS = half a tile
 const ROOT_SIZE = 1024;  // tiles
@@ -71,6 +74,7 @@ export class TerrainMesh {
   private queue: Patch[] = [];
   private frame = 0;
   private color = new THREE.Color();
+  private blend = new THREE.Color();
 
   constructor(
     private terrain: Terrain,
@@ -219,12 +223,18 @@ export class TerrainMesh {
   }
 
   private groundColor(s: TerrainSample): THREE.Color {
-    const biome = this.terrain.biomeOf(s);
     const c = this.color;
     if (s.wet > 0) return c.copy(BED_COLOR);
-    const { elevMin, elevMax } = BIOMES[biome];
-    const t = Math.max(0, Math.min(1, (s.elev - elevMin) / (elevMax - elevMin)));
-    c.copy(BIOME_COLORS[biome]).multiplyScalar(0.85 + t * 0.3);
+    // The colour of the land a little either side, in moisture and height,
+    // averaged, so one biome's ground blends into the next.
+    c.setRGB(0, 0, 0);
+    for (const [dm, de] of EDGE_BLEND) {
+      const b = this.terrain.biomeOf({ ...s, moist: s.moist + dm, elev: s.elev + de });
+      const { elevMin, elevMax } = BIOMES[b];
+      const t = Math.max(0, Math.min(1, (s.elev - elevMin) / (elevMax - elevMin)));
+      this.blend.copy(BIOME_COLORS[b]).multiplyScalar((0.85 + t * 0.3) / EDGE_BLEND.length);
+      c.add(this.blend);
+    }
     return c.lerp(BANK_COLOR, smoothstep(-0.25, 0, s.wet) * 0.8);
   }
 
