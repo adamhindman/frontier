@@ -121,9 +121,20 @@ export class SketchMap {
       ctx.stroke();
     }
 
+    // A ? about where you made out ruins from high ground, until you've seen them properly.
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    for (const g of this.sketch.guesses) {
+      if (places.some(p => p.id === g.id)) continue;
+      const [sx, sy] = toScreen(g.x, g.y);
+      ctx.fillText('?', sx, sy);
+    }
+    ctx.textAlign = 'left';
+
     // Places you know.
     ctx.font = 'italic 12px Georgia, serif';
-    ctx.textBaseline = 'middle';
     for (const p of places) {
       const [sx, sy] = toScreen(p.tileX, p.tileY);
       if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;

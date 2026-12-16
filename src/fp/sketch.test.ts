@@ -13,6 +13,21 @@ describe('Sketch', () => {
     expect(s.latest).toEqual({ x: 200, y: 0 });
   });
 
+  it('puts a ? roughly where you made out a place, and moves it only on a nearer look', () => {
+    const s = new Sketch();
+    expect(s.guess('ruins_0', 0, 0, 100, 0)).toBe(true);
+    const first = { ...s.guesses[0] };
+    const off = Math.hypot(first.x - 100, first.y);
+    expect(off).toBeGreaterThan(9);
+    expect(off).toBeLessThan(21);
+    expect(s.guess('ruins_0', 0, 0, 100, 0)).toBe(false);
+    expect(s.guess('ruins_0', -50, 0, 100, 0)).toBe(false);
+    expect(s.guess('ruins_0', 60, 0, 100, 0)).toBe(true);
+    expect(s.guesses).toHaveLength(1);
+    expect(Math.hypot(s.guesses[0].x - 100, s.guesses[0].y)).toBeLessThan(9);
+    expect(new Sketch(s.toSave()).guesses).toEqual(s.guesses);
+  });
+
   it('marks each place you survey from once', () => {
     const s = new Sketch();
     s.survey(10, 10);

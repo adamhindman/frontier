@@ -15,7 +15,10 @@ export interface SketchSave {
   track: number[][];   // lines of x, y pairs, in tiles
   surveys: number[];   // x, y pairs
   notes: string[];     // bearings, newest first
+  guesses?: Guess[];   // a ? about where you made out something far off
 }
+
+export interface Guess { id: string; x: number; y: number; from: number }
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
@@ -23,6 +26,7 @@ export class Sketch {
   readonly track: number[][];
   readonly surveys: number[];
   readonly notes: string[];
+  readonly guesses: Guess[];
   // Bumped on every change, so the map knows to redraw.
   version = 0;
 
@@ -30,9 +34,10 @@ export class Sketch {
     this.track = save?.track?.map(line => [...line]) ?? [];
     this.surveys = [...(save?.surveys ?? [])];
     this.notes = [...(save?.notes ?? [])];
+    this.guesses = (save?.guesses ?? []).map(g => ({ ...g }));
   }
 
-  toSave(): SketchSave { return { track: this.track, surveys: this.surveys, notes: this.notes }; }
+  toSave(): SketchSave { return { track: this.track, surveys: this.surveys, notes: this.notes, guesses: this.guesses }; }
 
   // Where you are now; adds to the track once you've gone far enough.
   record(x: number, y: number) {
@@ -59,6 +64,21 @@ export class Sketch {
     }
     this.surveys.push(round(x), round(y));
     this.version++;
+  }
+
+  // You made out a place (id, at x, y) far off from (fromX, fromY): a ? on the
+  // map about where it lies, off by a tenth to a fifth of the way there, in any
+  // direction. Only a nearer look moves it. Returns whether it moved.
+  guess(id: string, fromX: number, fromY: number, x: number, y: number): boolean {
+    const from = Math.hypot(x - fromX, y - fromY);
+    const old = this.guesses.find(g => g.id === id);
+    if (old && old.from <= from * 1.1) return false;
+    const angle = wobble(fromX, fromY, id, 3) * Math.PI;
+    const off = from * (0.15 + 0.05 * wobble(fromX, fromY, id, 4));
+    const guess = { id, x: round(x + Math.cos(angle) * off), y: round(y + Math.sin(angle) * off), from: round(from) };
+    if (old) Object.assign(old, guess); else this.guesses.push(guess);
+    this.version++;
+    return true;
   }
 
   // A note of your bearings. Returns false if it says nothing new.
