@@ -22,6 +22,7 @@ import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
 import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
+import { Crossings } from './crossings';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
@@ -120,6 +121,8 @@ const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
+const crossings = new Crossings(terrain, solids);
+scene.add(crossings.group);
 const pins = new Pins();
 scene.add(pins.group);
 const canoes = new Canoes();
@@ -222,9 +225,15 @@ const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y
 let yaw   = params.has('yaw') || !save ? -THREE.MathUtils.degToRad(num('yaw', 0)) : save.yaw; // URL yaw is a compass bearing
 let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
 
+// Whether you'd be standing on stonework here, such as a ford, rather than in
+// whatever's under it.
+const onStone = (x: number, y: number) =>
+  !player.fly && solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet + 0.3) !== null;
+expedition.dryFooting = onStone;
+
 function floorHeight(x: number, y: number) {
   const s = terrain.sample(x, y);
-  if (expedition.hasCanoe && s.wet > 0) {
+  if (expedition.hasCanoe && s.wet > 0 && !onStone(x, y)) {
     return { s, eye: Canoes.waterline(s.waterLevel * settings.verticalScale, s.height * settings.verticalScale) + Canoes.seatedEye };
   }
   const eye = s.wet > 0
@@ -261,8 +270,8 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => soun
 // What a footstep lands on here.
 function groundUnderfoot(): Ground {
   const s = terrain.sample(player.x, player.y), m = settings.metresPerTile;
-  if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
   if (solids.floorAt(player.x * m, player.y * m, player.feet + 0.3) !== null) return 'stone';
+  if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
   const biome = terrain.biomeOf(s);
   if (biome === 'snow') return 'snow';
   if (biome === 'mountains') return 'rock';
@@ -624,7 +633,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -666,6 +675,11 @@ const surfaceAt = (x: number, z: number, onWater: boolean) => {
   const { height, waterLevel } = terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile);
   return (onWater ? waterLevel : height) * settings.verticalScale;
 };
+// The water's surface where there's water, else the ground.
+const waterOrGround = (x: number, z: number) => {
+  const { height, waterLevel, wet } = terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile);
+  return (wet > 0 ? waterLevel : height) * settings.verticalScale;
+};
 function buildRuins() { ruins.sync(journey.sites, settings.metresPerTile, groundAt); }
 
 const groundPoint = (x: number, y: number) => new THREE.Vector3(
@@ -680,7 +694,7 @@ function move(dt: number) {
   yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
-  const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0;
+  const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0 && !onStone(player.x, player.y);
   paddleEffort = paddling ? Math.min(1, Math.hypot(forward, strafe)) : 0;
 
   // Where you're trying to go, and how fast.
@@ -745,7 +759,7 @@ function move(dt: number) {
     const here = terrain.sample(player.x, player.y);
     winded = exertion(winded, dt, {
       running, rise, moving: walked > 0.001 || paddleEffort > 0,
-      wading: !paddling && here.wet > 0 && (here.waterLevel - here.height) * settings.verticalScale > 0.6,
+      wading: !paddling && here.wet > 0 && !onStone(player.x, player.y) && (here.waterLevel - here.height) * settings.verticalScale > 0.6,
     });
   }
   runningNow = running && walked > 0.001;
@@ -817,6 +831,7 @@ function tick(now: number) {
   ground.update(player.x, player.y, 5);
   if (settings.trees) trees.update(player.x, player.y, 2);
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
+  crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
 
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
   const here = terrain.sample(player.x, player.y);

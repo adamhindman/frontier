@@ -73,6 +73,8 @@ export class Expedition {
   // Trees standing within reach of (x, y), for building a canoe. Set by the
   // game; without it, or when it returns null, the biome's timber decides.
   treesNear: ((x: number, y: number) => number | null) | null = null;
+  // Whether you stand on stonework here, such as a ford, dry above any water.
+  dryFooting: ((x: number, y: number) => boolean) | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -104,7 +106,9 @@ export class Expedition {
   get hasCanoe() { return this.stats.canoes > 0; }
 
   conditions(x: number, y: number) {
-    const sample = this.terrain.sample(x, y);
+    let sample = this.terrain.sample(x, y);
+    // On stones over water, you go as on the land around.
+    if (sample.wet > 0 && this.dryFooting?.(x, y)) sample = { ...sample, wet: -0.01, elev: Math.max(sample.elev, 0.28) };
     const biome = this.terrain.biomeOf(sample);
     const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1);
     const event = this.weatherOverride ?? this.weatherSystem.getCurrentEvent(this.stats.daysTraveled);

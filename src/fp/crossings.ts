@@ -1,0 +1,164 @@
+// Stepping stones the old people set across rivers and lakes. Found from the
+// land, one at most every few miles, the same in
+// every visit. You walk across them dry-shod: they're blocks in `solids`, like
+// ruins, so standing, collision and footsteps all come from there.
+
+import * as THREE from 'three';
+import type { Terrain } from './terrain';
+import { createModelMaterial } from './environment';
+import { randomFrom } from './landmarks';
+import { meshOf } from './ruinSites';
+import type { Block, Solids } from './solids';
+
+export interface Crossing {
+  id: string;
+  a: { x: number; y: number }; // tiles: the two banks, just beyond the water
+  b: { x: number; y: number };
+}
+
+const CELL = 60;           // tiles, three miles: at most one crossing in each
+const MARGIN = 8;          // tiles kept clear of a cell's edges, so neighbours' crossings aren't side by side
+const COMB = 3;            // tiles between looks for water
+const RIVER_WIDEST = 12;   // tiles of water the stones span across a river
+const LAKE_WIDEST = 16;    // and across a lake
+const STEP = 0.5;          // tiles, measuring across
+const ESTUARY = 1;         // metres: water this near sea level is a river mouth, left alone
+const RISE = 0.5;          // metres, the most one stone stands above the next
+
+const isSea = (terrain: Terrain, x: number, y: number) => terrain.sample(x, y).elev < 0.28;
+
+// Water across (x, y) along (dx, dy): how far to dry ground each way. Null if it runs out to sea or is too wide.
+function chord(terrain: Terrain, x: number, y: number, dx: number, dy: number, widest: number) {
+  const reach = [0, 0];
+  for (const [k, way] of [[0, 1], [1, -1]] as const) {
+    let d = 0;
+    for (;;) {
+      d += STEP;
+      if (d > widest) return null;
+      const px = x + dx * d * way, py = y + dy * d * way, s = terrain.sample(px, py);
+      if (s.elev < 0.28 || s.waterLevel < ESTUARY) return null;
+      if (s.wet <= 0) break;
+    }
+    reach[k] = d;
+  }
+  if (reach[0] + reach[1] > widest) return null;
+  // Both ends on dry ground, not a sandbar with more water beyond.
+  const a = { x: x - dx * (reach[1] + 0.6), y: y - dy * (reach[1] + 0.6) }, b = { x: x + dx * (reach[0] + 0.6), y: y + dy * (reach[0] + 0.6) };
+  if (terrain.sample(a.x, a.y).wet > 0 || terrain.sample(b.x, b.y).wet > 0) return null;
+  return { width: reach[0] + reach[1], a, b };
+}
+
+// The crossing in a cell, if there's water worth crossing: the narrowest
+// place across a river, or else across a lake.
+export function crossingIn(terrain: Terrain, cx: number, cy: number): Crossing | null {
+  let best: { width: number; river: boolean; a: Crossing['a']; b: Crossing['b'] } | null = null;
+  for (let y = cy * CELL + MARGIN; y <= (cy + 1) * CELL - MARGIN; y += COMB) {
+    for (let x = cx * CELL + MARGIN; x <= (cx + 1) * CELL - MARGIN; x += COMB) {
+      const s = terrain.sample(x, y);
+      if (s.wet <= 0 || isSea(terrain, x, y)) continue;
+      const f = terrain.flow(x, y), len = Math.hypot(f.x, f.y);
+      const river = len > 0;
+      // Straight across a river; a lake, whichever way is shortest.
+      const ways = river ? [[-f.y / len, f.x / len]] : [0, 1, 2, 3].map(i => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)]);
+      for (const [dx, dy] of ways) {
+        const c = chord(terrain, x, y, dx, dy, river ? RIVER_WIDEST : LAKE_WIDEST);
+        if (!c) continue;
+        // Rivers first: a lake is crossed only where no river is.
+        if (!best || (river && !best.river) || (river === best.river && c.width < best.width)) best = { ...c, river };
+      }
+    }
+  }
+  return best && { id: `crossing_${cx}_${cy}`, a: best.a, b: best.b };
+}
+
+// Every crossing in cells touching a circle, in tiles.
+export function crossingsNear(terrain: Terrain, x: number, y: number, radius: number): Crossing[] {
+  const found: Crossing[] = [];
+  for (let cy = Math.floor((y - radius) / CELL); cy <= Math.floor((y + radius) / CELL); cy++) {
+    for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
+      const c = crossingIn(terrain, cx, cy);
+      if (c) found.push(c);
+    }
+  }
+  return found;
+}
+
+// The stones of a crossing, in world metres. `surface` is the water's surface
+// where there's water, else the ground; `ground` is the ground or riverbed.
+export function crossingBlocks(c: Crossing, metresPerTile: number, surface: (x: number, z: number) => number, ground: (x: number, z: number) => number): Block[] {
+  const rand = randomFrom(c.id), jitter = (n: number) => (rand() - 0.5) * 2 * n;
+  const ax = c.a.x * metresPerTile, az = c.a.y * metresPerTile;
+  const len = Math.hypot(c.b.x - c.a.x, c.b.y - c.a.y) * metresPerTile;
+  const dx = (c.b.x - c.a.x) * metresPerTile / len, dz = (c.b.y - c.a.y) * metresPerTile / len;
+  const rot = Math.atan2(dx, dz); // a block's depth runs along the crossing
+  const blocks: Block[] = [];
+  // No stone stands more than RISE above its neighbour, so a steep bank is
+  // climbed in steps, either way.
+  const even = (tops: number[]) => {
+    for (let i = 1; i < tops.length; i++) tops[i] = Math.max(tops[i], tops[i - 1] - RISE);
+    for (let i = tops.length - 2; i >= 0; i--) tops[i] = Math.max(tops[i], tops[i + 1] - RISE);
+    return tops;
+  };
+  // Stepping stones a stride apart, each set a little askew. Close enough
+  // that you can't fall between them.
+  const SPACING = 1.05, n = Math.ceil(len / SPACING);
+  const at = [...Array(n)].map((_, i) => {
+    const along = (i + 0.5) * len / n, side = jitter(0.15);
+    return { x: ax + dx * along - dz * side, z: az + dz * along + dx * side };
+  });
+  const tops = even(at.map(p => surface(p.x, p.z) + 0.22 + jitter(0.05)));
+  at.forEach(({ x, z }, i) => blocks.push({
+    x, z, rot: rot + jitter(0.35), w: 0.95 + jitter(0.1), d: 0.85, y0: ground(x, z) - 1, y1: tops[i], round: rand() < 0.6, reach: 0.3,
+  }));
+  return blocks;
+}
+
+const NEAR_TILES = 360;   // crossings are built within this many tiles
+const BUILD_PER_FRAME = 4; // cells looked at per update, nearest first
+
+// The crossings around you, built as you go.
+export class Crossings {
+  readonly group = new THREE.Group();
+  private cells = new Map<string, { crossing: Crossing | null; mesh: THREE.Mesh | null }>();
+  private material = createModelMaterial(2.2);
+
+  constructor(private terrain: Terrain, private solids: Solids) {}
+
+  update(x: number, y: number, metresPerTile: number, surface: (x: number, z: number) => number, ground: (x: number, z: number) => number) {
+    const r = Math.ceil(NEAR_TILES / CELL), cx0 = Math.floor(x / CELL), cy0 = Math.floor(y / CELL);
+    const wanted: [number, number, number][] = [];
+    for (let cy = cy0 - r; cy <= cy0 + r; cy++) for (let cx = cx0 - r; cx <= cx0 + r; cx++) {
+      const d = Math.hypot((cx + 0.5) * CELL - x, (cy + 0.5) * CELL - y);
+      if (d <= NEAR_TILES + CELL && !this.cells.has(`${cx},${cy}`)) wanted.push([d, cx, cy]);
+    }
+    wanted.sort((p, q) => p[0] - q[0]);
+    for (const [, cx, cy] of wanted.slice(0, BUILD_PER_FRAME)) {
+      const crossing = crossingIn(this.terrain, cx, cy);
+      let mesh: THREE.Mesh | null = null;
+      if (crossing) {
+        const blocks = crossingBlocks(crossing, metresPerTile, surface, ground);
+        mesh = meshOf(blocks, randomFrom(crossing.id), this.material);
+        this.group.add(mesh);
+        const mx = (crossing.a.x + crossing.b.x) / 2 * metresPerTile, mz = (crossing.a.y + crossing.b.y) / 2 * metresPerTile;
+        this.solids.add(crossing.id, mx, mz, blocks);
+      }
+      this.cells.set(`${cx},${cy}`, { crossing, mesh });
+    }
+    // Drop what's well behind you.
+    for (const [key, cell] of this.cells) {
+      const [cx, cy] = key.split(',').map(Number);
+      if (Math.hypot((cx + 0.5) * CELL - x, (cy + 0.5) * CELL - y) > NEAR_TILES + CELL * 3) this.drop(key, cell);
+    }
+  }
+
+  // Crossings built so far, for the map.
+  get known(): Crossing[] { return [...this.cells.values()].flatMap(c => c.crossing ? [c.crossing] : []); }
+
+  clear() { for (const [key, cell] of this.cells) this.drop(key, cell); }
+
+  private drop(key: string, cell: { crossing: Crossing | null; mesh: THREE.Mesh | null }) {
+    if (cell.mesh) { this.group.remove(cell.mesh); cell.mesh.geometry.dispose(); }
+    if (cell.crossing) this.solids.remove(cell.crossing.id);
+    this.cells.delete(key);
+  }
+}

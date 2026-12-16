@@ -114,7 +114,7 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
   return blocks;
 }
 
-function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): THREE.Mesh {
+export function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): THREE.Mesh {
   const stone = new THREE.Color('#a3977c'), moss = new THREE.Color('#6d7350'), c = new THREE.Color();
   const parts = blocks.map(b => {
     const h = b.y1 - b.y0;
