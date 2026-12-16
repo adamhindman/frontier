@@ -37,6 +37,10 @@ export class Sound {
   private nextCricket = 0;
   private nextCrackle = 0;
   private lastFlash = 0;
+  // Noise with more weight low down: pink for rain and wind, brown for thunder.
+  // White noise alone sounds like static.
+  private pink!: AudioBuffer;
+  private brown!: AudioBuffer;
   private gust = 0;
   private nextBreath = 0;
   // Where the current breath is, 0 to 1: in, then out. For the view to pulse with.
@@ -57,19 +61,37 @@ export class Sound {
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.pink = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    this.brown = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
+    const pink = this.pink.getChannelData(0), brown = this.brown.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, last = 0;
+    for (let i = 0; i < pink.length; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913;
+      pink[i] = b0 + b1 + b2 + w * 0.1848;
+      last = (last + 0.02 * w) / 1.02;
+      brown[i] = last;
+    }
+    for (const d of [pink, brown]) {
+      let peak = 0;
+      for (const v of d) peak = Math.max(peak, Math.abs(v));
+      for (let i = 0; i < d.length; i++) d[i] /= peak;
+    }
     // Looping beds of noise, each through its own filter, faded in and out by update().
-    this.bed('wind', 'bandpass', 400, 0.8);
+    this.bed('wind', 'bandpass', 400, 0.8, this.pink);
+    this.bed('howl', 'bandpass', 450, 6, this.pink);       // a storm wind's moan
     this.bed('river', 'lowpass', 1100, 0.5);
     this.bed('still', 'lowpass', 500, 0.7);
     this.bed('surf', 'lowpass', 700, 0.6);
-    this.bed('rain', 'highpass', 1400, 0.4);
+    this.bed('rain', 'bandpass', 2200, 0.35, this.pink);   // the hiss of rain all around
+    this.bed('downpour', 'lowpass', 900, 0.5, this.pink);  // heavy rain's roar
     this.bed('fire', 'lowpass', 300, 0.5);
   }
 
-  private bed(name: string, type: BiquadFilterType, frequency: number, Q: number) {
+  private bed(name: string, type: BiquadFilterType, frequency: number, Q: number, buffer = this.noise) {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
-    src.buffer = this.noise;
+    src.buffer = buffer;
     src.loop = true;
     src.playbackRate.value = rand(0.9, 1.1); // so beds sharing the buffer don't comb together
     const filter = ctx.createBiquadFilter();
@@ -88,10 +110,11 @@ export class Sound {
 
   // A burst of filtered noise: the building block of footsteps, crackles and splashes.
   private burst(at: number, length: number, type: BiquadFilterType, frequency: number, level: number,
-    opts: { Q?: number; attack?: number; sweepTo?: number; pan?: number } = {}) {
+    opts: { Q?: number; attack?: number; sweepTo?: number; pan?: number; buffer?: AudioBuffer } = {}) {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
-    src.buffer = this.noise;
+    src.buffer = opts.buffer ?? this.noise;
+    src.loop = true; // a long burst would run off the end of the noise
     const filter = ctx.createBiquadFilter();
     filter.type = type; filter.Q.value = opts.Q ?? 0.8;
     filter.frequency.setValueAtTime(frequency, at);
@@ -246,14 +269,36 @@ export class Sound {
     this.fade('still', s.still * 0.12 * lap, 0.15);
     const swell = Math.max(0, Math.sin(now * 2 * Math.PI / 7)) ** 2;
     this.fade('surf', s.surf * (0.08 + 0.3 * swell), 0.3);
-    this.fade('rain', s.rain * 0.3, 1);
+    this.fade('rain', s.rain * 0.5, 1);
+    this.fade('downpour', s.rain * s.rain * 0.4, 1);
+    // In a storm the wind moans, its pitch wandering with the gusts.
+    this.fade('howl', s.wind > 0.15 ? (s.wind - 0.15) * 0.25 * (0.6 + 0.4 * Math.max(0, this.gust)) : 0, 0.8);
+    this.beds.get('howl')!.filter.frequency.setTargetAtTime(380 + 160 * Math.sin(now * 0.31) + 120 * this.gust, now, 0.6);
+    // Raindrops, each its own tick on leaves and ground, all around you.
+    for (let n = Math.floor(s.rain * 80 * dt + Math.random()); n > 0; n--) {
+      const at = now + Math.random() * dt;
+      if (Math.random() < 0.15) {
+        this.burst(at, rand(0.02, 0.05), 'bandpass', rand(500, 1200), rand(0.04, 0.1), { Q: 6, pan: rand(-0.9, 0.9) });
+      } else {
+        this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07), { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
+      }
+    }
     this.fade('fire', s.fire * 0.18);
 
     // Thunder, a moment after each flash.
     if (s.storm && s.flash > 0.5 && this.lastFlash <= 0.5) {
-      const at = now + rand(0.5, 3);
-      this.burst(at, rand(2.5, 4.5), 'lowpass', 180, rand(0.5, 0.9), { attack: 0.08, Q: 0.4, sweepTo: 60 });
-      this.burst(at, 0.4, 'lowpass', 900, 0.3, { attack: 0.02 });
+      // Near strikes come sooner and crack first; all of it rolls, a few
+      // rumbles overlapping and dying away.
+      const delay = rand(0.3, 3), near = delay < 1;
+      let at = now + delay;
+      if (near) this.burst(at, rand(0.3, 0.6), 'lowpass', 2500, 0.25, { attack: 0.005, sweepTo: 300 });
+      const rolls = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < rolls; i++) {
+        const level = (near ? 0.3 : 0.2) * (1 - i / (rolls + 1)) * rand(0.7, 1);
+        this.burst(at, rand(1.5, 3.5), 'lowpass', rand(140, 260), level,
+          { attack: rand(0.05, 0.3), Q: 0.5, sweepTo: 50, buffer: this.brown, pan: rand(-0.4, 0.4) });
+        at += rand(0.25, 0.9);
+      }
     }
     this.lastFlash = s.flash;
 
