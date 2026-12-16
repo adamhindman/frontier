@@ -39,7 +39,8 @@ export class Sound {
   private nextBird = 0;
   private nextCricket = 0;
   private nextCrackle = 0;
-  private flicker = 0;  // the flames rising and falling, -1 to 1
+  private flicker = 0;
+  private crackles: AudioBuffer[] = [];  // the flames rising and falling, -1 to 1
   private lastFlash = 0;
   // Noise with more weight low down: pink for rain and wind, brown for thunder.
   // White noise alone sounds like static.
@@ -80,6 +81,26 @@ export class Sound {
       let peak = 0;
       for (const v of d) peak = Math.max(peak, Math.abs(v));
       for (let i = 0; i < d.length; i++) d[i] /= peak;
+    }
+    // Crackles, made sample by sample: a train of sharp clicks at uneven
+    // gaps, a loud snap or two among many tiny ticks. Filtered noise with
+    // any fade-in comes out as a soft blip instead.
+    for (let v = 0; v < 16; v++) {
+      const length = Math.floor(ctx.sampleRate * rand(0.06, 0.45));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate), d = buffer.getChannelData(0);
+      const clicks = 3 + Math.floor(Math.random() * 30);
+      let t = 0;
+      for (let c = 0; c < clicks && t < length; c++) {
+        const big = c === 0 || Math.random() < 0.08;
+        const amp = big ? rand(0.6, 1) : Math.random() ** 2 * 0.5;
+        const tail = Math.floor(ctx.sampleRate * rand(0.0002, big ? 0.003 : 0.0012));
+        const sign = Math.random() < 0.5 ? -1 : 1;
+        for (let i = 0; i < tail * 4 && t + i < length; i++) {
+          d[t + i] += sign * amp * Math.exp(-i / tail) * (i === 0 ? 1 : rand(-1, 1));
+        }
+        t += Math.floor(ctx.sampleRate * -Math.log(1 - Math.random()) * rand(0.004, 0.025));
+      }
+      this.crackles.push(buffer);
     }
     // Looping beds of noise, each through its own filter, faded in and out by update().
     this.bed('wind', 'bandpass', 400, 0.8, this.pink);
@@ -133,6 +154,23 @@ export class Sound {
     if (opts.pan) { const p = ctx.createStereoPanner(); p.pan.value = opts.pan; out = out.connect(p); }
     out.connect(this.master);
     src.start(at, Math.random() * 1.5, length + 0.05);
+  }
+
+  // One of the crackle trains, sped up or slowed a little. A pop is a slowed,
+  // darker one: a knot of sap bursting.
+  private crackle(at: number, level: number, pan: number, pop: boolean) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.crackles[Math.floor(Math.random() * this.crackles.length)];
+    src.playbackRate.value = pop ? rand(0.35, 0.5) : rand(0.8, 1.3);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass'; filter.frequency.value = pop ? 250 : rand(700, 1400); filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.value = level;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    src.connect(filter).connect(gain).connect(panner).connect(this.master);
+    src.start(at);
   }
 
   // A breath in or out: air through an open mouth, so noise shaped by the
@@ -316,15 +354,9 @@ export class Sound {
     // Now and then a knot of sap pops, louder and lower.
     if (s.fire > 0.05 && now > this.nextCrackle) {
       this.nextCrackle = now + rand(0.08, 0.9) * (Math.random() < 0.25 ? 2.5 : 1);
-      const pan = rand(-0.25, 0.25), level = s.fire * rand(0.05, 0.16);
-      let at = now + 0.01;
-      for (let n = Math.random() < 0.4 ? 1 : 2 + Math.floor(Math.random() * 5); n > 0; n--) {
-        this.burst(at, rand(0.002, 0.008), 'bandpass', rand(1800, 6000), level * rand(0.4, 1), { Q: rand(1.5, 4), pan });
-        at += rand(0.008, 0.06);
-      }
-      if (Math.random() < 0.06) {
-        this.burst(now + rand(0.05, 0.3), rand(0.015, 0.03), 'bandpass', rand(500, 1100), s.fire * rand(0.15, 0.25), { Q: 2.5, pan });
-      }
+      const pan = rand(-0.25, 0.25);
+      this.crackle(now + 0.01, s.fire * rand(0.15, 0.4), pan, false);
+      if (Math.random() < 0.06) this.crackle(now + rand(0.05, 0.3), s.fire * rand(0.3, 0.5), pan, true);
     }
 
     // Breathing: faster and louder the more winded you are; unheard when calm.
