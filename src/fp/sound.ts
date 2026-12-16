@@ -28,6 +28,9 @@ export interface Surroundings {
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+// Rain, the storm wind's moan and thunder, all together.
+const STORM = 0.67;
+
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -269,18 +272,18 @@ export class Sound {
     this.fade('still', s.still * 0.12 * lap, 0.15);
     const swell = Math.max(0, Math.sin(now * 2 * Math.PI / 7)) ** 2;
     this.fade('surf', s.surf * (0.08 + 0.3 * swell), 0.3);
-    this.fade('rain', s.rain * 0.5, 1);
-    this.fade('downpour', s.rain * s.rain * 0.4, 1);
+    this.fade('rain', s.rain * 0.5 * STORM, 1);
+    this.fade('downpour', s.rain * s.rain * 0.4 * STORM, 1);
     // In a storm the wind moans, its pitch wandering with the gusts.
-    this.fade('howl', s.wind > 0.15 ? (s.wind - 0.15) * 0.25 * (0.6 + 0.4 * Math.max(0, this.gust)) : 0, 0.8);
+    this.fade('howl', s.wind > 0.15 ? (s.wind - 0.15) * 0.25 * STORM * (0.6 + 0.4 * Math.max(0, this.gust)) : 0, 0.8);
     this.beds.get('howl')!.filter.frequency.setTargetAtTime(380 + 160 * Math.sin(now * 0.31) + 120 * this.gust, now, 0.6);
     // Raindrops, each its own tick on leaves and ground, all around you.
     for (let n = Math.floor(s.rain * 80 * dt + Math.random()); n > 0; n--) {
       const at = now + Math.random() * dt;
       if (Math.random() < 0.15) {
-        this.burst(at, rand(0.02, 0.05), 'bandpass', rand(500, 1200), rand(0.04, 0.1), { Q: 6, pan: rand(-0.9, 0.9) });
+        this.burst(at, rand(0.02, 0.05), 'bandpass', rand(500, 1200), rand(0.04, 0.1) * STORM, { Q: 6, pan: rand(-0.9, 0.9) });
       } else {
-        this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07), { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
+        this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07) * STORM, { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
       }
     }
     this.fade('fire', s.fire * 0.18);
@@ -291,10 +294,10 @@ export class Sound {
       // rumbles overlapping and dying away.
       const delay = rand(0.3, 3), near = delay < 1;
       let at = now + delay;
-      if (near) this.burst(at, rand(0.3, 0.6), 'lowpass', 2500, 0.25, { attack: 0.005, sweepTo: 300 });
+      if (near) this.burst(at, rand(0.3, 0.6), 'lowpass', 2500, 0.25 * STORM, { attack: 0.005, sweepTo: 300 });
       const rolls = 3 + Math.floor(Math.random() * 3);
       for (let i = 0; i < rolls; i++) {
-        const level = (near ? 0.3 : 0.2) * (1 - i / (rolls + 1)) * rand(0.7, 1);
+        const level = (near ? 0.3 : 0.2) * STORM * (1 - i / (rolls + 1)) * rand(0.7, 1);
         this.burst(at, rand(1.5, 3.5), 'lowpass', rand(140, 260), level,
           { attack: rand(0.05, 0.3), Q: 0.5, sweepTo: 50, buffer: this.brown, pan: rand(-0.4, 0.4) });
         at += rand(0.25, 0.9);
