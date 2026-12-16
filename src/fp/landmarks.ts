@@ -59,7 +59,7 @@ export const LIBRARY = {
   tree_tower: { reach: 'mid', height: 38, forest: true, maxElev: 0.66, variants: {
     split: 'a tower split in half by the tree growing through it',
   } },
-  mound: { reach: 'mid', height: 5.5, radius: 3, maxSlope: 0.15, variants: {
+  mound: { reach: 'mid', height: 11, radius: 3, maxSlope: 0.15, variants: {
     door:   'a grassy burial mound with a stone doorway',
     ringed: 'a burial mound ringed with standing stones',
   } },
@@ -88,24 +88,24 @@ export const LIBRARY = {
     written: 'a tall stele covered in writing',
   } },
   holed_stone: { reach: 'near', height: 3.4, variants: {
-    ring: 'a round stone standing on edge, with a hole through the middle',
+    ring: 'a standing stone disc',
   } },
   rune_rock: { reach: 'near', height: 3.4, variants: {
     runes: 'a boulder covered in runes',
   } },
-  toppled_statue: { reach: 'near', height: 3.6, radius: 2, maxSlope: 0.15, variants: {
-    fallen: 'a toppled statue lying beside its plinth',
+  toppled_statue: { reach: 'near', height: 4.6, radius: 3, maxSlope: 0.15, variants: {
+    fallen: 'a toppled statue, broken in pieces',
   } },
   house: { reach: 'near', height: 5.6, heights: { beehive: 4.4, longhouse: 4.2 }, radius: 2, maxSlope: 0.15, variants: {
     roofless:  'a roofless stone house, its gables still standing',
     beehive:   'a round stone hut shaped like a beehive',
     longhouse: 'a long low stone house with a roof of turf',
   } },
-  well: { reach: 'near', height: 3.2, maxSlope: 0.15, variants: {
-    winch: 'an ancient stone well with a wooden winch',
+  well: { reach: 'near', height: 1.2, maxSlope: 0.15, variants: {
+    old: 'an ancient stone well',
   } },
-  dodecahedron: { reach: 'near', height: 6, variants: {
-    knobbed: 'a huge stone dodecahedron, knobbed at every corner',
+  dodecahedron: { reach: 'near', height: 5.2, variants: {
+    plain: 'a huge stone dodecahedron',
   } },
 } as const satisfies Record<string, LandmarkKind>;
 

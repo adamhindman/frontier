@@ -8,6 +8,8 @@ import { Builder, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
 
 const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
+// Carvings are the stone's own grey, only darker, cut almost flush.
+const CUT = '#5f5f5a', CUT_ROCK = '#5f5446';
 const WOOD = '#6b5238', PLANK = '#7d6244', BONE = '#ddd5c0', DEADWOOD = '#d9d3c6', MOSS = '#5c6b3f';
 
 const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
@@ -157,14 +159,14 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     spiral(b) {
       slab(b);
       for (const s of [-1, 1]) for (let a = 0, r = 0.06; r < 0.82; a += 0.11 / r, r = 0.06 + a * 0.046) {
-        b.box(Math.cos(a) * r, 2.4 + Math.sin(a) * r - 0.07, s * 0.43, 0.14, 0.14, 0.1, SHADOW, false);
+        b.box(Math.cos(a) * r, 2.4 + Math.sin(a) * r - 0.07, s * 0.41, 0.14, 0.14, 0.04, CUT, false);
       }
     },
     eye(b) {
       slab(b);
       for (const s of [-1, 1]) {
-        for (let i = 0; i < 26; i++) { const t = i / 26 * Math.PI * 2; b.box(Math.cos(t) * 0.82, 2.4 + Math.sin(t) * Math.abs(Math.sin(t)) ** 0.4 * 0.48, s * 0.43, 0.17, 0.14, 0.1, SHADOW, false); }
-        b.add(new THREE.CylinderGeometry(0.27, 0.27, 0.1, 10).rotateX(Math.PI / 2).translate(0, 2.45, s * 0.44), SHADOW);
+        for (let i = 0; i < 26; i++) { const t = i / 26 * Math.PI * 2; b.box(Math.cos(t) * 0.82, 2.4 + Math.sin(t) * Math.abs(Math.sin(t)) ** 0.4 * 0.48, s * 0.41, 0.17, 0.14, 0.04, CUT, false); }
+        b.add(new THREE.CylinderGeometry(0.27, 0.27, 0.04, 10).rotateX(Math.PI / 2).translate(0, 2.45, s * 0.41), CUT);
       }
     },
     sun(b) {
@@ -211,7 +213,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         [[-w, y, 0.24], [w, y, 0.24], [w, y, -0.24], [-w, y, -0.24], [-w, y, 0.24]]), '#8b8b86', 0.08);
       for (const s of [-1, 1]) for (let row = 0; row < 11; row++) for (let i = 0; i < 6; i++) {
         if ((row * 7 + i * 3) % 5 === 0) continue;
-        b.box(-0.55 + i * 0.22, 0.9 + row * 0.33, s * 0.25, 0.13 + (row + i) % 3 * 0.03, 0.17, 0.05, SHADOW, false);
+        b.box(-0.55 + i * 0.22, 0.9 + row * 0.33, s * 0.24, 0.13 + (row + i) % 3 * 0.03, 0.17, 0.03, CUT, false);
       }
       b.wall(0, 0, 1.7, 0.6, 5);
     },
@@ -230,21 +232,22 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       for (const s of [-1, 1]) for (let row = 0; row < 4; row++) for (let i = 0; i < 6; i++) {
         const x = (i - 2.5) * 0.62, y = cy + 1.15 - row * 0.62, inside = 1 - (x / rx) ** 2 - ((y - cy) / ry) ** 2;
         if (inside < 0.15 || (row * 5 + i * 2) % 7 === 0) continue;
-        const z = s * rz * Math.sqrt(inside) * 1.02;
+        const z = s * rz * Math.sqrt(inside);
         const slant = [0, 0.6, -0.6, 0.35][(row + i * 3) % 4];
-        b.add(new THREE.BoxGeometry(0.07, 0.48, 0.08).translate(x, y, z), SHADOW, 0);
-        b.add(new THREE.BoxGeometry(0.07, 0.3, 0.08).rotateZ(slant + 0.8).translate(x + 0.1, y + 0.05, z), SHADOW, 0);
+        b.add(new THREE.BoxGeometry(0.08, 0.48, 0.05).translate(x, y, z), CUT_ROCK, 0.05);
+        b.add(new THREE.BoxGeometry(0.08, 0.3, 0.05).rotateZ(slant + 0.8).translate(x + 0.1, y + 0.05, z), CUT_ROCK, 0.05);
       }
       b.wall(0, 0, 5, 3.8, 3);
     },
   },
   toppled_statue: {
     fallen(b) {
-      b.box(0, -1, 5, 4.4, 3.4, 4.4, STONE).box(0, 2.4, 5, 3.6, 0.25, 3.6, STONE, false);
-      for (const s of [-1, 1]) b.limb([[s * 0.9, 2.5, 5.3], [s * 0.9, 3.6, 5.2]], [0.55, 0.45], PALE, 8, 0.35, { cap: 0.1 });
-      b.posed([0, 1.1, 1.5], [-Math.PI / 2, 0, 0.12], () => figure(b, 14));
-      b.posed([1.8, 1, -12.6], [-Math.PI / 2 + 0.3, 0.5, 0.2], () => face(b, 1.4));
-      b.wall(0, 5, 4.4, 4.4, 2.6).wall(0.6, -4, 4.4, 11, 1.8);
+      // Lying on its back, its head rolled away, an arm and chunks broken off.
+      b.posed([0, 1.3, 7], [-Math.PI / 2, 0, 0.1], () => figure(b, 22));
+      b.posed([3.5, 1.6, -16.5], [-Math.PI / 2 + 0.4, 0.7, 0.35], () => face(b, 2.3));
+      b.limb([[8, 0.9, -1], [9.5, 1, -6.5], [10.2, 0.9, -9]], [1.15, 1, 0.85], PALE, 8, 0.1);
+      for (const [x, z, r] of [[-6, -6, 1.3], [5.5, 4, 0.9], [-4, 10, 1], [8, -13, 0.8], [-7.5, -14, 1.1]]) b.rock(x, 0.2, z, r * 1.2, r, r, PALE, 0.25);
+      b.wall(0, -2, 6, 18, 3).wall(3.5, -16.5, 4.6, 4.6, 3).wall(9.2, -5, 2.4, 8, 1.6);
     },
   },
   house: {
@@ -282,58 +285,33 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     },
   },
   well: {
-    winch(b) {
+    old(b) {
       b.drum(0, -0.8, 0, 1.45, 1.4, 1.75, STONE, 14).drum(0, 0.95, 0, 1.0, 1.0, 0.03, SHADOW, 14);
       b.add(new THREE.TorusGeometry(1.22, 0.24, 5, 16).rotateX(Math.PI / 2).translate(0, 0.95, 0), PALE, 0.12);
-      for (const s of [-1, 1]) b.box(s * 1.3, 0.9, 0, 0.22, 2.3, 0.22, WOOD, false);
-      b.limb([[-1.45, 2.6, 0], [1.6, 2.6, 0]], [0.13, 0.13], WOOD, 6).limb([[1.6, 2.6, 0], [1.6, 2.2, 0.45]], [0.05, 0.05], WOOD, 4);
-      b.drum(0, 2.45, 0, 0.26, 0.26, 0.3, PLANK, 8).limb([[0, 2.42, 0], [0, 1.4, 0]], [0.025, 0.025], '#b9ab8e', 4);
-      b.box(0, 1.1, 0, 0.42, 0.34, 0.42, PLANK, false);
-      for (const s of [-1, 1]) b.box(s * 0.75, 3.05, 0, 1.9, 0.08, 1.3, PLANK, false);
       b.wall(0, 0, 2.9, 2.9, 1);
     },
   },
   dodecahedron: {
-    knobbed(b) {
-      b.box(0, -1, 0, 5, 1.8, 5, STONE).box(0, 0.8, 0, 4.2, 0.3, 4.2, STONE);
-      const R = 2.5, cy = 1.1 + R * 0.83;
-      b.add(new THREE.DodecahedronGeometry(R).translate(0, cy, 0), PALE, 0.1);
-      // A round hole in the middle of each face: faces from the model's own triangles.
-      const points = new THREE.DodecahedronGeometry(R).getAttribute('position'), up = new THREE.Vector3(0, 1, 0), seen = new Set<string>();
-      for (let i = 0; i < points.count; i += 3) {
-        const [p, q, r] = [0, 1, 2].map(k => new THREE.Vector3().fromBufferAttribute(points, i + k));
-        const n = q.clone().sub(p).cross(r.clone().sub(p)).normalize();
-        const key = n.toArray().map(v => v.toFixed(2)).join();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const size = 0.55 - (seen.size % 3) * 0.1, depth = R * 0.795 + 0.02;
-        b.add(new THREE.CylinderGeometry(size, size, 0.06, 12).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, n))
-          .translate(n.x * depth, cy + n.y * depth, n.z * depth), SHADOW, 0);
-      }
-      const knobs = new Set<string>();
-      for (let i = 0; i < points.count; i++) {
-        const v = new THREE.Vector3().fromBufferAttribute(points, i), key = v.toArray().map(c => c.toFixed(2)).join();
-        if (knobs.has(key)) continue;
-        knobs.add(key);
-        b.add(new THREE.IcosahedronGeometry(0.28, 1).translate(v.x * 1.06, cy + v.y * 1.06, v.z * 1.06), PALE, 0.08);
-      }
-      b.wall(0, 0, 5, 5, 6);
+    plain(b) {
+      const R = 3;
+      b.add(new THREE.DodecahedronGeometry(R).translate(0, R * 0.8, 0), STONE, 0.1);
+      b.wall(0, 0, 4.6, 4.6, 5);
     },
   },
 };
 
 // A long grassy mound over a tomb.
 function barrow(b: Builder) {
-  b.add(new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(14, 6, 11).translate(0, -0.5, 0), MOSS, 0.12);
+  b.add(new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(14, 11.5, 11).translate(0, -0.5, 0), MOSS, 0.12);
   b.drum(0, -2, 0, 14, 14, 1.6, MOSS, 18);
-  b.wall(0, 0, 22, 16, 4.5);
+  b.wall(0, 0, 22, 16, 9);
 }
 
 // Marks cut into both faces of a slab: every point (x, y) on a grid, with the
 // carving's centre at 0, for which inside(x, y) is true.
 function carve(b: Builder, inside: (x: number, y: number) => boolean) {
   for (const s of [-1, 1]) for (let y = -1; y <= 1; y += 0.09) for (let x = -0.95; x <= 0.95; x += 0.09) {
-    if (inside(x * s, y)) b.box(x, 2.4 + y - 0.05, s * 0.43, 0.1, 0.1, 0.1, SHADOW, false);
+    if (inside(x * s, y)) b.box(x, 2.4 + y - 0.05, s * 0.41, 0.1, 0.1, 0.04, CUT, false);
   }
 }
 
