@@ -121,7 +121,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     const notes = JSON.stringify(sketch.notes);
     if (notes === notesShown) return;
     notesShown = notes;
-    $('bearings-heading').hidden = !sketch.notes.length;
+    $('bearings-section').hidden = !sketch.notes.length; // closed until you open it
     $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
