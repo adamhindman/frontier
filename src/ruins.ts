@@ -120,24 +120,50 @@ export function planCapital(opts: {
   return { site, rng };
 }
 
-// Names draw from Quechua and Sanskrit phonetics to evoke a lost civilization.
-const ROOTS_A = [
-  'Pacha', 'Huayna', 'Inti', 'Qori', 'Saxa', 'Rumi', 'Puma', 'Cusi',
-  'Wira', 'Yana', 'Tupa', 'Vica', 'Urco', 'Paucar', 'Tampu', 'Caxas',
-  'Maha', 'Vara', 'Naga', 'Soma', 'Deva', 'Mani', 'Surya', 'Hema',
-  'Jaya', 'Chandra', 'Kavi', 'Indra', 'Patta', 'Dhara',
-];
-const ROOTS_B = [
-  'camac', 'marca', 'tambo', 'cocha', 'pampa', 'cancha', 'bamba',
-  'huasi', 'picchu', 'pura', 'vati', 'giri', 'nagar', 'kota',
-  'pur', 'puram', 'garh', 'nath', 'wadi', 'yoc',
-];
+// Names in an invented language that sounds late Roman or Byzantine: stems
+// built from Latin and Greek sounds, with Latin and Greek place endings, and
+// now and then a Latin or Greek word before them, as in Castra Velana or
+// Kastron Melenikon. Invented, so they belong to no real place.
+const ONSETS = ['c', 't', 'v', 'm', 'l', 's', 'n', 'r', 'd', 'p', 'b', 'g', 'th', 'ph', 'ch', 'tr', 'cl', 'pr', 'st'];
+const SIMPLE = ['c', 't', 'v', 'm', 'l', 's', 'n', 'r', 'd', 'b', 'g'];   // after a closed syllable
+const VOWELS = ['a', 'a', 'e', 'e', 'i', 'i', 'o', 'o', 'u'];
+const FIRST_VOWELS = [...VOWELS, 'au', 'ae'];   // diphthongs only to begin with: Aurelium, Laeton
+const CODAS  = ['', '', '', 'r', 'l', 'n', 's'];
+const ENDINGS = {
+  latin: ['ium', 'um', 'acum', 'anum', 'inum', 'ona', 'enna', 'ia', 'ae', 'issa', 'ella', 'unum'],
+  greek: ['opolis', 'ion', 'eia', 'os', 'ikon', 'ene', 'ousa', 'ara', 'issos'],
+  adjective: ['ana', 'ensis', 'ina', 'iana', 'ica'],      // after a Latin word: Castra Velana
+  greekAdjective: ['ikon', 'eia', 'ene', 'ousa', 'iotissa'], // after a Greek one: Kastron Melenikon
+};
+const LATIN_WORDS = ['Castra', 'Forum', 'Vicus', 'Colonia', 'Turris'];
+const GREEK_WORDS = ['Kastron', 'Nea', 'Palaia'];
+// Real names and words the generator could hit on by chance.
+const TAKEN = new Set(['Stella', 'Enna', 'Issos', 'Mousa', 'Roma', 'Romanum', 'Ravenna', 'Verona', 'Capua', 'Nola', 'Sardis', 'Tarsos', 'Delos', 'Naxos', 'Patara', 'Antium', 'Latium', 'Forum Romanum']);
 
 export function randomRuinName(random: () => number = Math.random): string {
   const pick = <T>(arr: T[]) => arr[Math.floor(random() * arr.length)];
-  const cap  = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const a = pick(ROOTS_A), b = pick(ROOTS_B), r = random();
-  if (r < 0.55) return `${a}${b}`;          // compound: "Pachacamac"
-  if (r < 0.85) return `${a} ${cap(b)}`;    // two words: "Huayna Tambo"
-  return `${a}${pick(ROOTS_A).toLowerCase()} ${cap(b)}`; // "Pachainti Marca"
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  for (;;) {
+    const greek = random() < 0.4;
+    // Two or three syllables, a closed one only before a plain consonant, so
+    // nothing tangles; Greek sounds (th, ph, ch) only in Greek names.
+    const stem = (syllables: number) => {
+      let s = '', coda = '';
+      for (let i = 0; i < syllables; i++) {
+        let onset = coda ? pick(SIMPLE.filter(c => c !== coda)) : pick(ONSETS);
+        if (!greek && onset.endsWith('h')) onset = onset[0] === 'c' ? 'c' : onset[0];
+        if (i === 0 && random() < 0.2) onset = '';
+        coda = i < syllables - 1 && syllables < 3 ? pick(CODAS) : ''; // long stems stay open: Tevolinum, not Tilrinrona
+        s += onset + pick(i ? VOWELS : FIRST_VOWELS) + coda;
+      }
+      return s;
+    };
+    // Joins a stem and ending without two vowels clashing.
+    const join = (s: string, end: string) => /[aeiou]$/.test(s) && /^[aeiou]/.test(end) ? s.replace(/[aeiou]+$/, '') + end : s + end;
+    const r = random(), syllables = random() < 0.8 ? 2 : 3;
+    const name = r < 0.75 ? cap(join(stem(syllables), pick(greek ? ENDINGS.greek : ENDINGS.latin)))
+      : greek ? `${pick(GREEK_WORDS)} ${cap(join(stem(2), pick(ENDINGS.greekAdjective)))}`
+        : `${pick(LATIN_WORDS)} ${cap(join(stem(2), pick(ENDINGS.adjective)))}`;
+    if (name.replace(/^\S+ /, '').length <= 11 && !TAKEN.has(name)) return name;
+  }
 }

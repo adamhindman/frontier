@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, PIN_COLORS, UNREAD } from './journey';
+import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, PIN_COLORS, UNREAD, labelFor } from './journey';
 import { createTerrain, findStart } from './terrain';
 import { createStats } from '../playerStats';
 import { milesBetween } from '../ruins';
@@ -45,7 +45,7 @@ describe('Journey', () => {
       const p = ruins(journey, i);
       expect(p.name).not.toMatch(/Nameless/);
       expect(journey.update(p.tileX + 60, p.tileY).arrived).toBeNull();
-      expect(journey.update(p.tileX + 2, p.tileY)).toEqual({ said: [], arrived: { name: p.name, isCapital: false } });
+      expect(journey.update(p.tileX + 2, p.tileY)).toMatchObject({ said: [], arrived: { name: p.name, isCapital: false } });
       expect(journey.namedRuins).toBe(i + 1);
       // Arriving tells you nothing of the way on: the carvings do.
       expect(journey.find(`ruins_${i + 1}`)).toBeUndefined();
@@ -174,5 +174,19 @@ describe('Journey', () => {
     a.color = b.color = '#000';
     const again = create('expedition-1', first.journey.toSave()).journey;
     expect([again.find(a.id)?.color, again.find(b.id)?.color]).toEqual([PIN_COLORS[0], PIN_COLORS[1]]);
+  });
+
+  it('labels only ruins with something unusual about where they stand, and says what', () => {
+    const labels: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const { journey, terrain } = create(`world-${i}`);
+      for (const site of journey.reserved.slice(1, 5)) {
+        const label = labelFor(terrain, site, 'Temple');
+        if (label) labels.push(label);
+        if (label?.includes('Sands')) expect(terrain.biomeOf(terrain.sample(site.tileX, site.tileY))).toBe('desert');
+      }
+    }
+    expect(labels.length).toBeLessThan(24 * 0.4);
+    expect(labels.every(l => /^the Temple (in the|on the|by the) [A-Z]/.test(l))).toBe(true);
   });
 });

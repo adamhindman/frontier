@@ -119,7 +119,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       return el;
     };
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
-      line(p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
+      line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
   }
 
   // The sketch map, and under it your bearings.

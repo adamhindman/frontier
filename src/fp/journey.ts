@@ -10,6 +10,7 @@ import {
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
 import { randomFrom, type Landmark } from './landmarks';
+import { currentAt } from './current';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
 
@@ -49,6 +50,7 @@ const WORKING_ARTIFACTS = ['night_boots', 'worklight_lantern'];
 // A pin plus how well the player knows it. Ruins start out only rumoured.
 export interface Place extends MapPin {
   known: 'rumoured' | 'spotted' | 'found';
+  label?: string;  // what you call it once you've seen it, if something about it stands out
 }
 
 export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[] }
@@ -59,7 +61,7 @@ export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]
 export interface Letter { title: string; text: string[]; isDone: boolean; carvings?: { found: number; total: number; at: string } }
 
 // What reaching a place on the quest comes to.
-export interface Arrival { name: string; isCapital: boolean }
+export interface Arrival { name: string; label?: string; isCapital: boolean }
 
 // What reading a carving tells you.
 export interface Reading {
@@ -258,7 +260,8 @@ export class Journey {
       place.known = 'found';
       const questFor = this.activeQuests.some(q => q.data.pinId === place.id);
       this.quests.notify('place_reached', { pinId: place.id });
-      if (questFor) arrived = { name: place.name, isCapital: place.id === 'capital' };
+      if (place.id.startsWith('ruins_')) place.label = labelFor(this.terrain, place, 'Temple') ?? undefined;
+      if (questFor) arrived = { name: place.name, label: place.label, isCapital: place.id === 'capital' };
       else if (place.id !== 'capital') said.push(`You’ve reached ${place.name}.`);
     }
     return { said, arrived };
@@ -365,4 +368,45 @@ export class Journey {
     }
     return true;
   }
+}
+
+// What you'd call ruins for something unusual about where they stand: in snow
+// or desert or marsh, on an island, by rapids, on a lake shore, or on the
+// highest ground for miles. Nothing, if nothing stands out. `kind` is what
+// the ruins are: a temple, a town and so on.
+export function labelFor(terrain: Terrain, at: Tile, kind: string): string | null {
+  const { tileX: x, tileY: y } = at;
+  const here = terrain.sample(x, y), biome = terrain.biomeOf(here);
+  const ring = (r: number, n = 16) => [...Array(n)].map((_, i) => terrain.sample(x + Math.cos(i / n * Math.PI * 2) * r, y + Math.sin(i / n * Math.PI * 2) * r));
+  const place = (() => {
+    if (biome === 'snow') return 'in the Snows';
+    if (biome === 'desert') return 'in the Sands';
+    if (biome === 'swamp') return 'in the Marsh';
+    // Water every way you look, not far off.
+    const shore = [...Array(16)].every((_, i) => {
+      for (let r = 4; r <= 25; r += 1.5) if (terrain.sample(x + Math.cos(i / 8 * Math.PI) * r, y + Math.sin(i / 8 * Math.PI) * r).wet > 0) return true;
+      return false;
+    });
+    if (shore) return 'on the Island';
+    for (let r = 4; r <= 16; r += 4) {
+      for (let i = 0; i < 16; i++) {
+        const px = x + Math.cos(i / 8 * Math.PI) * r, py = y + Math.sin(i / 8 * Math.PI) * r;
+        if (currentAt(terrain, px, py, 6, 6, 1).rough > 0.5) return 'by the Rapids';
+      }
+    }
+    // Lake water close by: still, and not the sea.
+    const still = [4, 8, 12].some(r => [...Array(16)].some((_, i) => {
+      const px = x + Math.cos(i / 8 * Math.PI) * r, py = y + Math.sin(i / 8 * Math.PI) * r, s = terrain.sample(px, py);
+      if (s.wet <= 0 || s.elev < 0.33) return false;
+      const f = terrain.flow(px, py);
+      return !f.x && !f.y;
+    }));
+    if (still) return 'by the Lake';
+    // The highest ground for two miles, well above the country round.
+    const top = here.height;
+    const around = [10, 20, 30, 40].flatMap(r => ring(r, 24));
+    if (around.every(s => s.height < top) && top - ring(40, 24).reduce((a, s) => a + s.height, 0) / 24 > 30) return 'on the Heights';
+    return null;
+  })();
+  return place && `the ${kind} ${place}`;
 }
