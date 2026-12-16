@@ -290,7 +290,7 @@ export class Sound {
     }
     // A campfire: flames that swell and settle, a faint hiss, crackles below.
     this.flicker = Math.max(-1, Math.min(1, this.flicker + (rand(-1, 1) * 3 - this.flicker * 1.2) * dt));
-    this.fade('fire', s.fire * 0.12 * (1 + 0.35 * this.flicker), 0.12);
+    this.fade('fire', s.fire * 0.06 * (1 + 0.35 * this.flicker), 0.12);
     this.beds.get('fire')!.filter.frequency.setTargetAtTime(280 + 90 * this.flicker, now, 0.15);
     this.fade('sizzle', s.fire * 0.06 * (1 + 0.5 * Math.sin(now * 0.37) * Math.sin(now * 1.3)), 0.5);
 
