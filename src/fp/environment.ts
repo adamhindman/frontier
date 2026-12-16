@@ -25,7 +25,11 @@ const uniforms = {
   uCover:   { value: 0 },
   uNight:   { value: 0 },
   uFogDensity: { value: 0 },
+  // A river's current, metres per second: on the level, more per unit of fall
+  // (metres per tile), the most, and your walking speed. Set by main.ts from current.ts.
+  uCurrent: { value: new THREE.Vector4(1, 15, 10, 6) },
 };
+export const currentUniform = uniforms.uCurrent.value;
 
 // Passes world position and world normal to the fragment shader. The normal is
 // divided by the model scale because the terrain group is scaled non-uniformly.
@@ -174,15 +178,36 @@ export function createWaterMaterial(): THREE.Material {
   mat.onBeforeCompile = shader => {
     addWorldVaryings(shader);
     addHorizonFog(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFlow = flow;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uZenith;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uZenith; uniform vec4 uCurrent; varying vec3 vFlow;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 q = vWPos.xz * 0.6; float e = 0.15;
+        // A river carries its ripples downstream. Each of two layers drifts
+        // for a while then starts over, and they take turns, so the pattern
+        // moves without ever smearing out.
+        float runs = min(uCurrent.z, uCurrent.x + uCurrent.y * vFlow.z);
+        vec2 drift = vFlow.xy * runs * 0.6;
+        float rough = clamp(length(vFlow.xy), 0.0, 1.0) * smoothstep(0.6, 1.3, runs / uCurrent.w)
+          * (1.0 - smoothstep(500.0, 1000.0, distance(cameraPosition, vWPos))); // fading off before the coarse patches, which have none
+        float ph0 = fract(uTime / 1.5), ph1 = fract(uTime / 1.5 + 0.5), w0 = 1.0 - abs(2.0 * ph0 - 1.0);
+        vec2 qa = q - drift * (ph0 - 0.5) * 1.5, qb = q - drift * (ph1 - 0.5) * 1.5 + 17.0;
         #define RIPPLE(p) (vnoise((p) + uTime * vec2(0.5, 0.3)) + 0.6 * vnoise((p) * 2.3 - uTime * vec2(0.6, 0.8)))
-        float r0 = RIPPLE(q);
-        vec2 slope = vec2(RIPPLE(q + vec2(e, 0.0)) - r0, RIPPLE(q + vec2(0.0, e)) - r0) / e;
-        slope *= 0.16 * resolved(q * 2.3);
+        float ra = RIPPLE(qa), rb = RIPPLE(qb);
+        vec2 slope = mix(vec2(RIPPLE(qb + vec2(e, 0.0)) - rb, RIPPLE(qb + vec2(0.0, e)) - rb),
+                         vec2(RIPPLE(qa + vec2(e, 0.0)) - ra, RIPPLE(qa + vec2(0.0, e)) - ra), w0) / e;
+        slope *= 0.16 * (1.0 + 1.8 * rough) * resolved(q * 2.3);
         vec3 wN = normalize(vec3(-slope.x, 1.0, -slope.y));
+        // Where it runs fast, thin streaks of white water drawn out along the current.
+        vec2 way = length(vFlow.xy) > 0.001 ? normalize(vFlow.xy) : vec2(1.0, 0.0);
+        mat2 toFlow = mat2(way.x, -way.y, way.y, way.x); // (along, across)
+        vec2 sa = toFlow * qa * vec2(0.7, 5.0), sb = toFlow * qb * vec2(0.7, 5.0);
+        float churn = mix(vnoise(sb + 3.0) * 0.7 + vnoise(sb * 2.3) * 0.3, vnoise(sa + 3.0) * 0.7 + vnoise(sa * 2.3) * 0.3, w0);
+        float foam = rough * smoothstep(0.72, 0.9, churn) * resolved(sa);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.86), foam * 0.6);
+        diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);
         normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
         vec3 toEye = normalize(cameraPosition - vWPos);

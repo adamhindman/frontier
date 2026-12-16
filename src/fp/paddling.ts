@@ -1,6 +1,8 @@
 // How a canoe moves under paddle: it surges forward with each stroke and
 // glides between, and turns in a curve rather than on the spot, since its keel
-// won't let it slide sideways. Headless; main.ts reads it each frame and
+// won't let it slide sideways. All of that is against the water, which
+// carries it along, and where the current is stronger at one end of the hull
+// than the other, it swings the canoe round. Headless; main.ts reads it each frame and
 // canoes.ts draws the paddle from its stroke.
 //
 // Angles are as the player's yaw: 0 faces north (-y), and turning left adds.
@@ -11,11 +13,15 @@ const RESPONSE = 0.25;    // the average push, as a share of top speed per secon
 const KEEL = 3;           // per second: how fast sideways drift dies away
 const SWEEP_TORQUE = 2;   // radians per second², at the height of a turning stroke
 const SPIN_DRAG = 1.6;    // per second
+const LENGTH = 4.8;       // metres, as canoes.ts
 const SWEEP_DRIVE = 0.5;  // a turning stroke's push forward, as a share of a straight one
 const BACK_DRIVE = 0.6;   // a back stroke's, likewise
 
 // Average of the push over a whole stroke, for a push of 1 at its height.
 const MEAN_PUSH = (2 / Math.PI) * PULL;
+
+export interface Water { bow: { x: number; y: number }; mid: { x: number; y: number }; stern: { x: number; y: number } }
+const STILL: Water = { bow: { x: 0, y: 0 }, mid: { x: 0, y: 0 }, stern: { x: 0, y: 0 } };
 
 export class Paddling {
   heading = 0;
@@ -36,9 +42,10 @@ export class Paddling {
   get speed() { return this.vx * -Math.sin(this.heading) + this.vy * -Math.cos(this.heading); }
 
   // forward: 1 to paddle ahead, -1 back. turn: 1 left, -1 right. topSpeed in
-  // metres per second, what steady paddling comes to. Returns how far the
-  // canoe went, in metres east and south, and how far it turned.
-  update(dt: number, forward: number, turn: number, topSpeed: number) {
+  // metres per second, what steady paddling comes to. water: the current at
+  // the bow, middle and stern, metres per second east and south. Returns how
+  // far the canoe went, in metres east and south, and how far it turned.
+  update(dt: number, forward: number, turn: number, topSpeed: number, water: Water = STILL) {
     const wants = forward !== 0 || turn !== 0;
     // A stroke, once begun, is finished. A new one begins only if you're
     // still paddling, and takes its side and kind from what you want then.
@@ -61,17 +68,23 @@ export class Paddling {
     const ahead = { x: -Math.sin(this.heading), y: -Math.cos(this.heading) };
     const peak = RESPONSE * topSpeed / MEAN_PUSH;
     const drive = this.sweep ? SWEEP_DRIVE * (this.back ? -1 : 1) : this.back ? -BACK_DRIVE : 1;
-    // Water drags the more the faster you go, so steady strokes come to topSpeed.
-    const along = this.vx * ahead.x + this.vy * ahead.y;
-    const across = this.vx * -ahead.y + this.vy * ahead.x;
+    // Water drags the more the faster you go through it, so steady strokes
+    // come to topSpeed through the water.
+    const rx = this.vx - water.mid.x, ry = this.vy - water.mid.y;
+    const along = rx * ahead.x + ry * ahead.y;
+    const across = rx * -ahead.y + ry * ahead.x;
     const v = topSpeed > 0 ? along / topSpeed : 0;
     const drag = RESPONSE * topSpeed * (0.3 * v + 0.7 * v * Math.abs(v));
     const newAlong = along + (push * peak * drive - drag) * dt;
     const newAcross = across * Math.exp(-KEEL * dt);
-    this.vx = ahead.x * newAlong - ahead.y * newAcross;
-    this.vy = ahead.y * newAlong + ahead.x * newAcross;
+    this.vx = water.mid.x + ahead.x * newAlong - ahead.y * newAcross;
+    this.vy = water.mid.y + ahead.y * newAlong + ahead.x * newAcross;
 
-    this.spin += (push * SWEEP_TORQUE * this.sweep - SPIN_DRAG * this.spin) * dt;
+    // The water turns the canoe as it would turn a stick lying in it: by how
+    // much faster it pushes the bow sideways than the stern. Left is positive.
+    const sideways = (w: { x: number; y: number }) => w.x * -ahead.y + w.y * ahead.x; // to the right
+    const swirl = (sideways(water.stern) - sideways(water.bow)) / LENGTH;
+    this.spin += (push * SWEEP_TORQUE * this.sweep - SPIN_DRAG * (this.spin - swirl)) * dt;
     const turned = this.spin * dt;
     // The canoe turns under its momentum: what was ahead is now partly to the side.
     this.heading += turned;

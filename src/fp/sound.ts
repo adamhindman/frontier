@@ -16,6 +16,7 @@ export interface Surroundings {
   storm: boolean;     // thunder with the lightning
   flash: number;      // lightning brightness now
   river: number;      // running water nearby
+  rapids: number;     // fast, rough water nearby
   still: number;      // lake water nearby
   surf: number;       // the sea nearby
   fire: number;       // a lit campfire nearby
@@ -106,6 +107,8 @@ export class Sound {
     this.bed('wind', 'bandpass', 400, 0.8, this.pink);
     this.bed('howl', 'bandpass', 450, 6, this.pink);       // a storm wind's moan
     this.bed('river', 'lowpass', 1100, 0.5);
+    this.bed('rapids', 'bandpass', 1500, 0.45);              // white water's hiss
+    this.bed('roar', 'lowpass', 260, 0.7, this.pink);        // and its deep rush
     this.bed('still', 'lowpass', 500, 0.7);
     this.bed('surf', 'lowpass', 700, 0.6);
     this.bed('rain', 'bandpass', 2200, 0.35, this.pink);   // the hiss of rain all around
@@ -308,6 +311,13 @@ export class Sound {
     this.beds.get('wind')!.filter.frequency.setTargetAtTime(300 + 500 * Math.max(0, wind) + this.gust * 150, now, 0.5);
     // Water: a river's rush, a lake's lapping, the sea's surf rolling in.
     this.fade('river', s.river * 0.25);
+    // Rapids: a hissing roar, and water gulping and splashing over stones.
+    this.fade('rapids', s.rapids * 0.22, 0.6);
+    this.fade('roar', s.rapids * 0.3, 0.6);
+    for (let n = Math.floor(s.rapids * 30 * dt + Math.random()); n > 0; n--) {
+      const at = now + Math.random() * dt, f = rand(250, 900);
+      this.burst(at, rand(0.03, 0.09), 'bandpass', f, rand(0.03, 0.08) * s.rapids, { Q: rand(5, 12), sweepTo: f * rand(1.3, 2), pan: rand(-0.8, 0.8) });
+    }
     const lap = 0.6 + 0.4 * Math.sin(now * 2.1) * Math.sin(now * 0.7);
     this.fade('still', s.still * 0.12 * lap, 0.15);
     const swell = Math.max(0, Math.sin(now * 2 * Math.PI / 7)) ** 2;

@@ -15,7 +15,7 @@ import type { WeatherEvent, WeatherType } from '../weather';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
-import { Environment, createGroundMaterial, createWaterMaterial } from './environment';
+import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
 import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
@@ -24,6 +24,7 @@ import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
 import { Crossings } from './crossings';
 import { Paddling } from './paddling';
+import { currentAt, CURRENT } from './current';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
@@ -45,9 +46,6 @@ const FIRE_DISTANCE = 2.2;  // metres in front of you
 const BODY_RADIUS = 0.3;    // metres, for brushing past tree trunks
 const SNOW_SINK = 0.2;      // metres your feet sink into snow
 const CANOE_DISTANCE = 1.6; // metres in front of you, to the middle of a canoe being built or set down, lying across your way
-const CURRENT_BASE = 1.2;      // m/s, a river on the level
-const CURRENT_PER_SLOPE = 150; // m/s more per unit of the river's fall
-const CURRENT_MAX = 3.5;       // m/s
 const AUTOSAVE_SECONDS = 20;
 const SWIM_EYE   = 0.5; // eye height above the surface when out of depth
 
@@ -284,10 +282,10 @@ function groundUnderfoot(): Ground {
 
 // The ambient sound's view of the surroundings: sampled in rings around you a
 // few times a second, since it changes slowly.
-let heard: Pick<Surroundings, 'river' | 'still' | 'surf' | 'wooded' | 'barren'> = { river: 0, still: 0, surf: 0, wooded: 0, barren: false };
+let heard: Pick<Surroundings, 'river' | 'rapids' | 'still' | 'surf' | 'wooded' | 'barren'> = { river: 0, rapids: 0, still: 0, surf: 0, wooded: 0, barren: false };
 let heardAt = 0;
 function listen() {
-  let river = 0, still = 0, surf = 0, total = 0;
+  let river = 0, rapids = 0, still = 0, surf = 0, total = 0;
   for (const r of [0, 1, 3, 6, 10]) {
     for (let i = 0; i < (r ? 8 : 1); i++) {
       const a = i * Math.PI / 4, x = player.x + Math.cos(a) * r, y = player.y + Math.sin(a) * r;
@@ -297,12 +295,13 @@ function listen() {
       if (s.elev < 0.33) { surf += w; continue; }
       const f = terrain.flow(x, y), flowing = Math.hypot(f.x, f.y);
       river += w * flowing; still += w * (1 - flowing);
+      if (flowing) rapids += w * currentAt(terrain, x, y, settings.walkSpeed, settings.metresPerTile, settings.verticalScale).rough;
     }
   }
   const norm = (v: number) => Math.min(1, v / total * 4);
   const biome = terrain.biomeOf(terrain.sample(player.x, player.y));
   const wooded = { forest: 1, swamp: 0.8, plains: 0.4, hills: 0.3 }[biome as string] ?? 0;
-  heard = { river: norm(river), still: norm(still), surf: norm(surf), wooded,
+  heard = { river: norm(river), rapids: norm(rapids), still: norm(still), surf: norm(surf), wooded,
     barren: biome === 'snow' || biome === 'desert' || biome === 'mountains' };
 }
 let strokesHeard = 0;
@@ -704,10 +703,17 @@ function move(dt: number) {
     const busy = !!expedition.action;
     const turn = held('ArrowLeft', 'KeyA') - held('ArrowRight', 'KeyD');
     const topSpeed = settings.walkSpeed * expedition.travel(player.x, player.y, 0, false).speed;
-    const moved = paddler.update(dt, busy ? 0 : forward, busy ? 0 : turn, topSpeed);
+    // The current under the bow, middle and stern. Not while you're busy.
+    const m = settings.metresPerTile, hx = -Math.sin(paddler.heading), hy = -Math.cos(paddler.heading);
+    const flowAt = (d: number) => busy ? { x: 0, y: 0 }
+      : currentAt(terrain, player.x + hx * d / m, player.y + hy * d / m, settings.walkSpeed, m, settings.verticalScale);
+    const moved = paddler.update(dt, busy ? 0 : forward, busy ? 0 : turn, topSpeed, { bow: flowAt(1.2), mid: flowAt(-1.15), stern: flowAt(-3.5) });
     yaw += moved.turned;
-    player.x += moved.dx / settings.metresPerTile;
-    player.y += moved.dy / settings.metresPerTile;
+    const x = player.x + moved.dx / m, y = player.y + moved.dy / m;
+    // Drifting, the water won't put you ashore: you lodge against the bank.
+    // Paddle into it to land.
+    if (terrain.sample(x, y).wet > 0.05 || forward > 0) { player.x = x; player.y = y; }
+    else { paddler.vx = 0; paddler.vy = 0; }
     velocity.x = paddler.vx; velocity.y = paddler.vy;
   } else {
     paddler.afloat = false;
@@ -763,13 +769,6 @@ function move(dt: number) {
       // Run aground: step out, and the canoe stays at the water's edge.
       const said = expedition.beach(from.x, from.y, paddler.heading);
       if (said) hud.say(said);
-    } else if (!expedition.action) {
-      // The river carries you, faster where it falls. Never onto the bank.
-      const f = terrain.flow(player.x, player.y);
-      const slope = f.fall * settings.verticalScale / settings.metresPerTile;
-      const drift = Math.min(CURRENT_MAX, CURRENT_BASE + CURRENT_PER_SLOPE * slope) * dt / settings.metresPerTile;
-      const x = player.x + f.x * drift, y = player.y + f.y * drift;
-      if (terrain.sample(x, y).wet > 0.05) { player.x = x; player.y = y; }
     }
   }
 
@@ -854,6 +853,10 @@ function tick(now: number) {
   if (settings.trees) trees.update(player.x, player.y, 2);
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
+  {
+    const walk = settings.walkSpeed;
+    currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
+  }
 
   camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
   const here = terrain.sample(player.x, player.y);

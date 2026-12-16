@@ -47,4 +47,13 @@ describe('paddling', () => {
     run(p, 3, 0, 1); // turning left
     expect(p.side).toBe(1);
   });
+
+  it('is carried by the current, and swung round where it runs faster at one end', () => {
+    const p = new Paddling();
+    // A current running east, faster at the bow (north) than the stern.
+    const water = { bow: { x: 4, y: 0 }, mid: { x: 3, y: 0 }, stern: { x: 2, y: 0 } };
+    for (let t = 0; t < 10; t += DT) p.update(DT, 0, 0, TOP, water);
+    expect(p.vx).toBeGreaterThan(2.5);
+    expect(p.heading).toBeLessThan(-0.5); // the bow pushed east: turned right
+  });
 });

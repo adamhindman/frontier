@@ -18,6 +18,7 @@ const LEAF_SIZE = 16;    // tiles; leaf cells are LEAF_SIZE / CELLS = half a til
 const ROOT_SIZE = 1024;  // tiles
 const SPLIT     = 1.4;   // split when closer than SPLIT * patch size
 const EVICT_FRAMES = 240;
+const FLOW_CELL = 8;     // tiles: patches coarser than this show no current (it's faded out by then)
 
 const BIOME_COLORS = Object.fromEntries(
   Object.entries(BIOMES).map(([k, v]) => {
@@ -161,6 +162,10 @@ export class TerrainMesh {
     const normal = new Float32Array(total * 3);
     const color  = new Float32Array(total * 3);
     const waterPos = new Float32Array(V * V * 3);
+    // The river's way and strength, and its fall per tile, for the water to
+    // run downstream. Far off, where you couldn't see it move, none.
+    const waterFlow = new Float32Array(V * V * 3);
+    const flowing = cell <= FLOW_CELL;
     const near   = new Uint8Array(V * V);
 
     for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
@@ -180,6 +185,10 @@ export class TerrainMesh {
       // cells that straddle a bank don't show floating water.
       const y = near[v] ? s.waterLevel : Math.min(s.waterLevel, s.height - 2);
       waterPos[o] = i * cell; waterPos[o + 1] = y; waterPos[o + 2] = j * cell;
+      if (flowing && s.wet > -0.3) {
+        const f = this.terrain.flow(p.x + i * cell, p.y + j * cell);
+        waterFlow[o] = f.x; waterFlow[o + 1] = f.y; waterFlow[o + 2] = f.fall;
+      }
     }
 
     EDGE.forEach((v, k) => {
@@ -213,6 +222,7 @@ export class TerrainMesh {
     if (waterIdx.length) {
       const wgeo = new THREE.BufferGeometry();
       wgeo.setAttribute('position', new THREE.BufferAttribute(waterPos, 3));
+      wgeo.setAttribute('flow', new THREE.BufferAttribute(waterFlow, 3));
       wgeo.setIndex(waterIdx);
       wgeo.computeVertexNormals();
       group.add(new THREE.Mesh(wgeo, this.waterMat));
