@@ -9,6 +9,7 @@ import { MILES_PER_TILE } from '../playerStats';
 import { bearingOf, type Tile } from '../ruins';
 import { KINDS, choose, describe, distance, fits, heightOf, kindOf, randomFrom, type Landmark } from './landmarks';
 import { canSee } from './sight';
+import { passing, remarks, setting } from './country';
 import { METRES_PER_TILE, type Terrain } from './terrain';
 
 export interface Spot { x: number; y: number }
@@ -191,7 +192,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   const score = Math.min(...stops.map((from, i) => rated(from, landmarks[i] ?? null)));
   landmarks.forEach((l, i) => { l.rot = facing(stops[i], l); });
   const stages = stops.map((from, i): Stage => ({ from, to: landmarks[i] ? targetOf(landmarks[i]) : goal }));
-  const directions = write(stages, landmarks, goalName);
+  const directions = write(terrain, stages, landmarks, goalName);
 
   // Near some landmarks, something of the same kind but a different shape, for
   // anyone who didn't read carefully.
@@ -213,13 +214,21 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
 // To the nearest five miles: enough to know when to start searching.
 export const roughMiles = (a: Spot, b: Spot) => Math.max(5, Math.round(distance(a, b) * MILES_PER_TILE / 5) * 5);
 
-function write(stages: Stage[], landmarks: Landmark[], goalName: string): string[] {
+// Each stage's heading, distance and landmark, then a word or two about the
+// country on the way: its rivers, woods and hills.
+function write(terrain: Terrain, stages: Stage[], landmarks: Landmark[], goalName: string): string[] {
   return stages.map(({ from, to }, i) => {
     const way = compassWord(bearing(from, to)), miles = `${roughMiles(from, to)} miles`;
-    if (i === landmarks.length) return `${goalName} ${goalName.endsWith('s') ? 'are' : 'is'} somewhere ${way} of there, ${miles} or so.`;
+    const about = remarks(passing(terrain, from, to));
+    if (i === landmarks.length) {
+      const verb = goalName.endsWith('s') ? 'are' : 'is', where = setting(terrain, to);
+      return [`${goalName} ${verb} somewhere ${way} of there, ${miles} or so.`, ...about.slice(0, 1),
+        ...where ? [`${goalName.endsWith('s') ? 'They' : 'It'} ${verb.replace('is', 'stands').replace('are', 'stand')} ${where}.`] : []].join(' ');
+    }
     const what = describe(landmarks[i]);
-    if (i === 0) return `From {from}, head ${way}. After ${miles} or so, start looking for ${what}.`;
-    return i % 2 ? `From there, go ${way} until you find ${what}. It’s maybe ${miles}.`
+    const text = i === 0 ? `From {from}, head ${way}. After ${miles} or so, start looking for ${what}.`
+      : i % 2 ? `From there, go ${way} until you find ${what}. It’s maybe ${miles}.`
       : `Somewhere to the ${way}, ${miles} or so farther on, is ${what}.`;
+    return [text, ...about].join(' ');
   });
 }

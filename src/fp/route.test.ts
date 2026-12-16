@@ -5,6 +5,7 @@ import { Journey } from './journey';
 import { KINDS, Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
 import { COMPASS, firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
+import { countryAt } from './country';
 
 const worlds = Array.from({ length: 8 }, (_, i) => {
   const seed = i ? `world-${i}` : 'expedition-1';
@@ -60,6 +61,38 @@ describe('directions', () => {
     expect(marks.length).toBeGreaterThan(80);
     expect(marks.filter(({ world, l }) =>
       world.landmarks.near(l.x, l.y, 600).some(o => o.id !== l.id && describeLandmark(o) === describeLandmark(l))).map(m => m.l.id)).toEqual([]);
+  });
+});
+
+describe('remarks on the country', () => {
+  // Points along the straight line, leaving out the ends.
+  const line = (stage: typeof stages[number]['stage'], step: number) => {
+    const { from, to } = stage, n = Math.floor(distance(from, to) / step);
+    return Array.from({ length: n - 1 }, (_, i) => ({ x: from.x + (to.x - from.x) * (i + 1) / n, y: from.y + (to.y - from.y) * (i + 1) / n }));
+  };
+
+  it('come with many stages: rivers crossed and country passed', () => {
+    expect(stages.filter(s => /cross/.test(s.text)).length).toBeGreaterThan(stages.length * 0.3);
+    expect(stages.filter(s => /way leads through|most of the way/.test(s.text)).length).toBeGreaterThan(stages.length * 0.3);
+  });
+
+  it('only mention water that’s really on the way', () => {
+    expect(failing(s => !/cross|lake|open water/.test(s.text) ||
+      line(s.stage, 1).some(p => s.world.terrain.sample(p.x, p.y).wet > 0))).toEqual([]);
+  });
+
+  it('only call it one kind of country most of the way when it mostly is', () => {
+    const WORDS: Record<string, string> = { woods: 'forest', 'open grassland': 'plains', desert: 'desert', marsh: 'swamp', hills: 'hills', mountains: 'mountains', snowfields: 'snow' };
+    expect(failing(s => {
+      const said = s.text.match(/It’s ([a-z ]+) most of the way/);
+      if (!said) return true;
+      const points = line(s.stage, 4);
+      return points.filter(p => countryAt(s.world.terrain, p) === WORDS[said[1]]).length >= points.length * 0.45;
+    })).toEqual([]);
+  });
+
+  it('never repeat a kind of country back to back', () => {
+    expect(failing(s => !/(\b[a-z ]+), then \1\b/.test(s.text.match(/leads through ([^.]*)\./)?.[1] ?? ''))).toEqual([]);
   });
 });
 
