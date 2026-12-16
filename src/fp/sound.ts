@@ -107,6 +107,26 @@ export class Sound {
     src.start(at, Math.random() * 1.5, length + 0.05);
   }
 
+  // A breath in or out: soft, dark noise that swells and fades, its colour
+  // drifting from `from` to `to` Hz. No high hiss, or it rasps.
+  private breathe(at: number, length: number, level: number, from: number, to: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass'; low.Q.value = 0.3;
+    low.frequency.setValueAtTime(from, at);
+    low.frequency.linearRampToValueAtTime(to, at + length);
+    const high = ctx.createBiquadFilter();
+    high.type = 'highpass'; high.frequency.value = 180; high.Q.value = 0.3;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(level, at + length * 0.4);
+    gain.gain.linearRampToValueAtTime(0, at + length);
+    src.connect(high).connect(low).connect(gain).connect(this.master);
+    src.start(at, Math.random() * 1.5, length + 0.05);
+  }
+
   // A short falling tone: the thud of a foot on hard ground.
   private thud(at: number, from: number, to: number, length: number, level: number) {
     const ctx = this.ctx!;
@@ -231,9 +251,9 @@ export class Sound {
       this.breathLength = 3.2 - 2 * s.winded;
       this.breathStart = now;
       this.nextBreath = now + this.breathLength;
-      const level = (s.winded - 0.2) * 0.22, inhale = this.breathLength * 0.4;
-      this.burst(now, inhale, 'bandpass', 1300, level * 0.7, { Q: 1.2, attack: inhale * 0.6 });
-      this.burst(now + inhale, this.breathLength * 0.5, 'bandpass', 900, level, { Q: 0.9, attack: 0.05 });
+      const level = (s.winded - 0.2) * 0.3, inhale = this.breathLength * 0.4;
+      this.breathe(now, inhale, level * 0.6, 700, 1000);
+      this.breathe(now + inhale, this.breathLength * 0.5, level, 900, 550);
     }
     this.breath = Math.min(1, (now - this.breathStart) / this.breathLength);
 
