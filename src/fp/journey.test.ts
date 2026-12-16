@@ -181,12 +181,12 @@ describe('Journey', () => {
     for (let i = 0; i < 6; i++) {
       const { journey, terrain } = create(`world-${i}`);
       for (const site of journey.reserved.slice(1, 5)) {
-        const label = labelFor(terrain, site, 'Temple');
+        const label = labelFor(terrain, site);
         if (label) labels.push(label);
         if (label?.includes('Sands')) expect(terrain.biomeOf(terrain.sample(site.tileX, site.tileY))).toBe('desert');
       }
     }
     expect(labels.length).toBeLessThan(24 * 0.4);
-    expect(labels.every(l => /^the Temple (in the|on the|by the) [A-Z]/.test(l))).toBe(true);
+    expect(labels.every(l => /^(in the|on the|by the) [A-Z]/.test(l))).toBe(true);
   });
 });

@@ -260,7 +260,7 @@ export class Journey {
       place.known = 'found';
       const questFor = this.activeQuests.some(q => q.data.pinId === place.id);
       this.quests.notify('place_reached', { pinId: place.id });
-      if (place.id.startsWith('ruins_')) place.label = labelFor(this.terrain, place, 'Temple') ?? undefined;
+      if (place.id.startsWith('ruins_')) place.label = labelFor(this.terrain, place) ?? undefined;
       if (questFor) arrived = { name: place.name, label: place.label, isCapital: place.id === 'capital' };
       else if (place.id !== 'capital') said.push(`You’ve reached ${place.name}.`);
     }
@@ -372,9 +372,8 @@ export class Journey {
 
 // What you'd call ruins for something unusual about where they stand: in snow
 // or desert or marsh, on an island, by rapids, on a lake shore, or on the
-// highest ground for miles. Nothing, if nothing stands out. `kind` is what
-// the ruins are: a temple, a town and so on.
-export function labelFor(terrain: Terrain, at: Tile, kind: string): string | null {
+// highest ground for miles, as in "by the Rapids". Nothing, if nothing stands out.
+export function labelFor(terrain: Terrain, at: Tile): string | null {
   const { tileX: x, tileY: y } = at;
   const here = terrain.sample(x, y), biome = terrain.biomeOf(here);
   const ring = (r: number, n = 16) => [...Array(n)].map((_, i) => terrain.sample(x + Math.cos(i / n * Math.PI * 2) * r, y + Math.sin(i / n * Math.PI * 2) * r));
@@ -408,5 +407,5 @@ export function labelFor(terrain: Terrain, at: Tile, kind: string): string | nul
     if (around.every(s => s.height < top) && top - ring(40, 24).reduce((a, s) => a + s.height, 0) / 24 > 30) return 'on the Heights';
     return null;
   })();
-  return place && `the ${kind} ${place}`;
+  return place;
 }

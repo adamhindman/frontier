@@ -394,7 +394,7 @@ async function reachQuestPlace(at: Arrival) {
     title: at.isCapital ? 'The capital is found' : at.name,
     text: [
       at.isCapital ? `${at.name}, the ancient capital. Your name will be remembered with it.` : `You’ve reached the ruins of ${at.name}.`,
-      ...(at.label ? [`In your journal you call it ${at.name}, ${at.label}.`] : []),
+      ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
       `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
       ...(left > 0 ? ['Carvings among the stones may tell the way on. Search the ruins for them.'] : []),
     ],
