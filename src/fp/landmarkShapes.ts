@@ -341,17 +341,19 @@ function figure(b: Builder, height: number) {
 }
 
 // A stern stone face about 2r tall, centred on the origin.
+// The eyes and mouth are the same stone, only shadowed a little.
+const SOCKET = '#aaa291';
 function face(b: Builder, r: number) {
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, hex = PALE) =>
     b.add(new THREE.BoxGeometry(w * r, h * r, d * r).translate(x * r, y * r, z * r), hex, 0.08);
   b.loft([[0.45, 0.45, -1.05], [0.66, 0.68, -0.75], [0.76, 0.78, -0.2], [0.8, 0.8, 0.4], [0.7, 0.72, 0.85], [0.2, 0.2, 1]].map(([w, d, y]) => oval(w * r, d * r, y * r)), PALE);
   box(0, 0.34, 0.72, 1.16, 0.17, 0.3);
   for (const s of [-1, 1]) {
-    box(s * 0.32, 0.14, 0.72, 0.34, 0.17, 0.14, SHADOW);
+    box(s * 0.32, 0.14, 0.72, 0.34, 0.17, 0.14, SOCKET);
     box(s * 0.83, 0.05, 0, 0.16, 0.6, 0.3);
   }
   b.limb([[0, 0.3 * r, 0.82 * r], [0, 0, 0.94 * r], [0, -0.16 * r, 0.95 * r]], [0.08 * r, 0.12 * r, 0.17 * r], PALE, 6);
-  box(0, -0.42, 0.74, 0.5, 0.1, 0.16, DARK);
+  box(0, -0.42, 0.74, 0.5, 0.1, 0.16, SOCKET);
   box(0, -0.54, 0.72, 0.42, 0.1, 0.18);
   b.drum(0, 0.6 * r, 0, 0.84 * r, 0.92 * r, 0.34 * r, STONE, 12);
 }
