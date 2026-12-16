@@ -145,13 +145,44 @@ function takeBearings(where: string, at: string | null) {
 }
 
 // From high ground you judge roughly where the ruins you're looking for lie,
-// however far off or hidden: a ? on your map, a way out for the lost.
+// however far off or hidden: a ? on your map, a way out for the lost. While
+// that survey lasts, a triangle over the horizon points that way too.
+let pointing: string[] = [];
 function reckonRuins() {
   let marked = false;
+  pointing = [];
   for (const p of journey.places) {
-    if (p.known === 'rumoured' && sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) marked = true;
+    if (p.known !== 'rumoured') continue;
+    if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) marked = true;
+    pointing.push(p.id);
   }
   if (marked) hud.say('From up here, you reckon roughly where the ruins lie, and mark a ? on your map (Q).');
+}
+
+// Triangles pointing down at the horizon towards where you reckon the ruins
+// lie: big when they're near, never smaller than legible.
+const pointersEl = document.getElementById('pointers')!;
+const POINTER_PX = { min: 14, max: 90, mileScale: 180 }; // height is mileScale / miles, clamped
+function updatePointers(surveying: boolean) {
+  if (!surveying) pointing = [];
+  pointing = pointing.filter(id => journey.places.some(p => p.id === id && p.known === 'rumoured'));
+  pointersEl.hidden = !pointing.length;
+  if (!pointing.length) return;
+  while (pointersEl.children.length < pointing.length) pointersEl.append(document.createElement('div'));
+  [...pointersEl.children].forEach((el, i) => {
+    const div = el as HTMLElement;
+    const guess = sketch.guesses.find(g => g.id === pointing[i]);
+    div.hidden = !guess;
+    if (!guess) return;
+    const dx = guess.x - player.x, dy = guess.y - player.y, d = Math.hypot(dx, dy) || 1;
+    const screen = camera.position.clone().add(new THREE.Vector3(dx / d * 1000, 0, dy / d * 1000)).project(camera);
+    if (screen.z > 1 || Math.abs(screen.x) > 1.1) { div.hidden = true; return; }
+    const miles = d * MILES_PER_TILE;
+    const h = Math.round(THREE.MathUtils.clamp(POINTER_PX.mileScale / miles, POINTER_PX.min, POINTER_PX.max));
+    div.style.borderWidth = `${h}px ${Math.round(h * 0.4)}px 0`;
+    div.style.left = `${(screen.x + 1) / 2 * innerWidth - h * 0.4}px`;
+    div.style.top = `${(1 - screen.y) / 2 * innerHeight - h - 6}px`;
+  });
 }
 
 // The known place you're at, if any, so arriving at one takes your bearings.
@@ -840,6 +871,7 @@ function tick(now: number) {
     surveying: surveying ? surveyTarget : null,
   });
   hud.updateLabels(labelsInView());
+  updatePointers(surveying);
   updateDebug();
 }
 
