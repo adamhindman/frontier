@@ -29,7 +29,7 @@ export interface Surroundings {
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 // Rain, the storm wind's moan and thunder, all together.
-const STORM = 0.67;
+const STORM = 0.5;
 
 export class Sound {
   private ctx: AudioContext | null = null;
