@@ -39,6 +39,7 @@ export class Sound {
   private nextBird = 0;
   private nextCricket = 0;
   private nextCrackle = 0;
+  private flicker = 0;  // the flames rising and falling, -1 to 1
   private lastFlash = 0;
   // Noise with more weight low down: pink for rain and wind, brown for thunder.
   // White noise alone sounds like static.
@@ -88,7 +89,8 @@ export class Sound {
     this.bed('surf', 'lowpass', 700, 0.6);
     this.bed('rain', 'bandpass', 2200, 0.35, this.pink);   // the hiss of rain all around
     this.bed('downpour', 'lowpass', 900, 0.5, this.pink);  // heavy rain's roar
-    this.bed('fire', 'lowpass', 300, 0.5);
+    this.bed('fire', 'lowpass', 320, 0.6, this.pink);        // the flames' soft roar
+    this.bed('sizzle', 'bandpass', 2600, 0.8, this.pink);    // sap hissing in the wood
   }
 
   private bed(name: string, type: BiquadFilterType, frequency: number, Q: number, buffer = this.noise) {
@@ -286,7 +288,11 @@ export class Sound {
         this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07) * STORM, { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
       }
     }
-    this.fade('fire', s.fire * 0.18);
+    // A campfire: flames that swell and settle, a faint hiss, crackles below.
+    this.flicker = Math.max(-1, Math.min(1, this.flicker + (rand(-1, 1) * 3 - this.flicker * 1.2) * dt));
+    this.fade('fire', s.fire * 0.12 * (1 + 0.35 * this.flicker), 0.12);
+    this.beds.get('fire')!.filter.frequency.setTargetAtTime(280 + 90 * this.flicker, now, 0.15);
+    this.fade('sizzle', s.fire * 0.06 * (1 + 0.5 * Math.sin(now * 0.37) * Math.sin(now * 1.3)), 0.5);
 
     // Thunder, a moment after each flash.
     if (s.storm && s.flash > 0.5 && this.lastFlash <= 0.5) {
@@ -306,9 +312,19 @@ export class Sound {
     this.lastFlash = s.flash;
 
     // A campfire's crackle.
+    // Crackles come in little clusters: a snap, then a few tiny ticks after it.
+    // Now and then a knot of sap pops, louder and lower.
     if (s.fire > 0.05 && now > this.nextCrackle) {
-      this.nextCrackle = now + rand(0.05, 0.4);
-      this.burst(now + 0.01, rand(0.005, 0.02), 'highpass', rand(1500, 4000), s.fire * rand(0.1, 0.4), { pan: rand(-0.3, 0.3) });
+      this.nextCrackle = now + rand(0.08, 0.9) * (Math.random() < 0.25 ? 2.5 : 1);
+      const pan = rand(-0.25, 0.25), level = s.fire * rand(0.05, 0.16);
+      let at = now + 0.01;
+      for (let n = Math.random() < 0.4 ? 1 : 2 + Math.floor(Math.random() * 5); n > 0; n--) {
+        this.burst(at, rand(0.002, 0.008), 'bandpass', rand(1800, 6000), level * rand(0.4, 1), { Q: rand(1.5, 4), pan });
+        at += rand(0.008, 0.06);
+      }
+      if (Math.random() < 0.06) {
+        this.burst(now + rand(0.05, 0.3), rand(0.015, 0.03), 'bandpass', rand(500, 1100), s.fire * rand(0.15, 0.25), { Q: 2.5, pan });
+      }
     }
 
     // Breathing: faster and louder the more winded you are; unheard when calm.
