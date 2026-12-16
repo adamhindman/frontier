@@ -53,7 +53,9 @@ const SPECIES = {
     clump(0, 4.4, 0, 2.6, 1.6, '#7d8f4e', 1),
     ...[0, 1, 2, 3, 4].map(i => clump(Math.cos(i * 1.257) * 2.1, 2.9, Math.sin(i * 1.257) * 2.1, 0.95, 2.1, i % 2 ? '#72854a' : '#879a58'))),
 };
-type SpeciesId = keyof typeof SPECIES;
+export type SpeciesId = keyof typeof SPECIES;
+// A tree of a species, base at the origin, for things like landmarks that grow one.
+export const treeShape = (species: SpeciesId) => SPECIES[species].clone();
 
 // The same trees for far off, at a tenth of the triangles.
 const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {

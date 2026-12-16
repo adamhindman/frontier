@@ -96,10 +96,9 @@ export const LIBRARY = {
   toppled_statue: { reach: 'near', height: 4.6, radius: 3, maxSlope: 0.15, variants: {
     fallen: 'a toppled statue, broken in pieces',
   } },
-  house: { reach: 'near', height: 5.6, heights: { round: 4.4, longhouse: 4.2 }, radius: 2, maxSlope: 0.15, variants: {
+  house: { reach: 'near', height: 5.6, heights: { round: 4.4 }, radius: 2, maxSlope: 0.15, variants: {
     roofless:  'a roofless stone house, its gables still standing',
     round:     'a round stone hut',
-    longhouse: 'a long stone house with a turf roof',
   } },
   well: { reach: 'near', height: 1.2, maxSlope: 0.15, variants: {
     old: 'an ancient stone well',

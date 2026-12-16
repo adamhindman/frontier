@@ -44,6 +44,15 @@ export class Builder {
     return this;
   }
 
+  // A shape already coloured, such as one of the ordinary trees, kept as it is.
+  addColored(geo: THREE.BufferGeometry): this {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g.getAttribute('uv')) g.deleteAttribute('uv');
+    g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
+    this.parts.push(g.applyMatrix4(this.pose));
+    return this;
+  }
+
   // Moves and tilts (radians) everything drawn inside. Not for collision blocks.
   posed(at: Point, tilt: Point, draw: () => void): this {
     const before = this.pose;

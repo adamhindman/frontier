@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { KindId } from './landmarks';
 import { Builder, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
+import { treeShape } from './trees';
 
 const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
 // Carvings are the stone's own grey, only darker, cut almost flush.
@@ -127,9 +128,8 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         });
         b.wall(s * 7.5, 0, 2.6, 7, 14);
       }
-      b.limb([[0, -5, 0], [0, 3, 0], [0.8, 14, 0.4], [0, 25, 0]], [4.4, 2.7, 2.1, 1.5], WOOD, 9, 0.18);
-      for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.2; b.limb([[0, 3.5, 0], [Math.cos(a) * 4, 1, Math.sin(a) * 4], [Math.cos(a) * 8, -1, Math.sin(a) * 8]], [1.3, 0.8, 0.3], WOOD, 6, 0.1); }
-      canopy(b, 0, 29, 0, 10);
+      // One of the ordinary oaks, grown huge.
+      b.addColored(treeShape('oak').scale(5, 5, 5).translate(0, -1.5, 0));
       b.wall(0, 0, 4.6, 4.6, 14);
     },
   },
@@ -265,15 +265,6 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.box(0, -0.2, 3.0, 1.1, 1.8, 0.4, SHADOW, false);
       b.wall(0, 0, 6, 6, 2.6);
     },
-    longhouse(b) {
-      const L = 14, D = 6;
-      b.box(0, -0.5, 0, L, 2.6, D, STONE);
-      const roof = new THREE.Shape([new THREE.Vector2(-D / 2 - 0.5, 0), new THREE.Vector2(D / 2 + 0.5, 0), new THREE.Vector2(0, 2.3)]);
-      b.add(new THREE.ExtrudeGeometry(roof, { depth: L + 0.6, bevelEnabled: false }).translate(0, 0, -(L + 0.6) / 2).rotateY(Math.PI / 2).translate(0, 1.9, 0), '#3b4423', 0.2);
-      b.box(2, -0.2, D / 2, 1.2, 1.9, 0.12, SHADOW, false);
-      b.drum(-4.5, 3.4, 0, 0.35, 0.3, 0.8, STONE, 6);
-      b.wall(0, 0, L, D, 3);
-    },
   },
   well: {
     old(b) {
@@ -385,14 +376,6 @@ function doorway(b: Builder) {
   b.box(0, -3, 0, 10, 3.4, 5, STONE).box(0, 0.4, 0, 8.6, 0.4, 3.6, STONE);
   for (const s of [-1, 1]) b.box(s * 3.6, 0.8, 0, 1.6, 8, 1.8, STONE).box(s * 3.6, 0.8, 0, 2, 0.8, 2.2, DARK, false);
   b.box(0, 8.8, 0, 9.6, 1.5, 2.2, STONE).box(0, 10.3, 0, 7, 0.8, 1.8, STONE, false);
-}
-
-function canopy(b: Builder, x: number, y: number, z: number, r: number) {
-  b.blob(x, y + r * 0.15, z, r * 0.8, r * 0.6, '#4a7337');
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2, lift = i % 2 * r * 0.18;
-    b.blob(x + Math.cos(a) * r * 0.65, y - r * 0.1 + lift, z + Math.sin(a) * r * 0.65, r * 0.46, r * 0.36, i % 2 ? '#587f3d' : '#416a31');
-  }
 }
 
 function slab(b: Builder) {
