@@ -71,4 +71,6 @@ Test URL params (listed at the top of `src/fp/main.ts`): `seed`, `x`, `y`, `yaw`
 
 Not built yet (the 2D game had them; see git history before its removal): structures other than campfires and canoes, animals, hunting, settlements, rivals, and the robot and coil artifacts.
 
+To do: ancient roads, built by the ruined civilization. Rare: most of the world has none in sight. The network is worked out locally and the same every visit (an end or two per region, such as a ruin or crossroads, joined to neighbours along the easiest ground). Roads may simply peter out into grass or forest. They look like Roman roads, cobbled; in places many stones remain, in others very few. Where a road meets water it crosses there, as stepping stones or a raised causeway, rather than at the narrowest place (`crossings.ts`). Possibly faster going on a road, and directions like "follow the old road north".
+
 To do: tributaries. Each river is the zero line of one noise field (`sampleRiver` in `noise.ts`), so rivers never branch or join. Giving them tributaries that meet would make forks possible as natural stops in the directions ("where two rivers meet"); moving the land is fine. River mouths and sources were tried as stops and dropped: with nothing like them allowed within five miles, hardly any qualify.
