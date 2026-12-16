@@ -31,7 +31,7 @@ npm test         # run tests
 
 ## Walking
 
-You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Look down to see your boots. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running or climbing leaves you short of breath. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
+You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Look down to see your boots. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running leaves you short of breath, more so uphill or through deep water; walking never does. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
 
 ## Finding your way
 

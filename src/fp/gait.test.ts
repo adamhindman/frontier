@@ -49,7 +49,7 @@ describe('Gait', () => {
 });
 
 describe('exertion', () => {
-  const calm = { running: false, rise: 0, wading: false, moving: true, energy: 100 };
+  const calm = { running: false, rise: 0, wading: false, moving: true };
   const after = (seconds: number, effort: typeof calm, start = 0) => {
     let w = start;
     for (let t = 0; t < seconds; t += 0.1) w = exertion(w, 0.1, effort);
@@ -58,7 +58,7 @@ describe('exertion', () => {
 
   it('winds you running, and more so climbing', () => {
     expect(after(25, { ...calm, running: true })).toBeGreaterThan(0.5);
-    expect(after(25, { ...calm, rise: 0.4 })).toBeGreaterThan(0.3);
+    expect(after(15, { ...calm, running: true, rise: 0.4 })).toBeGreaterThan(after(15, { ...calm, running: true }));
     expect(after(30, { ...calm, running: true })).toBeLessThan(0.8); // not at once
     expect(after(5, calm)).toBe(0);
   });
@@ -68,7 +68,7 @@ describe('exertion', () => {
     expect(after(10, { ...calm, moving: false }, 1)).toBe(0);
   });
 
-  it('leaves you short of breath when exhausted', () => {
-    expect(after(30, { ...calm, moving: false, energy: 5 })).toBeGreaterThan(0.4);
+  it('never winds you walking, uphill or wading', () => {
+    expect(after(60, { ...calm, rise: 0.8, wading: true })).toBe(0);
   });
 });

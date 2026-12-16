@@ -68,15 +68,14 @@ export class Gait {
   get strength() { return this.amount; }
 }
 
-// How winded you are, 0 to 1. Running, climbing and wading deep raise it;
-// it eases off as you walk on and faster when you stop. Low energy leaves you
-// short of breath even at rest.
+// How winded you are, 0 to 1. Only running raises it, more so running uphill
+// or through deep water; walking never does. It eases off as you walk on and
+// faster when you stop.
 export interface Effort {
   running: boolean;
   rise: number;      // gradient ahead, while moving
   wading: boolean;   // pushing through deep water
   moving: boolean;
-  energy: number;    // 0 to 100
 }
 
 // Per second. Running from rest, heavy breathing starts after about 40 seconds.
@@ -84,10 +83,11 @@ const WINDING = { running: 0.024, climbing: 0.024, wading: 0.012 };
 
 export function exertion(winded: number, dt: number, e: Effort): number {
   let gain = 0;
-  if (e.running) gain += WINDING.running;
-  if (e.moving && e.rise > 0.1) gain += Math.min(WINDING.climbing, e.rise * WINDING.climbing * 5 / 3);
-  if (e.wading) gain += WINDING.wading;
+  if (e.running && e.moving) {
+    gain += WINDING.running;
+    if (e.rise > 0.1) gain += Math.min(WINDING.climbing, e.rise * WINDING.climbing * 5 / 3);
+    if (e.wading) gain += WINDING.wading;
+  }
   const recover = e.moving ? 0.05 : 0.15;
-  const floor = Math.max(0, (25 - e.energy) / 25) * 0.6;
-  return Math.max(floor, Math.min(1, winded + (gain > 0 ? gain : -recover) * dt));
+  return Math.max(0, Math.min(1, winded + (gain > 0 ? gain : -recover) * dt));
 }

@@ -744,7 +744,7 @@ function move(dt: number) {
   if (!player.fly) {
     const here = terrain.sample(player.x, player.y);
     winded = exertion(winded, dt, {
-      running, rise, moving: walked > 0.001 || paddleEffort > 0, energy: expedition.stats.energy,
+      running, rise, moving: walked > 0.001 || paddleEffort > 0,
       wading: !paddling && here.wet > 0 && (here.waterLevel - here.height) * settings.verticalScale > 0.6,
     });
   }
