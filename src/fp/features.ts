@@ -1,0 +1,106 @@
+// Natural stops for the directions: a lone peak, the highest for miles, or a
+// large lake. Found in the land rather than placed, so they're only offered
+// where the land has them, and only when there's nothing nearby to mistake
+// them for. No Three.js or DOM.
+
+import type { Terrain } from './terrain';
+
+export interface NaturalStop {
+  id: string;
+  natural: 'peak' | 'lake';
+  x: number; y: number;  // tiles: the summit, or the middle of the lake
+  words: string;         // how the directions describe it
+  height: number;        // metres above the ground or water there, for sight lines
+}
+
+export const isNatural = (stop: object): stop is NaturalStop => 'natural' in stop;
+
+const PEAK_RISE = 30;        // metres above everything 40 tiles away
+const PEAK_RING = 40;        // tiles
+const RIVAL = 2;             // metres: a summit nearly as high nearby would be mistaken for it
+const PEAK_REIGN = 60;       // tiles within which it's the highest, about three miles
+const LAKE_AREA = 300;       // tiles² of water, at least
+const LAKE_CELL = 2;         // tiles: the grid lakes are measured on
+const LAKE_MOST = 4000;      // cells to measure before giving up: a lake that big is the sea
+const LAKE_ALONE = 200;      // tiles: no other sizeable lake this close
+
+const ring = (x: number, y: number, r: number, n: number) =>
+  Array.from({ length: n }, (_, i) => ({ x: x + Math.cos(i / n * Math.PI * 2) * r, y: y + Math.sin(i / n * Math.PI * 2) * r }));
+
+// Climbs from (x, y) to the top of whatever hill it's on.
+function summit(terrain: Terrain, x: number, y: number): { x: number; y: number } {
+  const h = (px: number, py: number) => terrain.sample(px, py).height;
+  for (const step of [4, 1, 0.25]) {
+    for (let i = 0; i < 300; i++) {
+      let best = h(x, y), bx = x, by = y;
+      for (const p of ring(x, y, step, 8)) { const v = h(p.x, p.y); if (v > best) { best = v; bx = p.x; by = p.y; } }
+      if (bx === x && by === y) break;
+      x = bx; y = by;
+    }
+  }
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+}
+
+// A lone peak near (x, y), or null.
+export function peakNear(terrain: Terrain, x: number, y: number, id: string): NaturalStop | null {
+  const top = summit(terrain, x, y), s = terrain.sample(top.x, top.y);
+  if (s.wet > -0.3) return null;
+  const h = (p: { x: number; y: number }) => terrain.sample(p.x, p.y).height;
+  if (ring(top.x, top.y, PEAK_RING, 16).some(p => h(p) > s.height - PEAK_RISE)) return null;
+  // The highest for miles around, or anyone could make for the wrong one.
+  for (let r = 3; r <= PEAK_REIGN; r += 3) {
+    if (ring(top.x, top.y, r, Math.ceil(r * 2.5)).some(p => h(p) >= s.height - RIVAL)) return null;
+  }
+  const snowy = terrain.biomeOf(s) === 'snow';
+  return {
+    id, natural: 'peak', ...top, height: 3,
+    words: snowy ? 'a snow-capped peak, the highest for miles around' : 'a lone peak, the highest for miles around',
+  };
+}
+
+function isLakeWater(terrain: Terrain, x: number, y: number): boolean {
+  const s = terrain.sample(x, y);
+  if (s.wet <= 0 || s.waterLevel < 1) return false; // dry, or the sea
+  const f = terrain.flow(x, y);
+  return f.x === 0 && f.y === 0;                    // not a river
+}
+
+// The cells of the lake at (x, y), or null if it's no lake or too big to be one.
+function lakeCells(terrain: Terrain, x: number, y: number): Set<string> | null {
+  const start = [Math.round(x / LAKE_CELL), Math.round(y / LAKE_CELL)];
+  if (!isLakeWater(terrain, start[0] * LAKE_CELL, start[1] * LAKE_CELL)) return null;
+  const cells = new Set([start.join()]), queue = [start];
+  while (queue.length) {
+    const [i, j] = queue.pop()!;
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const key = `${i + a},${j + b}`;
+      if (cells.has(key) || !isLakeWater(terrain, (i + a) * LAKE_CELL, (j + b) * LAKE_CELL)) continue;
+      cells.add(key);
+      if (cells.size > LAKE_MOST) return null;
+      queue.push([i + a, j + b]);
+    }
+  }
+  return cells;
+}
+
+// A large lake at (x, y), alone in its country, or null.
+export function lakeAt(terrain: Terrain, x: number, y: number, id: string): NaturalStop | null {
+  const cells = lakeCells(terrain, x, y);
+  if (!cells || cells.size * LAKE_CELL ** 2 < LAKE_AREA) return null;
+  const points = [...cells].map(c => c.split(',').map(v => Number(v) * LAKE_CELL));
+  const cx = points.reduce((a, p) => a + p[0], 0) / points.length, cy = points.reduce((a, p) => a + p[1], 0) / points.length;
+  // Its middle should be water, and no other big lake near enough to confuse.
+  const middle = points.reduce((best, p) => Math.hypot(p[0] - cx, p[1] - cy) < Math.hypot(best[0] - cx, best[1] - cy) ? p : best);
+  let others = 0;
+  for (let gy = -LAKE_ALONE; gy <= LAKE_ALONE; gy += 8) for (let gx = -LAKE_ALONE; gx <= LAKE_ALONE; gx += 8) {
+    const px = middle[0] + gx, py = middle[1] + gy;
+    if (Math.hypot(gx, gy) > LAKE_ALONE || cells.has(`${Math.round(px / LAKE_CELL)},${Math.round(py / LAKE_CELL)}`)) continue;
+    if (isLakeWater(terrain, px, py)) others++;
+  }
+  if (others * 64 > cells.size * LAKE_CELL ** 2 * 0.3) return null;
+  // Long and narrow, or roughly round: the spread along its widest axis.
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const [px, py] of points) { sxx += (px - cx) ** 2; syy += (py - cy) ** 2; sxy += (px - cx) * (py - cy); }
+  const t = (sxx + syy) / 2, d = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy ** 2), long = Math.sqrt((t + d) / Math.max(1e-6, t - d));
+  return { id, natural: 'lake', x: middle[0], y: middle[1], height: 1, words: long > 2.5 ? 'a long, narrow lake' : 'a broad lake' };
+}

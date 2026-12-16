@@ -215,7 +215,7 @@ const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y
 {
   const id = params.get('near');
   const site = [
-    ...journey.sites.map(s => ({ id: s.id, x: s.tile.tileX, y: s.tile.tileY })), ...routeLandmarks,
+    ...journey.sites.map(s => ({ id: s.id, x: s.tile.tileX, y: s.tile.tileY })), ...journey.routes.flatMap(r => r?.stops ?? []), ...routeLandmarks,
   ].find(s => s.id === id);
   if (site) { player.x = site.x; player.y = site.y + num('away', 60) / settings.metresPerTile; }
 }

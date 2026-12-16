@@ -6,6 +6,7 @@ import { KINDS, Landmarks, describe as describeLandmark, distance, kindOf, type 
 import { COMPASS, firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
 import { countryAt } from './country';
+import { isNatural } from './features';
 
 const worlds = Array.from({ length: 8 }, (_, i) => {
   const seed = i ? `world-${i}` : 'expedition-1';
@@ -38,7 +39,9 @@ describe('directions', () => {
   });
 
   it('lead to something you can’t see from where you set out, except where the land is too open', () => {
-    const exposed = legs.filter(({ route, world }) => route.stages.some(s => !isHidden(world.terrain, s.from, s.to)));
+    // A peak is meant to be seen from afar and made for.
+    const isPeak = (route: typeof legs[number]['route'], i: number) => { const stop = route.stops[i]; return !!stop && isNatural(stop) && stop.natural === 'peak'; };
+    const exposed = legs.filter(({ route, world }) => route.stages.some((s, i) => !isPeak(route, i) && !isHidden(world.terrain, s.from, s.to)));
     expect(exposed.length).toBeLessThanOrEqual(legs.length * 0.05);
   });
 
@@ -61,6 +64,30 @@ describe('directions', () => {
     expect(marks.length).toBeGreaterThan(80);
     expect(marks.filter(({ world, l }) =>
       world.landmarks.near(l.x, l.y, 600).some(o => o.id !== l.id && describeLandmark(o) === describeLandmark(l))).map(m => m.l.id)).toEqual([]);
+  });
+});
+
+describe('natural stops', () => {
+  const natural = legs.flatMap(({ world, route }) => route.stops.filter(isNatural).map(stop => ({ world, stop })));
+
+  it('are some of the stops, where the land has peaks and lakes', () => {
+    expect(natural.length).toBeGreaterThanOrEqual(legs.flatMap(l => l.route.stops).length * 0.05);
+    expect(natural.some(n => n.stop.natural === 'peak')).toBe(true);
+  });
+
+  it('are what the directions say: the highest ground for miles, or open water', () => {
+    expect(natural.filter(({ world: { terrain }, stop }) => {
+      if (stop.natural === 'lake') return terrain.sample(stop.x, stop.y).wet <= 0;
+      const top = terrain.sample(stop.x, stop.y).height;
+      for (let r = 5; r <= 60; r += 5) for (let a = 0; a < 24; a++) {
+        if (terrain.sample(stop.x + Math.cos(a / 24 * Math.PI * 2) * r, stop.y + Math.sin(a / 24 * Math.PI * 2) * r).height > top) return true;
+      }
+      return false;
+    }).map(n => n.stop.id)).toEqual([]);
+  });
+
+  it('are named in the directions', () => {
+    expect(legs.filter(({ route }) => route.stops.some((s, i) => isNatural(s) && !route.directions[i].includes(s.words))).map(l => l.name)).toEqual([]);
   });
 });
 
