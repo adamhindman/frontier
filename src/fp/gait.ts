@@ -79,11 +79,14 @@ export interface Effort {
   energy: number;    // 0 to 100
 }
 
+// Per second. Running from rest, heavy breathing starts after about 40 seconds.
+const WINDING = { running: 0.024, climbing: 0.024, wading: 0.012 };
+
 export function exertion(winded: number, dt: number, e: Effort): number {
   let gain = 0;
-  if (e.running) gain += 0.12;
-  if (e.moving && e.rise > 0.1) gain += Math.min(0.12, e.rise * 0.2);
-  if (e.wading) gain += 0.06;
+  if (e.running) gain += WINDING.running;
+  if (e.moving && e.rise > 0.1) gain += Math.min(WINDING.climbing, e.rise * WINDING.climbing * 5 / 3);
+  if (e.wading) gain += WINDING.wading;
   const recover = e.moving ? 0.05 : 0.15;
   const floor = Math.max(0, (25 - e.energy) / 25) * 0.6;
   return Math.max(floor, Math.min(1, winded + (gain > 0 ? gain : -recover) * dt));

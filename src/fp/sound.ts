@@ -133,7 +133,7 @@ export class Sound {
     gain.gain.setValueAtTime(0, at);
     if (out) {
       gain.gain.linearRampToValueAtTime(level, at + 0.07);
-      gain.gain.setTargetAtTime(0, at + length * 0.35, length * 0.25);
+      gain.gain.setTargetAtTime(0, at + length * 0.3, length * 0.2);
     } else {
       gain.gain.linearRampToValueAtTime(level, at + length * 0.7);
       gain.gain.linearRampToValueAtTime(0, at + length);
@@ -141,7 +141,7 @@ export class Sound {
     gain.connect(this.master);
     src.loop = true; // a long breath would run off the end of the noise
     src.start(at, Math.random() * 1.5);
-    src.stop(at + length * 1.6);
+    src.stop(at + length * 1.3);
   }
 
   // A short falling tone: the thud of a foot on hard ground.
@@ -265,7 +265,7 @@ export class Sound {
 
     // Breathing: faster and louder the more winded you are; unheard when calm.
     if (s.winded > 0.2 && now > this.nextBreath) {
-      this.breathLength = 3.2 - 2 * s.winded;
+      this.breathLength = 1.9 - 1.2 * s.winded; // panting when you're spent
       this.breathStart = now;
       this.nextBreath = now + this.breathLength;
       const level = (s.winded - 0.2) * 0.3, inhale = this.breathLength * 0.4;

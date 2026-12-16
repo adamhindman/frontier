@@ -57,8 +57,9 @@ describe('exertion', () => {
   };
 
   it('winds you running, and more so climbing', () => {
-    expect(after(5, { ...calm, running: true })).toBeGreaterThan(0.5);
-    expect(after(5, { ...calm, rise: 0.4 })).toBeGreaterThan(0.3);
+    expect(after(25, { ...calm, running: true })).toBeGreaterThan(0.5);
+    expect(after(25, { ...calm, rise: 0.4 })).toBeGreaterThan(0.3);
+    expect(after(30, { ...calm, running: true })).toBeLessThan(0.8); // not at once
     expect(after(5, calm)).toBe(0);
   });
 
