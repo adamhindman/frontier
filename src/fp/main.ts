@@ -23,6 +23,7 @@ import { createHud, type Label } from './hud';
 import { Journey } from './journey';
 import { RuinSites } from './ruinSites';
 import { Crossings } from './crossings';
+import { Paddling } from './paddling';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
@@ -244,7 +245,8 @@ function floorHeight(x: number, y: number) {
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
 }
 
-let paddleEffort = 0; // 0 to 1, for the paddle's stroke
+let paddleEffort = 0; // 0 to 1, how hard you're paddling
+const paddler = Object.assign(new Paddling(), { afloat: false });
 const velocity = { x: 0, y: 0 }; // metres per second, east and south
 const gait = new Gait();
 const body = new Body();
@@ -691,15 +693,31 @@ const held = (...codes: string[]) => (codes.some(c => keys.has(c)) ? 1 : 0);
 function move(dt: number) {
   const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
   const strafe  = held('KeyD') - held('KeyA');
-  yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
   const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0 && !onStone(player.x, player.y);
-  paddleEffort = paddling ? Math.min(1, Math.hypot(forward, strafe)) : 0;
+
+  if (paddling) {
+    // In a canoe, left and right steer it, and your view turns with it.
+    if (!paddler.afloat) paddler.launch(yaw, velocity.x, velocity.y);
+    paddler.afloat = true;
+    const busy = !!expedition.action;
+    const turn = held('ArrowLeft', 'KeyA') - held('ArrowRight', 'KeyD');
+    const topSpeed = settings.walkSpeed * expedition.travel(player.x, player.y, 0, false).speed;
+    const moved = paddler.update(dt, busy ? 0 : forward, busy ? 0 : turn, topSpeed);
+    yaw += moved.turned;
+    player.x += moved.dx / settings.metresPerTile;
+    player.y += moved.dy / settings.metresPerTile;
+    velocity.x = paddler.vx; velocity.y = paddler.vy;
+  } else {
+    paddler.afloat = false;
+    yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
+  }
+  paddleEffort = paddling && paddler.stroking ? 1 : 0;
 
   // Where you're trying to go, and how fast.
   const want = { x: 0, y: 0 };
-  if (forward || strafe) {
+  if (!paddling && (forward || strafe)) {
     const len = Math.hypot(forward, strafe);
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / len;
     const dy = (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / len;
@@ -717,12 +735,16 @@ function move(dt: number) {
     }
     want.x = dx * speed; want.y = dy * speed;
   }
-  // You take a moment to get going and to stop; a canoe glides on.
-  const pickUp = player.fly ? 4 : paddling ? (forward || strafe ? 1.2 : 0.5) : (forward || strafe ? 6 : 9);
+  // You take a moment to get going and to stop.
+  const pickUp = player.fly ? 4 : (forward || strafe ? 6 : 9);
   const ease = 1 - Math.exp(-dt * pickUp);
-  velocity.x += (want.x - velocity.x) * ease;
-  velocity.y += (want.y - velocity.y) * ease;
-  if (Math.hypot(velocity.x, velocity.y) > 0.01) {
+  if (!paddling) {
+    velocity.x += (want.x - velocity.x) * ease;
+    velocity.y += (want.y - velocity.y) * ease;
+  }
+  if (paddling) {
+    // Moved already, by the canoe.
+  } else if (Math.hypot(velocity.x, velocity.y) > 0.01) {
     const stepX = velocity.x * dt / settings.metresPerTile, stepY = velocity.y * dt / settings.metresPerTile;
     const blocked = (x: number, y: number) => !player.fly && !paddling &&
       (solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet) ||
@@ -739,7 +761,7 @@ function move(dt: number) {
   if (paddling) {
     if (terrain.sample(player.x, player.y).wet <= 0) {
       // Run aground: step out, and the canoe stays at the water's edge.
-      const said = expedition.beach(from.x, from.y, yaw);
+      const said = expedition.beach(from.x, from.y, paddler.heading);
       if (said) hud.say(said);
     } else if (!expedition.action) {
       // The river carries you, faster where it falls. Never onto the bank.
@@ -771,7 +793,7 @@ function move(dt: number) {
     sound.footstep(ground, (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1));
     leavePrint(ground);
   }
-  if (canoes.strokes !== strokesHeard) { strokesHeard = canoes.strokes; if (paddling) sound.stroke(); }
+  if (paddler.strokes !== strokesHeard) { strokesHeard = paddler.strokes; if (paddling) sound.stroke(); }
 
   const floor = floorHeight(player.x, player.y).eye;
   if (player.fly) {
@@ -853,8 +875,8 @@ function tick(now: number) {
   }
   canoes.update(expedition.canoes, settings.metresPerTile,
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
-    boat, camera.position, yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
-    paddleEffort, dt, clock);
+    boat, camera.position, boat === 'paddling' ? paddler.heading : yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
+    paddler, dt, clock);
   const surveying = isSurveying();
   const fov = surveying ? spyglassFov : settings.fov;
   if (Math.abs(camera.fov - fov) > 0.01) {

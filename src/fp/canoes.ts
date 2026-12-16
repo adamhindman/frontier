@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Canoe } from './expedition';
+import { PULL } from './paddling';
 
 const LENGTH = 4.8;     // metres
 const BEAM   = 0.86;
@@ -88,6 +89,40 @@ const PADDLE = mergeGeometries([
   new THREE.CylinderGeometry(0.018, 0.018, 1.35, 6),
   new THREE.BoxGeometry(0.17, 0.5, 0.02).translate(0, -0.85, 0),
 ])!;
+// What canoes.ts needs of a stroke (paddling.ts's Paddling).
+export interface Stroke { stroking: boolean; phase: number; side: 1 | -1; sweep: number; back: boolean }
+
+const WATER = -FREEBOARD;  // the surface, in the canoe's own frame
+const CATCH = SEAT_BACK - 1.05, RELEASE = SEAT_BACK + 0.1; // where the blade goes in and comes out
+const BLADE = 0.85;        // from the paddle's middle to the blade's
+const UP = new THREE.Vector3(0, 1, 0);
+
+// The paddle's place in the canoe's frame (bow towards -z, right +x): the
+// blade drawn back through the water from ahead of you to your hip, then
+// lifted clear and carried forward, turned edge-on to the air.
+function strokePose(s: Stroke) {
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const pulling = s.phase < PULL;
+  const t = pulling ? s.phase / PULL : (s.phase - PULL) / (1 - PULL);
+  const arc = Math.sin(Math.PI * t);
+  let reach = s.back ? 1 - t : t; // a back stroke runs the other way
+  if (!pulling) reach = 1 - reach;
+  const z = lerp(CATCH, RELEASE, reach);
+  const out = 0.55 + (pulling && s.sweep ? 0.4 * arc : 0); // a turning stroke sweeps wide
+  const blade = new THREE.Vector3(s.side * out, pulling ? WATER - 0.32 * arc ** 0.6 : WATER + 0.34 * arc ** 0.5, z);
+  // The top hand, high and a little outboard, ahead of the blade: the paddle
+  // stands nearly upright at your side.
+  const grip = new THREE.Vector3(s.side * 0.32, 0.95, z - 0.25);
+  const along = grip.sub(blade).normalize();
+  const quaternion = new THREE.Quaternion().setFromAxisAngle(along, pulling ? 0 : arc * Math.PI / 2)
+    .multiply(new THREE.Quaternion().setFromUnitVectors(UP, along));
+  return { position: blade.addScaledVector(along, BLADE), quaternion };
+}
+const REST = {
+  position: new THREE.Vector3(0.1, 0.04, SEAT_BACK - 0.6),
+  quaternion: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.15, Math.PI / 2)),
+};
+
 const TRESTLE = new THREE.CylinderGeometry(0.09, 0.09, 1.1, 7).rotateZ(Math.PI / 2);
 
 export class Canoes {
@@ -102,9 +137,7 @@ export class Canoes {
   private models = new Map<Canoe, THREE.Group>();
   private own = this.model(true);
   private paddle = new THREE.Mesh(PADDLE, this.wood);
-  private stroke = 0;
-  // Paddle strokes pulled so far, for the sound of each.
-  get strokes() { return Math.floor(this.stroke / (2 * Math.PI)); }
+  private resting = 1; // 1 with the paddle laid across the gunwales, 0 mid-stroke
 
   constructor() {
     this.own.rotation.order = 'YXZ'; // turn, then pitch and roll about the canoe's own axes
@@ -137,10 +170,10 @@ export class Canoes {
 
   // canoes: those on land, in tiles. ground(x, y) gives the height in metres
   // at a point in tiles. mode says where your own canoe is; eye is the
-  // camera, for placing it, and paddling how hard you're paddling (0 to 1).
+  // camera, for placing it; yaw the way it points; stroke where the paddle is.
   update(canoes: Canoe[], metresPerTile: number, ground: (x: number, y: number) => number,
     mode: 'none' | 'paddling' | 'carrying', eye: THREE.Vector3, yaw: number, waterHeight: number,
-    paddling: number, dt: number, clock: number) {
+    stroke: Stroke, dt: number, clock: number) {
     for (const [c, m] of this.models) {
       if (!canoes.includes(c) || (m.userData.finished as boolean) !== (c.built >= 1)) {
         this.group.remove(m);
@@ -173,16 +206,12 @@ export class Canoes {
       const sway = Math.sin(clock * 1.3) * 0.015;
       this.own.position.set(eye.x - Math.sin(yaw) * SEAT_BACK, waterHeight + FREEBOARD + sway, eye.z - Math.cos(yaw) * SEAT_BACK);
       this.own.rotation.set(Math.sin(clock * 0.8) * 0.01, yaw, Math.sin(clock * 1.1) * 0.02);
-      // A stroke on alternate sides while moving; otherwise the paddle lies in the bottom.
-      this.stroke += dt * paddling * 3.2;
-      if (paddling > 0.05) {
-        const phase = this.stroke % (2 * Math.PI), side = this.stroke % (4 * Math.PI) < 2 * Math.PI ? 1 : -1;
-        this.paddle.position.set(side * 0.45, 0.35, SEAT_BACK - 0.75 + Math.cos(phase) * 0.45);
-        this.paddle.rotation.set(-0.5 + Math.sin(phase) * 0.35, 0, side * 0.35);
-      } else {
-        this.paddle.position.set(0.18, -DEPTH + 0.06, SEAT_BACK - 1.1);
-        this.paddle.rotation.set(Math.PI / 2, 0, 0);
-      }
+      // Mid-stroke, the paddle is where the stroke has it; between strokes
+      // it settles across the gunwales in front of you.
+      this.resting += ((stroke.stroking ? 0 : 1) - this.resting) * (1 - Math.exp(-dt * (stroke.stroking ? 12 : 3)));
+      const pose = strokePose(stroke);
+      this.paddle.position.copy(pose.position).lerp(REST.position, this.resting);
+      this.paddle.quaternion.copy(pose.quaternion).slerp(REST.quaternion, this.resting);
     } else if (mode === 'carrying') {
       // Upside down on your shoulders, bow tipped up to see under: the hull
       // roofs the top of the view.
