@@ -163,6 +163,7 @@ function reckonRuins() {
 // lie: big when they're near, never smaller than legible.
 const pointersEl = document.getElementById('pointers')!;
 const POINTER_PX = { min: 14, max: 90, mileScale: 180 }; // height is mileScale / miles, clamped
+const POINTER_EDGE = 16; // px from the screen's edge when the ruins are out of view
 function updatePointers(surveying: boolean) {
   if (!surveying) pointing = [];
   pointing = pointing.filter(id => journey.places.some(p => p.id === id && p.known === 'rumoured'));
@@ -175,13 +176,28 @@ function updatePointers(surveying: boolean) {
     div.hidden = !guess;
     if (!guess) return;
     const dx = guess.x - player.x, dy = guess.y - player.y, d = Math.hypot(dx, dy) || 1;
-    const screen = camera.position.clone().add(new THREE.Vector3(dx / d * 1000, 0, dy / d * 1000)).project(camera);
-    if (screen.z > 1 || Math.abs(screen.x) > 1.1) { div.hidden = true; return; }
+    const ahead = camera.position.clone().add(new THREE.Vector3(dx / d * 1000, 0, dy / d * 1000));
+    const screen = ahead.clone().project(camera);
     const miles = d * MILES_PER_TILE;
     const h = Math.round(THREE.MathUtils.clamp(POINTER_PX.mileScale / miles, POINTER_PX.min, POINTER_PX.max));
-    div.style.borderWidth = `${h}px ${Math.round(h * 0.4)}px 0`;
-    div.style.left = `${(screen.x + 1) / 2 * innerWidth - h * 0.4}px`;
-    div.style.top = `${(1 - screen.y) / 2 * innerHeight - h - 6}px`;
+    const w = Math.round(h * 0.4);
+    div.style.borderWidth = `${h}px ${w}px 0`;
+    if (ahead.applyMatrix4(camera.matrixWorldInverse).z < 0 && Math.abs(screen.x) <= 1) {
+      // In view: over the horizon, pointing down at it.
+      div.style.transform = '';
+      div.style.left = `${(screen.x + 1) / 2 * innerWidth - w}px`;
+      div.style.top = `${(1 - screen.y) / 2 * innerHeight - h - 6}px`;
+      return;
+    }
+    // Out of view: at the edge of the screen on the side to turn towards,
+    // level with the horizon, pointing that way.
+    const right = ahead.x >= 0;
+    const level = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(1000)).project(camera);
+    const centreY = THREE.MathUtils.clamp((1 - level.y) / 2 * innerHeight, h, innerHeight - h);
+    const centreX = right ? innerWidth - POINTER_EDGE - h / 2 : POINTER_EDGE + h / 2;
+    div.style.transform = `rotate(${right ? -90 : 90}deg)`;
+    div.style.left = `${centreX - w}px`;
+    div.style.top = `${centreY - h / 2}px`;
   });
 }
 
