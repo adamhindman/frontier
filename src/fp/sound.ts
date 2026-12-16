@@ -107,24 +107,41 @@ export class Sound {
     src.start(at, Math.random() * 1.5, length + 0.05);
   }
 
-  // A breath in or out: soft, dark noise that swells and fades, its colour
-  // drifting from `from` to `to` Hz. No high hiss, or it rasps.
-  private breathe(at: number, length: number, level: number, from: number, to: number) {
+  // A breath in or out: air through an open mouth, so noise shaped by the
+  // throat's resonances (formants) like a whispered vowel: a "haah" out, a
+  // thinner, higher "hhih" in. Each breath varies a little.
+  private breathe(at: number, length: number, level: number, out: boolean) {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
-    const low = ctx.createBiquadFilter();
-    low.type = 'lowpass'; low.Q.value = 0.3;
-    low.frequency.setValueAtTime(from, at);
-    low.frequency.linearRampToValueAtTime(to, at + length);
-    const high = ctx.createBiquadFilter();
-    high.type = 'highpass'; high.frequency.value = 180; high.Q.value = 0.3;
     const gain = ctx.createGain();
+    const shift = rand(0.92, 1.08);
+    const formants: [number, number, number][] = out
+      ? [[650, 5, 1], [1150, 6, 0.55], [2500, 8, 0.2]]   // Hz, Q, loudness
+      : [[480, 5, 0.5], [1900, 7, 0.8], [2900, 9, 0.35]];
+    for (const [f, Q, g] of formants) {
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass'; band.Q.value = Q;
+      band.frequency.setValueAtTime(f * shift, at);
+      // Out-breaths sag as the lungs empty; in-breaths rise a little.
+      band.frequency.linearRampToValueAtTime(f * shift * (out ? 0.9 : 1.05), at + length);
+      const bandGain = ctx.createGain();
+      bandGain.gain.value = g * 2.5;
+      src.connect(band).connect(bandGain).connect(gain);
+    }
+    // Out: a quick push, then tailing off. In: drawn in, then cut short.
     gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(level, at + length * 0.4);
-    gain.gain.linearRampToValueAtTime(0, at + length);
-    src.connect(high).connect(low).connect(gain).connect(this.master);
-    src.start(at, Math.random() * 1.5, length + 0.05);
+    if (out) {
+      gain.gain.linearRampToValueAtTime(level, at + 0.07);
+      gain.gain.setTargetAtTime(0, at + length * 0.35, length * 0.25);
+    } else {
+      gain.gain.linearRampToValueAtTime(level, at + length * 0.7);
+      gain.gain.linearRampToValueAtTime(0, at + length);
+    }
+    gain.connect(this.master);
+    src.loop = true; // a long breath would run off the end of the noise
+    src.start(at, Math.random() * 1.5);
+    src.stop(at + length * 1.6);
   }
 
   // A short falling tone: the thud of a foot on hard ground.
@@ -252,8 +269,8 @@ export class Sound {
       this.breathStart = now;
       this.nextBreath = now + this.breathLength;
       const level = (s.winded - 0.2) * 0.3, inhale = this.breathLength * 0.4;
-      this.breathe(now, inhale, level * 0.6, 700, 1000);
-      this.breathe(now + inhale, this.breathLength * 0.5, level, 900, 550);
+      this.breathe(now, inhale, level * 0.5, false);
+      this.breathe(now + inhale, this.breathLength * 0.5, level, true);
     }
     this.breath = Math.min(1, (now - this.breathStart) / this.breathLength);
 
