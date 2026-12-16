@@ -133,10 +133,10 @@ const ROOTS_B = [
   'pur', 'puram', 'garh', 'nath', 'wadi', 'yoc',
 ];
 
-export function randomRuinName(): string {
-  const pick = <T>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
+export function randomRuinName(random: () => number = Math.random): string {
+  const pick = <T>(arr: T[]) => arr[Math.floor(random() * arr.length)];
   const cap  = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const a = pick(ROOTS_A), b = pick(ROOTS_B), r = Math.random();
+  const a = pick(ROOTS_A), b = pick(ROOTS_B), r = random();
   if (r < 0.55) return `${a}${b}`;          // compound: "Pachacamac"
   if (r < 0.85) return `${a} ${cap(b)}`;    // two words: "Huayna Tambo"
   return `${a}${pick(ROOTS_A).toLowerCase()} ${cap(b)}`; // "Pachainti Marca"

@@ -21,7 +21,8 @@ import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
-import { Journey } from './journey';
+import { Journey, type Arrival } from './journey';
+import { randomRuinName } from '../ruins';
 import { RuinSites } from './ruinSites';
 import { Crossings } from './crossings';
 import { Paddling } from './paddling';
@@ -38,8 +39,7 @@ import { SketchMap } from './mapView';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
 import { castToGround, canSee } from './sight';
-import { ALTERNATIVE, isModalOpen, showModal, showModalWithAlternative } from './modal';
-import { randomRuinName } from '../ruins';
+import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
 
 const EYE_HEIGHT = 1.7;
@@ -134,7 +134,7 @@ const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElem
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
-  rename: id => { void namePlace(id); },
+  edit: id => { void editPin(id); },
 }, sketch, sketchMap);
 
 // Notes in the journal of roughly where the nearest places you know lie,
@@ -342,11 +342,6 @@ function act(code: string) {
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
   if (code === 'KeyM') { hud.toggleMap(); return; }
   if (code === 'KeyK') { toggleMouseLook(); return; }
-  if (code === 'KeyE' && !player.fly) {
-    const ruin = journey.nameableAt(player.x, player.y);
-    if (ruin) void namePlace(ruin.id);
-    return;
-  }
   const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
@@ -391,33 +386,18 @@ function toggleLantern() {
   if (stats.worklightLantern > 0) stats.worklightOn = !stats.worklightOn;
 }
 
-// --- Naming places and completing quests ---
-async function namePlace(id: string) {
-  if (id.startsWith('pin_')) return editPin(id);
-  const place = journey.find(id);
-  if (!place || place.fixed || isModalOpen()) return;
-  const isRuin = id === 'capital' || id.startsWith('ruins_');
-  if (isRuin && place.known !== 'found') { hud.say('Reach the ruins to name them.'); return; }
-  const name = await ask({
-    title: id === 'capital' ? 'Name the ancient capital' : isRuin ? 'Name the ruins' : 'Rename this place',
-    text: [], confirm: 'Name it',
-    input: { value: place.name.startsWith('Nameless') ? '' : place.name, random: isRuin ? randomRuinName : undefined },
+// --- Reaching places on the quest ---
+async function reachQuestPlace(at: Arrival) {
+  const { stats } = expedition;
+  const left = at.isCapital ? 0 : journey.carvings(journey.places.find(p => p.name === at.name)!.id);
+  await ask({
+    title: at.isCapital ? 'The capital is found' : at.name,
+    text: [
+      at.isCapital ? `${at.name}, the ancient capital. Your name will be remembered with it.` : `You’ve reached the ruins of ${at.name}.`,
+      `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
+      ...(left > 0 ? ['Carvings among the stones may tell the way on. Search the ruins for them.'] : []),
+    ],
   });
-  if (!name) return;
-  const done = journey.name(id, name);
-  if (done) {
-    buildRuins(); // the next site now exists
-    const { stats } = expedition;
-    const left = journey.carvings(id) - journey.foundAt(id);
-    await ask({
-      title: done.isCapital ? 'The capital is found' : 'Quest complete',
-      text: [
-        done.isCapital ? `${done.name}. Your name will be remembered with it.` : `You named ${done.name}.`,
-        `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
-        ...(left > 0 ? ['Carvings among the stones may tell the way on. Search the ruins for them.'] : []),
-      ],
-    });
-  }
   persist();
 }
 
@@ -474,24 +454,15 @@ function ask(options: Parameters<typeof showModal>[0]) {
   return showModal(options);
 }
 
-// Rename a pin, or delete it after making sure.
+// Delete a pin, after making sure.
 async function editPin(id: string) {
   const pin = journey.find(id);
-  if (!pin || isModalOpen()) return;
-  keys.clear();
-  document.exitPointerLock();
-  const answer = await showModalWithAlternative({
-    title: 'Rename this pin', text: [], confirm: 'Save', alternative: 'Delete pin', input: { value: pin.name },
+  if (!pin || !id.startsWith('pin_') || isModalOpen()) return;
+  const sure = await ask({
+    title: `Delete “${pin.name}”?`, text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
   });
-  if (answer === ALTERNATIVE) {
-    const sure = await ask({
-      title: `Delete “${pin.name}”?`, text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
-    });
-    if (sure === null) return;
-    journey.removePin(id);
-  } else if (answer) {
-    journey.name(id, answer);
-  } else return;
+  if (sure === null) return;
+  journey.removePin(id);
   persist();
 }
 
@@ -544,9 +515,11 @@ async function dropPin() {
   const x = hit.x / settings.metresPerTile, y = hit.z / settings.metresPerTile;
   const s = terrain.sample(x, y);
   const biome = terrain.biomeOf(s).replace('_', ' ');
-  const suggestion = biome[0].toUpperCase() + biome.slice(1) + (s.elev > 0.76 ? ' peak' : '');
-  const name = await ask({ title: 'Name this place', text: ['A column of light will mark it, to steer by.'], confirm: 'Drop pin', input: { value: suggestion } });
-  if (name) { journey.addLandmark(x, y, name, expedition.stats.daysTraveled); persist(); }
+  // Named for the ground it marks.
+  const name = biome[0].toUpperCase() + biome.slice(1) + (s.elev > 0.76 ? ' peak' : '');
+  journey.addLandmark(x, y, name, expedition.stats.daysTraveled);
+  hud.say('You mark the spot with a pin. Click its column to delete it.');
+  persist();
 }
 
 // Names over the places in sight through the spyglass. No distances, and nothing
@@ -563,7 +536,7 @@ function labelsInView(): Label[] {
     const screen = at.clone().project(camera);
     if (screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1 || !canSee(camera.position, at, groundAt)) continue;
     labels.push({
-      id: p.id, text: p.name, editable: !p.fixed,
+      id: p.id, text: p.name, editable: p.id.startsWith('pin_'),
       x: (screen.x + 1) / 2 * innerWidth, y: (1 - screen.y) / 2 * innerHeight,
     });
   }
@@ -849,7 +822,9 @@ function move(dt: number) {
     player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
     const tilesMoved = Math.hypot(player.x - from.x, player.y - from.y);
     expedition.update(dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
-    journey.update(player.x, player.y).forEach(hud.say);
+    const reached = journey.update(player.x, player.y);
+    reached.said.forEach(hud.say);
+    if (reached.arrived) void reachQuestPlace(reached.arrived);
     sketch.record(player.x, player.y);
     arrive();
     if (expedition.dead) die();

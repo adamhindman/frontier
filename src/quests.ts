@@ -82,12 +82,13 @@ export class QuestManager {
 
 // --- Built-in quest type: find_and_name ---
 // data: { pinId: string }
-// Completes when 'pin_renamed' fires for that pinId.
+// Completes when 'pin_renamed' or 'place_reached' fires for that pinId (the
+// name is from when places were named by hand; now reaching them is enough).
 
 registerQuestType('find_and_name', {
   checkComplete(quest, event) {
     return (
-      event.type === 'pin_renamed' &&
+      (event.type === 'pin_renamed' || event.type === 'place_reached') &&
       event.payload.pinId === quest.data.pinId
     );
   },

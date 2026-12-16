@@ -29,7 +29,7 @@ export interface Label { id: string; text: string; x: number; y: number; editabl
 export interface HudControls {
   act(code: string): void; // same codes as the keyboard
   pause(): void;
-  rename(placeId: string): void;
+  edit(pinId: string): void;
 }
 
 // A compass card: N, E, S, W and ticks, drawn around (0, 0).
@@ -65,7 +65,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const campfire = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
@@ -175,9 +175,6 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
       canoe(CANOE_LABELS[option], grounded ?? expedition.canoeRefusal(s.x, s.y));
-      const ruin = s.flying ? null : journey.nameableAt(s.x, s.y);
-      $('name').hidden = !ruin;
-      if (ruin) $('name').querySelector('span')!.textContent = ruin.id === 'capital' ? 'Name the capital' : 'Name these ruins';
       $('lantern').hidden = stats.worklightLantern <= 0;
       $('lantern').classList.toggle('active', stats.worklightOn);
       if (!$('journal').hidden) fillJournal();
@@ -219,7 +216,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         if (!el) {
           el = document.createElement(l.editable ? 'button' : 'div');
           el.className = 'label';
-          if (l.editable) { el.title = 'Rename'; el.addEventListener('click', () => controls.rename(l.id)); }
+          if (l.editable) { el.title = 'Delete'; el.addEventListener('click', () => controls.edit(l.id)); }
           $('labels').append(el);
           labels.set(l.id, el);
         }

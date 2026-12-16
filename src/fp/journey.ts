@@ -6,7 +6,7 @@ import { ARTIFACTS, type ArtifactDef } from '../artifacts';
 import type { PlayerStats } from '../playerStats';
 import { QuestManager, type Quest } from '../quests';
 import {
-  CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, type Tile,
+  CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, randomRuinName, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
 import { randomFrom, type Landmark } from './landmarks';
@@ -41,7 +41,7 @@ export const CAPITAL_LEG_MILES = 80;
 const ROUTE_TRIALS = 25; // sites for the first ruins to try writing directions to
 
 const FIND_RADIUS_TILES = 7;    // close enough to have found the ruins
-const NAME_RADIUS_TILES = 14;   // capital: anywhere in its sprawl
+const CAPITAL_FIND_TILES = 14;  // the capital: anywhere in its sprawl
 
 // Artifacts whose effects exist in first person so far.
 const WORKING_ARTIFACTS = ['night_boots', 'worklight_lantern'];
@@ -58,11 +58,8 @@ export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]
 // of `total`, with a gap in `text` for each one not yet read.
 export interface Letter { title: string; text: string[]; isDone: boolean; carvings?: { found: number; total: number; at: string } }
 
-export interface Completion {
-  title: string;
-  name: string;
-  isCapital: boolean;
-}
+// What reaching a place on the quest comes to.
+export interface Arrival { name: string; isCapital: boolean }
 
 // What reading a carving tells you.
 export interface Reading {
@@ -113,6 +110,12 @@ export class Journey {
     this.read = new Set(save?.read ?? []);
     if (save) {
       this.quests.restore(save.quests);
+      // Places from when you named them by hand, left unnamed.
+      for (const p of this.places) {
+        if (p.name === 'Nameless ruins' || p.name === 'Nameless capital') p.name = this.nameFor(p.id);
+      }
+      // Places reached but never named, from when naming finished a quest.
+      for (const p of this.places) if (p.known === 'found') this.quests.notify('place_reached', { pinId: p.id });
       // Games saved before carvings had every letter handed over whole.
       if (!save.read) {
         for (let i = 0; i < RUINS_IN_CHAIN; i++) {
@@ -162,7 +165,7 @@ export class Journey {
     const text = this.routes[leg]?.directions ?? [
       `${isCapital ? 'The capital is' : 'The ruins are'} ${formatApproxLocation(milesBetween(origin, goal), bearingOf(goal.tileX - origin.tileX, goal.tileY - origin.tileY)).replace('About', 'about')} of {from}.`,
     ];
-    const fromName = !from ? 'camp' : from.name.startsWith('Nameless') ? 'these ruins' : from.name;
+    const fromName = from?.name ?? 'camp';
     return text.map(t => t.replace('{from}', fromName));
   }
 
@@ -176,7 +179,7 @@ export class Journey {
     return {
       title, isDone,
       text: this.stages(leg).map((t, k) => this.read.has(`${at}:${k}`) ? t : UNREAD),
-      carvings: { found: this.foundAt(at), total, at: this.find(at)?.name.startsWith('Nameless') === false ? this.find(at)!.name : 'the ruins' },
+      carvings: { found: this.foundAt(at), total, at: this.find(at)?.name ?? 'the ruins' },
     };
   }
 
@@ -242,37 +245,32 @@ export class Journey {
 
   find(id: string): Place | undefined { return this.places.find(p => p.id === id); }
 
-  // Notices ruins the player has walked up to. Returns messages.
-  update(x: number, y: number): string[] {
+  // Notices places the player has walked up to: messages to show, and the
+  // quest place reached, if any.
+  update(x: number, y: number): { said: string[]; arrived: Arrival | null } {
     const here = { tileX: x, tileY: y };
     const tilesTo = (t: Tile) => Math.hypot(t.tileX - here.tileX, t.tileY - here.tileY);
-    const messages: string[] = [];
-    if (!this.find('capital') && tilesTo(this.capital) <= CAPITAL_REVEAL_RADIUS_TILES) {
-      messages.push(this.spot('capital')!);
-    }
+    const said: string[] = [];
+    let arrived: Arrival | null = null;
+    if (!this.find('capital') && tilesTo(this.capital) <= CAPITAL_REVEAL_RADIUS_TILES) said.push(this.spot('capital')!);
     for (const place of this.places) {
-      if (place.known === 'found' || tilesTo(place) > this.nameRadius(place)) continue;
+      if (place.known === 'found' || tilesTo(place) > (place.id === 'capital' ? CAPITAL_FIND_TILES : FIND_RADIUS_TILES)) continue;
       place.known = 'found';
-      if (place.id !== 'capital') messages.push('You’ve reached the nameless ruins.');
+      const questFor = this.activeQuests.some(q => q.data.pinId === place.id);
+      this.quests.notify('place_reached', { pinId: place.id });
+      if (questFor) arrived = { name: place.name, isCapital: place.id === 'capital' };
+      else if (place.id !== 'capital') said.push(`You’ve reached ${place.name}.`);
     }
-    return messages;
-  }
-
-  private nameRadius(place: Place) { return place.id === 'capital' ? NAME_RADIUS_TILES : FIND_RADIUS_TILES; }
-
-  // An unnamed ruin the player is standing in, if any.
-  nameableAt(x: number, y: number): Place | null {
-    return this.activeQuests
-      .map(q => this.find(q.data.pinId as string))
-      .find(p => p && Math.hypot(p.tileX - x, p.tileY - y) <= this.nameRadius(p)) ?? null;
+    return { said, arrived };
   }
 
   // The player has seen a site from afar. Returns a message the first time.
   spot(id: string): string | null {
     const place = this.find(id);
     if (id === 'capital' && !place) {
-      this.addQuest('quest_capital', 'Name the ancient capital', this.addPlace(id, this.capital, 'Nameless capital', 'spotted'));
-      return 'A vast ruined city. The ancient capital!';
+      const name = this.nameFor(id);
+      this.addQuest('quest_capital', 'Reach the ancient capital', this.addPlace(id, this.capital, name, 'spotted'));
+      return `A vast ruined city. The ancient capital! You call it ${name}.`;
     }
     if (place?.known !== 'rumoured') return null;
     place.known = 'spotted';
@@ -297,24 +295,21 @@ export class Journey {
     return true;
   }
 
-  // Names a place. If that finishes a quest, returns what to show for it.
-  name(id: string, name: string): Completion | null {
-    const place = this.find(id);
-    if (!place || place.fixed) return null;
-    place.name = name;
-    this.completed = null;
-    this.quests.notify('pin_renamed', { pinId: id, newName: name });
-    const quest = this.completed as Quest | null;
-    if (!quest) return null;
-
-    return { title: quest.title, name, isCapital: !quest.id.startsWith('quest_ruins_') };
-  }
-
   // ── Internals ──
 
   private reveal(index: number) {
-    const place = this.addPlace(`ruins_${index}`, this.ruins[index], 'Nameless ruins', 'rumoured');
-    this.addQuest(`quest_ruins_${index}`, 'Find and name the ruins', place);
+    const place = this.addPlace(`ruins_${index}`, this.ruins[index], this.nameFor(`ruins_${index}`), 'rumoured');
+    this.addQuest(`quest_ruins_${index}`, `Find ${place.name}`, place);
+  }
+
+  // A name for a place on the quest, the same every game with this seed and
+  // never one already used.
+  private nameFor(id: string): string {
+    const taken = new Set(this.places.filter(p => p.id !== id).map(p => p.name));
+    for (let n = 0; ; n++) {
+      const name = randomRuinName(randomFrom(`${this.seed}:${id}:name:${n}`));
+      if (!taken.has(name)) return name;
+    }
   }
 
   private addQuest(id: string, title: string, place: Place) {
