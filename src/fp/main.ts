@@ -144,18 +144,14 @@ function takeBearings(where: string, at: string | null) {
   if (sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`)) hud.say('You take your bearings. They’re in your journal (Q).');
 }
 
-// From high ground you make out ruins you've yet to find, if nothing's in the
-// way and they're within sight, though not just where: a ? on your map.
-const RUINS_GLIMPSED = 6; // metres above the ground, for ruins not built yet
-function glimpseRuins() {
-  let seen = false;
+// From high ground you judge roughly where the ruins you're looking for lie,
+// however far off or hidden: a ? on your map, a way out for the lost.
+function reckonRuins() {
+  let marked = false;
   for (const p of journey.places) {
-    if (p.known !== 'rumoured') continue;
-    const at = ruins.peak(p.id) ?? groundPoint(p.tileX, p.tileY).add(new THREE.Vector3(0, RUINS_GLIMPSED, 0));
-    if (at.distanceTo(camera.position) > sightRange() || !canSee(camera.position, at, groundAt)) continue;
-    if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) seen = true;
+    if (p.known === 'rumoured' && sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) marked = true;
   }
-  if (seen) hud.say('Far off, you make out what might be ruins. You mark them on your map (Q).');
+  if (marked) hud.say('From up here, you reckon roughly where the ruins lie, and mark a ? on your map (Q).');
 }
 
 // The known place you're at, if any, so arriving at one takes your bearings.
@@ -323,7 +319,7 @@ function act(code: string) {
       sketch.survey(x, y);
       if (isLookout(x, y, (a, b) => terrain.sample(a, b).height)) {
         takeBearings('from high ground', null);
-        glimpseRuins();
+        reckonRuins();
       }
     }
   }

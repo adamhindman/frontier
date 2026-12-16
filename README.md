@@ -34,7 +34,7 @@ You walk with a stride: your head rises and sways with each step, you take a mom
 
 ## Finding your way
 
-Your journal (Q) has a sketch map that draws itself as you go: the country near the path you've walked, wider around each place you surveyed from (marked with an x), and the places you know. Drag to move it, scroll to zoom. If you're lost, climb to a hilltop and survey, or reach a place you know: you take your bearings, and the journal notes roughly which way and how far the nearest places you know lie. A hilltop is anywhere higher than all the ground for about a hundred metres around. From one, if ruins you're looking for are within sight with no hill in the way, you make them out far off and mark a ? on your map about where they are: off by a sixth of the distance or so, nearer the closer you look from.
+Your journal (Q) has a sketch map that draws itself as you go: the country near the path you've walked, wider around each place you surveyed from (marked with an x), and the places you know. Drag to move it, scroll to zoom. If you're lost, climb to a hilltop and survey, or reach a place you know: you take your bearings, and the journal notes roughly which way and how far the nearest places you know lie. A hilltop is anywhere higher than all the ground for about a hundred metres around. From one, you also reckon roughly where the ruins you're looking for lie, however far off, and mark a ? on your map: off by a sixth of the distance or so, and nearer each time you look from closer.
 
 ## The world
 
