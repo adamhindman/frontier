@@ -10,7 +10,6 @@ export interface Block {
   w: number; d: number;   // footprint
   y0: number; y1: number; // bottom and top
   round?: boolean;        // draw as a column
-  reach?: number;         // metres beyond its edge you can still stand on it, as between stepping stones
 }
 
 interface Entry { blocks: Block[]; x: number; z: number; radius: number }
@@ -37,7 +36,7 @@ export class Solids {
   floorAt(x: number, z: number, feet: number): number | null {
     let best: number | null = null;
     for (const b of this.near(x, z)) {
-      if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, b.reach ?? 0)) best = b.y1;
+      if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
     }
     return best;
   }

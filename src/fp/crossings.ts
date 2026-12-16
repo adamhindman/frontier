@@ -83,15 +83,16 @@ export function crossingsNear(terrain: Terrain, x: number, y: number, radius: nu
   return found;
 }
 
-// The stones of a crossing, in world metres. `surface` is the water's surface
-// where there's water, else the ground; `ground` is the ground or riverbed.
-export function crossingBlocks(c: Crossing, metresPerTile: number, surface: (x: number, z: number) => number, ground: (x: number, z: number) => number): Block[] {
+// A crossing in world metres: `solid`, an unseen walkway you stand on, and
+// `stones`, what you see of it: a few stones left of an old path, staggered
+// and some gone. `surface` is the water's surface where there's water, else
+// the ground; `ground` is the ground or riverbed.
+export function crossingBlocks(c: Crossing, metresPerTile: number, surface: (x: number, z: number) => number, ground: (x: number, z: number) => number): { solid: Block[]; stones: Block[] } {
   const rand = randomFrom(c.id), jitter = (n: number) => (rand() - 0.5) * 2 * n;
   const ax = c.a.x * metresPerTile, az = c.a.y * metresPerTile;
   const len = Math.hypot(c.b.x - c.a.x, c.b.y - c.a.y) * metresPerTile;
   const dx = (c.b.x - c.a.x) * metresPerTile / len, dz = (c.b.y - c.a.y) * metresPerTile / len;
   const rot = Math.atan2(dx, dz); // a block's depth runs along the crossing
-  const blocks: Block[] = [];
   // No stone stands more than RISE above its neighbour, so a steep bank is
   // climbed in steps, either way.
   const even = (tops: number[]) => {
@@ -99,18 +100,25 @@ export function crossingBlocks(c: Crossing, metresPerTile: number, surface: (x: 
     for (let i = tops.length - 2; i >= 0; i--) tops[i] = Math.max(tops[i], tops[i + 1] - RISE);
     return tops;
   };
-  // Stepping stones a stride apart, each set a little askew. Close enough
-  // that you can't fall between them.
-  const SPACING = 1.05, n = Math.ceil(len / SPACING);
-  const at = [...Array(n)].map((_, i) => {
-    const along = (i + 0.5) * len / n, side = jitter(0.15);
-    return { x: ax + dx * along - dz * side, z: az + dz * along + dx * side };
-  });
-  const tops = even(at.map(p => surface(p.x, p.z) + 0.22 + jitter(0.05)));
-  at.forEach(({ x, z }, i) => blocks.push({
-    x, z, rot: rot + jitter(0.35), w: 0.95 + jitter(0.1), d: 0.85, y0: ground(x, z) - 1, y1: tops[i], round: rand() < 0.6, reach: 0.3,
-  }));
-  return blocks;
+  // The walkway: a strip of segments a metre long, end to end.
+  const WIDE = 1.6, n = Math.ceil(len / 1);
+  const at = [...Array(n)].map((_, i) => ({ x: ax + dx * (i + 0.5) * len / n, z: az + dz * (i + 0.5) * len / n }));
+  const tops = even(at.map(p => surface(p.x, p.z) + 0.22));
+  const solid: Block[] = at.map(({ x, z }, i) => ({ x, z, rot, w: WIDE, d: len / n + 0.05, y0: ground(x, z) - 1, y1: tops[i] })); // overlapping, so there's no seam to drop through
+  // The stones: one every couple of strides, either side of the line in
+  // turn, set askew, with a quarter of them gone. Never the first or last,
+  // so the path still shows where it starts.
+  const stones: Block[] = [];
+  const GAP = 1.8, m = Math.max(2, Math.round(len / GAP));
+  for (let i = 0; i < m; i++) {
+    if (i > 0 && i < m - 1 && rand() < 0.25) continue;
+    const along = (i + 0.5) * len / m + jitter(0.25), side = (i % 2 ? 1 : -1) * 0.4 + jitter(0.12);
+    const x = ax + dx * along - dz * side, z = az + dz * along + dx * side;
+    const top = tops[Math.min(n - 1, Math.max(0, Math.floor(along / (len / n))))] + jitter(0.04);
+    const size = 0.75 + rand() * 0.35;
+    stones.push({ x, z, rot: rot + jitter(0.6), w: size, d: size * (0.75 + rand() * 0.3), y0: ground(x, z) - 1, y1: top, round: rand() < 0.6 });
+  }
+  return { solid, stones };
 }
 
 const NEAR_TILES = 360;   // crossings are built within this many tiles
@@ -136,11 +144,11 @@ export class Crossings {
       const crossing = crossingIn(this.terrain, cx, cy);
       let mesh: THREE.Mesh | null = null;
       if (crossing) {
-        const blocks = crossingBlocks(crossing, metresPerTile, surface, ground);
-        mesh = meshOf(blocks, randomFrom(crossing.id), this.material);
+        const { solid, stones } = crossingBlocks(crossing, metresPerTile, surface, ground);
+        mesh = meshOf(stones, randomFrom(crossing.id), this.material);
         this.group.add(mesh);
         const mx = (crossing.a.x + crossing.b.x) / 2 * metresPerTile, mz = (crossing.a.y + crossing.b.y) / 2 * metresPerTile;
-        this.solids.add(crossing.id, mx, mz, blocks);
+        this.solids.add(crossing.id, mx, mz, solid);
       }
       this.cells.set(`${cx},${cy}`, { crossing, mesh });
     }

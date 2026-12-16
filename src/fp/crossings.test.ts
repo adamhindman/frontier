@@ -28,7 +28,7 @@ describe('crossings', () => {
       const surface = (x: number, z: number) => { const s = t.sample(x / M, z / M); return s.wet > 0 ? s.waterLevel : s.height; };
       const ground = (x: number, z: number) => t.sample(x / M, z / M).height;
       const solids = new Solids();
-      solids.add(c.id, (c.a.x + c.b.x) / 2 * M, (c.a.y + c.b.y) / 2 * M, crossingBlocks(c, M, surface, ground));
+      solids.add(c.id, (c.a.x + c.b.x) / 2 * M, (c.a.y + c.b.y) / 2 * M, crossingBlocks(c, M, surface, ground).solid);
       bad.push(...walk(solids, c, t, surface), ...walk(solids, { ...c, a: c.b, b: c.a }, t, surface));
     }
     expect(bad).toEqual([]);
