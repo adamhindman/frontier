@@ -33,7 +33,7 @@ export const BIOMES: Record<Biome, BiomeProperties> = {
   beach:         { color: '#c8a86e', elevMin: 0.38, elevMax: 0.42, speedMultiplier: 0.85, baseResources: { timber: 2 }, energyDrainPerTile: 0.09 },
   // Land biomes
   plains:        { color: '#6aaa38', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 1.00, baseResources: { timber: 2 }, energyDrainPerTile: 0.075 },
-  forest:        { color: '#2d6b1e', elevMin: 0.42, elevMax: 0.68, speedMultiplier: 0.70, baseResources: { timber: 9 }, energyDrainPerTile: 0.10 },
+  forest:        { color: '#2d6b1e', elevMin: 0.42, elevMax: 0.68, speedMultiplier: 0.85, baseResources: { timber: 9 }, energyDrainPerTile: 0.10 },
   swamp:         { color: '#4a6b3a', elevMin: 0.42, elevMax: 0.48, speedMultiplier: 0.40, baseResources: { timber: 5 }, energyDrainPerTile: 0.16 },
   desert:        { color: '#c8a035', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 0.75, baseResources: { timber: 0 }, energyDrainPerTile: 0.13 },
   hills:         { color: '#8a7048', elevMin: 0.55, elevMax: 0.68, speedMultiplier: 0.66, baseResources: { timber: 3 }, energyDrainPerTile: 0.14 },

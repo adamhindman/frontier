@@ -375,6 +375,7 @@ function act(code: string) {
     refusal = expedition.startSurvey(x, y);
     if (!refusal) {
       spyglassFov = SPYGLASS_FOV;
+      pitch = 0; // raise the glass to the horizon, wherever you were looking
       sketch.survey(x, y);
       if (isLookout(x, y, (a, b) => terrain.sample(a, b).height)) {
         takeBearings('from high ground', null);
