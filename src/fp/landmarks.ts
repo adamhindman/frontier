@@ -63,6 +63,9 @@ export const LIBRARY = {
     door:   'a grassy burial mound with a stone doorway',
     ringed: 'a burial mound ringed with standing stones',
   } },
+  erratic: { reach: 'mid', height: 8, radius: 2, maxSlope: 0.18, variants: {
+    red: 'a lone giant boulder of strange red rock',
+  } },
   fallen_head: { reach: 'mid', height: 7.5, radius: 2, maxSlope: 0.18, variants: {
     side: 'a giant stone head lying on its side, half buried',
   } },
@@ -90,16 +93,13 @@ export const LIBRARY = {
   holed_stone: { reach: 'near', height: 3.4, variants: {
     ring: 'a standing stone disc',
   } },
-  rune_rock: { reach: 'near', height: 3.4, variants: {
-    runes: 'a boulder covered in runes',
-  } },
   toppled_statue: { reach: 'near', height: 4.6, radius: 3, maxSlope: 0.15, variants: {
     fallen: 'a toppled statue, broken in pieces',
   } },
-  house: { reach: 'near', height: 5.6, heights: { beehive: 4.4, longhouse: 4.2 }, radius: 2, maxSlope: 0.15, variants: {
+  house: { reach: 'near', height: 5.6, heights: { round: 4.4, longhouse: 4.2 }, radius: 2, maxSlope: 0.15, variants: {
     roofless:  'a roofless stone house, its gables still standing',
-    beehive:   'a round stone hut shaped like a beehive',
-    longhouse: 'a long low stone house with a roof of turf',
+    round:     'a round stone hut',
+    longhouse: 'a long stone house with a turf roof',
   } },
   well: { reach: 'near', height: 1.2, maxSlope: 0.15, variants: {
     old: 'an ancient stone well',

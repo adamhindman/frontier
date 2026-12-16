@@ -9,7 +9,7 @@ import { turn } from './solids';
 
 const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
 // Carvings are the stone's own grey, only darker, cut almost flush.
-const CUT = '#5f5f5a', CUT_ROCK = '#5f5446';
+const CUT = '#5f5f5a';
 const WOOD = '#6b5238', PLANK = '#7d6244', BONE = '#ddd5c0', DEADWOOD = '#d9d3c6', MOSS = '#5c6b3f';
 
 const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
@@ -199,6 +199,14 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; menhir(b, Math.cos(a) * 17, Math.sin(a) * 14, 2 + (i * 5 % 3) * 0.3, -a); }
     },
   },
+  erratic: {
+    red(b) {
+      // Carried here by ice long ago: nothing like the rock around it.
+      b.rock(0, 3.4, 0, 6.2, 4.6, 5.2, '#9a5a4e', 0.14);
+      b.rock(4.8, 0.6, 3.6, 1.6, 1.2, 1.4, '#8d5246', 0.2).rock(-5, 0.4, -3, 1.1, 0.8, 1, '#9a5a4e', 0.2);
+      b.wall(0, 0, 10, 8.4, 7);
+    },
+  },
   fallen_head: {
     side(b) {
       b.posed([0, 1.4, 0], [0.15, 0.3, Math.PI / 2 - 0.1], () => face(b, 6.3));
@@ -225,26 +233,11 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 3.8, 0.9, 3);
     },
   },
-  rune_rock: {
-    runes(b) {
-      const rx = 2.8, ry = 2.3, rz = 2.1, cy = 1.1;
-      b.rock(0, cy, 0, rx, ry, rz, ROCK, 0.05);
-      for (const s of [-1, 1]) for (let row = 0; row < 4; row++) for (let i = 0; i < 6; i++) {
-        const x = (i - 2.5) * 0.62, y = cy + 1.15 - row * 0.62, inside = 1 - (x / rx) ** 2 - ((y - cy) / ry) ** 2;
-        if (inside < 0.15 || (row * 5 + i * 2) % 7 === 0) continue;
-        const z = s * rz * Math.sqrt(inside);
-        const slant = [0, 0.6, -0.6, 0.35][(row + i * 3) % 4];
-        b.add(new THREE.BoxGeometry(0.08, 0.48, 0.05).translate(x, y, z), CUT_ROCK, 0.05);
-        b.add(new THREE.BoxGeometry(0.08, 0.3, 0.05).rotateZ(slant + 0.8).translate(x + 0.1, y + 0.05, z), CUT_ROCK, 0.05);
-      }
-      b.wall(0, 0, 5, 3.8, 3);
-    },
-  },
   toppled_statue: {
     fallen(b) {
-      // Lying on its back, its head rolled away, an arm and chunks broken off.
+      // Lying on its back, its head (worn smooth) rolled away, an arm and chunks broken off.
       b.posed([0, 1.3, 7], [-Math.PI / 2, 0, 0.1], () => figure(b, 22));
-      b.posed([3.5, 1.6, -16.5], [-Math.PI / 2 + 0.4, 0.7, 0.35], () => face(b, 2.3));
+      b.posed([3.5, 1.4, -16.5], [0.4, 0.7, 0.35], () => { b.rock(0, 0, 0, 1.9, 1.8, 2.4, PALE, 0.06, 2); });
       b.limb([[8, 0.9, -1], [9.5, 1, -6.5], [10.2, 0.9, -9]], [1.15, 1, 0.85], PALE, 8, 0.1);
       for (const [x, z, r] of [[-6, -6, 1.3], [5.5, 4, 0.9], [-4, 10, 1], [8, -13, 0.8], [-7.5, -14, 1.1]]) b.rock(x, 0.2, z, r * 1.2, r, r, PALE, 0.25);
       b.wall(0, -2, 6, 18, 3).wall(3.5, -16.5, 4.6, 4.6, 3).wall(9.2, -5, 2.4, 8, 1.6);
@@ -264,21 +257,17 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       }
       b.wall(0, -D / 2, W, T, H);
     },
-    beehive(b) {
-      b.add(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(3.4, 4.6, 3.4).translate(0, -0.2, 0), '#8b8b86', 0.16);
-      for (let i = 1; i < 8; i++) {
-        const y = i * 0.55 - 0.2, r = 3.42 * Math.sqrt(Math.max(0, 1 - ((y + 0.2) / 4.6) ** 2));
-        b.add(new THREE.TorusGeometry(r, 0.07, 3, 18).rotateX(Math.PI / 2).translate(0, y, 0), DARK, 0.1);
-      }
-      b.drum(0, -0.6, 0, 3.5, 3.5, 0.6, '#8b8b86', 14);
-      b.box(0, -0.2, 3.05, 1.1, 1.8, 0.8, SHADOW, false);
-      b.wall(0, 0, 6, 6, 3.5);
+    round(b) {
+      b.drum(0, -0.6, 0, 3.2, 3.1, 3.2, '#8b8b86', 16);
+      b.drum(0, 2.5, 0, 3.6, 0.25, 1.9, DARK, 16);
+      b.box(0, -0.2, 3.0, 1.1, 1.8, 0.4, SHADOW, false);
+      b.wall(0, 0, 6, 6, 2.6);
     },
     longhouse(b) {
       const L = 14, D = 6;
       b.box(0, -0.5, 0, L, 2.6, D, STONE);
       const roof = new THREE.Shape([new THREE.Vector2(-D / 2 - 0.5, 0), new THREE.Vector2(D / 2 + 0.5, 0), new THREE.Vector2(0, 2.3)]);
-      b.add(new THREE.ExtrudeGeometry(roof, { depth: L + 0.6, bevelEnabled: false }).translate(0, 0, -(L + 0.6) / 2).rotateY(Math.PI / 2).translate(0, 1.9, 0), '#6b7a45', 0.2);
+      b.add(new THREE.ExtrudeGeometry(roof, { depth: L + 0.6, bevelEnabled: false }).translate(0, 0, -(L + 0.6) / 2).rotateY(Math.PI / 2).translate(0, 1.9, 0), '#3b4423', 0.2);
       b.box(2, -0.2, D / 2, 1.2, 1.9, 0.12, SHADOW, false);
       b.drum(-4.5, 3.4, 0, 0.35, 0.3, 0.8, STONE, 6);
       b.wall(0, 0, L, D, 3);
