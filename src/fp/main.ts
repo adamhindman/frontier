@@ -129,7 +129,7 @@ const sketch = new Sketch(save?.sketch);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces);
 const hud = createHud(expedition, journey, {
-  act: code => { if (player.fly && !['KeyQ', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
+  act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   rename: id => { void namePlace(id); },
 }, sketch, sketchMap);
@@ -141,7 +141,7 @@ function takeBearings(where: string, at: string | null) {
   const lines = bearings(player.x, player.y, places, at);
   if (!lines.length) return;
   const day = Math.floor(expedition.stats.daysTraveled) + 1;
-  if (sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`)) hud.say('You take your bearings. They’re in your journal (Q).');
+  if (sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`)) hud.say('You take your bearings. They’re under your map (M).');
 }
 
 // From high ground you judge roughly where the ruins you're looking for lie,
@@ -156,7 +156,7 @@ function reckonRuins() {
     if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) marked = true;
     pointing.push(p.id);
   }
-  if (marked) hud.say('From up here, you reckon roughly where the ruins lie, and mark a ? on your map (Q).');
+  if (marked) hud.say('From up here, you reckon roughly where the ruins lie, and mark a ? on your map (M).');
 }
 
 // Triangles pointing down at the horizon towards where you reckon the ruins
@@ -329,7 +329,8 @@ function act(code: string) {
   if (code === 'KeyT') { milesCounted = 0; return; }
   if (code === 'KeyL') { toggleLantern(); return; }
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
-  if (code === 'KeyM') { toggleMouseLook(); return; }
+  if (code === 'KeyM') { hud.toggleMap(); return; }
+  if (code === 'KeyK') { toggleMouseLook(); return; }
   if (code === 'KeyE' && !player.fly) {
     const ruin = journey.nameableAt(player.x, player.y);
     if (ruin) void namePlace(ruin.id);
@@ -574,8 +575,8 @@ async function newGame() {
   location.href = `${location.pathname}?seed=${encodeURIComponent(world)}`;
 }
 
-// Looking around: hold any mouse button on the world and drag. M captures the
-// mouse instead, so it looks without dragging, until M or Esc.
+// Looking around: hold any mouse button on the world and drag. K captures the
+// mouse instead, so it looks without dragging, until K or Esc.
 const view = renderer.domElement;
 const DRAG_LOOK = 0.004, FREE_LOOK = 0.0022; // radians per pixel
 const TURN_SPEED = 1.9;                       // radians per second, arrow keys
@@ -588,7 +589,7 @@ function look(e: MouseEvent, sensitivity: number) {
 function toggleMouseLook() {
   if (document.pointerLockElement) document.exitPointerLock();
   // Browsers refuse a new capture for a moment after Esc.
-  else Promise.resolve(view.requestPointerLock()).catch(() => hud.say('Press M again to capture the mouse.'));
+  else Promise.resolve(view.requestPointerLock()).catch(() => hud.say('Press K again to capture the mouse.'));
 }
 view.addEventListener('pointerdown', e => {
   view.setPointerCapture(e.pointerId);

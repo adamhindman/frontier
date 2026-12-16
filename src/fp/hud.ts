@@ -65,7 +65,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const campfire = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['name', 'KeyE']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
@@ -95,8 +95,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   function fillJournal() {
     // Rebuilt only when something changed, or opened letters would snap shut.
     const letters = journey.letters;
-    map.draw();
-    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, sketch.notes]);
+    const contents = JSON.stringify([letters, journey.places, journey.activeQuests]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('letters').replaceChildren(...letters.map(l => {
@@ -111,10 +110,19 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    $('bearings-heading').hidden = !sketch.notes.length;
-    $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
       line(p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
+  }
+
+  // The sketch map, and under it your bearings.
+  let notesShown = '';
+  function fillMap() {
+    map.draw();
+    const notes = JSON.stringify(sketch.notes);
+    if (notes === notesShown) return;
+    notesShown = notes;
+    $('bearings-heading').hidden = !sketch.notes.length;
+    $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
   return {
@@ -165,6 +173,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('lantern').hidden = stats.worklightLantern <= 0;
       $('lantern').classList.toggle('active', stats.worklightOn);
       if (!$('journal').hidden) fillJournal();
+      if (!$('map-panel').hidden) fillMap();
+      $('journal-button').classList.toggle('active', !$('journal').hidden);
+      $('map-button').classList.toggle('active', !$('map-panel').hidden);
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
       $('counter-miles').textContent = `${s.milesCounted.toFixed(1)} mi`;
@@ -179,9 +190,17 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     },
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
+    // The journal and the map take turns: opening one closes the other.
     toggleJournal() {
       $('journal').hidden = !$('journal').hidden;
-      if (!$('journal').hidden) map.centre();
+      if (!$('journal').hidden) $('map-panel').hidden = true;
+    },
+    toggleMap() {
+      $('map-panel').hidden = !$('map-panel').hidden;
+      if ($('map-panel').hidden) return;
+      $('journal').hidden = true;
+      map.centre();
+      fillMap();
     },
 
     // Called every frame with the labels now in view.

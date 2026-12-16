@@ -33,12 +33,14 @@
       #hud button.unavailable { color: #fff7; }
       #menu { position: absolute; top: 0; right: 0; display: flex; gap: 8px; }
       #name { font-size: 16px; }
-      #journal { position: absolute; top: 56px; right: 0; width: 440px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
+      #journal { position: absolute; top: 56px; right: 0; width: 400px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #journal h2 { font-size: 13px; font-weight: 400; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
       #places { display: grid; gap: 8px; }
-      #map { width: 100%; height: 340px; border-radius: 3px; cursor: grab; touch-action: none; }
+      #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
+      #map-panel h2 { font-size: 13px; font-weight: 400; color: #ffd98a; }
+      #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
       #map:active { cursor: grabbing; }
       #bearings { display: grid; gap: 6px; font: italic 14px/1.45 Georgia, serif; color: #f1e8d4; }
       #letters { display: grid; gap: 8px; }
@@ -110,12 +112,15 @@
       <div id="menu">
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
         <button id="compass-button"><kbd>N</kbd>Compass</button>
+        <button id="map-button"><kbd>M</kbd>Map</button>
         <button id="journal-button"><kbd>Q</kbd>Journal</button>
         <button id="pause"><kbd>P</kbd>Pause</button>
       </div>
-      <div id="journal" hidden>
+      <div id="map-panel" hidden>
         <canvas id="map" title="Your sketch map: where you've been, and an x wherever you surveyed. Drag to move it, scroll to zoom."></canvas>
         <h2 id="bearings-heading" hidden>Bearings</h2><div id="bearings"></div>
+      </div>
+      <div id="journal" hidden>
         <div id="letters"></div>
         <h2>Known places</h2><div id="places"></div>
       </div>
@@ -124,9 +129,9 @@
     <div id="start" class="cover">
       <h1>Click to explore</h1>
       <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
-      <p>M to look without dragging (M or Esc to get the cursor back)</p>
+      <p>K to look without dragging (K or Esc to get the cursor back)</p>
       <p>C to build a fire · R to rest, or sleep after dark · B to build, carry or set down a canoe</p>
-      <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal</p>
+      <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal · M for your map</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>
     </div>

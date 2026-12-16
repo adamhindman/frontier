@@ -16,14 +16,15 @@ npm test         # run tests
 | Key | Action |
 |---|---|
 | `WASD` | Walk (`Shift` to run) |
-| Drag, or `←` `→` | Look around (`M` to look without dragging) |
+| Drag, or `←` `→` | Look around (`K` to look without dragging) |
 | `C` | Build a fire |
 | `R` | Rest, or sleep after dark |
 | `B` | Build a canoe wherever a few trees stand nearby, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Name ruins you have reached |
 | `N` | Compass and miles-walked counter (`T` resets it) |
-| `Q` | Journal |
+| `Q` | Journal: letters and known places |
+| `M` | Sketch map, and your bearings |
 | `L` | Lantern |
 | `P` | Pause and open the tuning panel |
 | `F` | Fly (`Space` up, `C` down), for testing |
@@ -34,7 +35,7 @@ You walk with a stride: your head rises and sways with each step, you take a mom
 
 ## Finding your way
 
-Your journal (Q) has a sketch map that draws itself as you go: the country near the path you've walked, wider around each place you surveyed from (marked with an x), and the places you know. Drag to move it, scroll to zoom. If you're lost, climb to a hilltop and survey, or reach a place you know: you take your bearings, and the journal notes roughly which way and how far the nearest places you know lie. A hilltop is anywhere higher than all the ground for about a hundred metres around. From one, you also reckon roughly where the ruins you're looking for lie, however far off, and mark a ? on your map: off by a sixth of the distance or so, and nearer each time you look from closer. While you keep looking through the spyglass, a triangle on the horizon points that way: big when they're close, small but always visible when they're far. If they're behind you or off to the side, it waits at the edge of the screen, pointing the way to turn.
+Your sketch map (M) draws itself as you go: the country near the path you've walked, wider around each place you surveyed from (marked with an x), and the places you know. Drag to move it, scroll to zoom. If you're lost, climb to a hilltop and survey, or reach a place you know: you take your bearings, and notes under the map say roughly which way and how far the nearest places you know lie. A hilltop is anywhere higher than all the ground for about a hundred metres around. From one, you also reckon roughly where the ruins you're looking for lie, however far off, and mark a ? on your map: off by a sixth of the distance or so, and nearer each time you look from closer. While you keep looking through the spyglass, a triangle on the horizon points that way: big when they're close, small but always visible when they're far. If they're behind you or off to the side, it waits at the edge of the screen, pointing the way to turn.
 
 ## The world
 
