@@ -73,7 +73,7 @@ export const LIBRARY = {
   // ── Near ──
   shrine: { reach: 'near', height: 4, heights: { peaked: 8 }, variants: {
     roofless: 'a small shrine with no roof',
-    peaked:   'a small shrine with a tall peaked roof',
+    peaked:   'a small shrine with a tall stepped roof',
   } },
   stones: { reach: 'near', height: 5, heights: { ring: 4 }, variants: {
     row:  'three standing stones in a row',

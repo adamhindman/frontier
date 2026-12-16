@@ -143,7 +143,9 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.box(0, -3, 0, 6, 3.4, 6, STONE);
       for (const x of [-2, 2]) for (const z of [-2, 2]) b.box(x, 0.4, z, 0.7, 2.6, 0.7, STONE);
       b.box(0, 0.4, 0, 1.5, 1.1, 1.5, PALE);
-      b.add(new THREE.ConeGeometry(4.3, 5.2, 4).rotateY(Math.PI / 4).translate(0, 5.6, 0), '#7a4636');
+      // A corbelled roof: square slabs stacked, each a little smaller, up to a capstone.
+      for (let i = 0; i < 7; i++) b.box(0, 3 + i * 0.68, 0, 5.4 - i * 0.7, 0.62, 5.4 - i * 0.7, i % 2 ? STONE : '#968a70', false);
+      b.box(0, 7.76, 0, 0.7, 0.24, 0.7, STONE, false);
     },
   },
   stones: {
