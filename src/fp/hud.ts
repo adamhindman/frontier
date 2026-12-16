@@ -5,7 +5,7 @@ import { isDaylight, getWarmthLabel } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
-import type { Journey } from './journey';
+import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
 
@@ -102,7 +102,15 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const el = document.createElement('details');
       el.className = 'letter';
       el.open = !l.isDone;
-      el.append(...[l.title, ...l.text].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'summary'), { textContent: t })));
+      el.append(...[l.title, ...l.text].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'summary'), {
+        textContent: t, className: t === UNREAD ? 'unread' : '',
+      })));
+      if (l.carvings) {
+        const { found, total, at } = l.carvings;
+        el.append(Object.assign(document.createElement('p'), {
+          className: 'carvings', textContent: `Pieced together from ${found} of ${total} carvings at ${at}.`,
+        }));
+      }
       return el;
     }));
     const line = (title: string, detail: string) => {

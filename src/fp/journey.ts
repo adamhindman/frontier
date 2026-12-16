@@ -9,7 +9,7 @@ import {
   CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
-import type { Landmark } from './landmarks';
+import { randomFrom, type Landmark } from './landmarks';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
 import type { Terrain } from './terrain';
 
@@ -51,18 +51,29 @@ export interface Place extends MapPin {
   known: 'rumoured' | 'spotted' | 'found';
 }
 
-export interface JourneySave { places: Place[]; quests: Quest[] }
+export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[] }
 
 // Directions to the next place. Title and wording use the names you've given.
-export interface Letter { title: string; text: string[]; isDone: boolean }
+// Directions from ruins are pieced together from carvings found there: `found`
+// of `total`, with a gap in `text` for each one not yet read.
+export interface Letter { title: string; text: string[]; isDone: boolean; carvings?: { found: number; total: number; at: string } }
 
 export interface Completion {
   title: string;
   name: string;
-  clue: string[];
-  artifact: ArtifactDef | null;
   isCapital: boolean;
 }
+
+// What reading a carving tells you.
+export interface Reading {
+  text: string;            // the stage of directions it gives
+  first: boolean;          // the first read at these ruins: the next place is now known
+  found: number; total: number;
+  leadsTo: 'ruins' | 'capital';
+}
+
+// Shown in a letter for a carving not yet read.
+export const UNREAD = '[Part of the inscription you haven’t found yet.]';
 
 export class Journey {
   readonly capital: Tile;
@@ -71,6 +82,7 @@ export class Journey {
   private quests = new QuestManager({ onComplete: q => { this.completed = q; } });
   private completed: Quest | null = null;
   private allRoutes: (Route | null)[] | null = null;
+  private read: Set<string>; // carvings read, as `${ruinsId}:${stage}`
 
   constructor(
     private terrain: Terrain,
@@ -98,15 +110,23 @@ export class Journey {
       seed, lastRuins: plan.sites[RUINS_IN_CHAIN - 1], headingDeg: plan.headingDeg, legMiles: CAPITAL_LEG_MILES,
       isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
     }).site;
+    this.read = new Set(save?.read ?? []);
     if (save) {
       this.quests.restore(save.quests);
+      // Games saved before carvings had every letter handed over whole.
+      if (!save.read) {
+        for (let i = 0; i < RUINS_IN_CHAIN; i++) {
+          const handedOver = i + 1 < RUINS_IN_CHAIN ? !!this.find(`ruins_${i + 1}`) : this.namedRuins >= RUINS_IN_CHAIN;
+          if (handedOver) for (let k = 0; k < this.carvings(`ruins_${i}`); k++) this.read.add(`ruins_${i}:${k}`);
+        }
+      }
     } else {
       this.addPlace('start', start, 'Starting camp', 'found', true);
       this.reveal(0);
     }
   }
 
-  toSave(): JourneySave { return { places: this.places, quests: this.quests.getSaveData() }; }
+  toSave(): JourneySave { return { places: this.places, quests: this.quests.getSaveData(), read: [...this.read] }; }
 
   get activeQuests() { return this.quests.getAll().filter(q => q.status === 'active'); }
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
@@ -127,33 +147,96 @@ export class Journey {
     });
   }
 
-  // Every letter found so far, newest first.
+  // Every letter found so far, newest first: the first, then the way on from
+  // each ruins where you've read at least one carving.
   get letters(): Letter[] {
-    return this.routes.slice(0, this.namedRuins + 1).map((_, i) => this.letter(i)).reverse();
+    return this.routes.map((_, i) => i).filter(leg => leg === 0 || this.foundAt(`ruins_${leg - 1}`) > 0)
+      .map(leg => this.letter(leg)).reverse();
   }
 
-  private letter(leg: number): Letter {
+  // The directions for a leg, one entry per stage, '{from}' filled in.
+  private stages(leg: number): string[] {
     const isCapital = leg === RUINS_IN_CHAIN;
-    const from = leg ? this.find(`ruins_${leg - 1}`)! : null, to = this.find(isCapital ? 'capital' : `ruins_${leg}`);
-    const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
+    const from = leg ? this.find(`ruins_${leg - 1}`) : null;
     const goal = isCapital ? this.capital : this.ruins[leg], origin = from ?? this.start;
     const text = this.routes[leg]?.directions ?? [
       `${isCapital ? 'The capital is' : 'The ruins are'} ${formatApproxLocation(milesBetween(origin, goal), bearingOf(goal.tileX - origin.tileX, goal.tileY - origin.tileY)).replace('About', 'about')} of {from}.`,
     ];
+    const fromName = !from ? 'camp' : from.name.startsWith('Nameless') ? 'these ruins' : from.name;
+    return text.map(t => t.replace('{from}', fromName));
+  }
+
+  private letter(leg: number): Letter {
+    const isCapital = leg === RUINS_IN_CHAIN;
+    const to = this.find(isCapital ? 'capital' : `ruins_${leg}`);
+    const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
+    const title = isDone ? `To ${to.name}` : isCapital ? 'To the capital' : leg ? 'To the next ruins' : 'To the first ruins';
+    if (!leg) return { title, text: this.stages(0), isDone };
+    const at = `ruins_${leg - 1}`, total = this.carvings(at);
     return {
-      title: isDone ? `To ${to.name}` : isCapital ? 'To the capital' : leg ? 'To the next ruins' : 'To the first ruins',
-      text: text.map(t => t.replace('{from}', from?.name ?? 'camp')), isDone,
+      title, isDone,
+      text: this.stages(leg).map((t, k) => this.read.has(`${at}:${k}`) ? t : UNREAD),
+      carvings: { found: this.foundAt(at), total, at: this.find(at)?.name.startsWith('Nameless') === false ? this.find(at)!.name : 'the ruins' },
     };
+  }
+
+  // ── Carvings and artifacts among the ruins ──
+
+  // How many carvings a ruins holds: one for each stage of the way on.
+  carvings(ruinsId: string): number {
+    const i = Number(ruinsId.match(/^ruins_(\d+)$/)?.[1] ?? -1);
+    return i < 0 ? 0 : this.routes[i + 1]?.directions.length ?? 1;
+  }
+
+  foundAt(ruinsId: string): number {
+    let n = 0;
+    for (let k = 0; k < this.carvings(ruinsId); k++) if (this.read.has(`${ruinsId}:${k}`)) n++;
+    return n;
+  }
+
+  isRead(ruinsId: string, stage: number) { return this.read.has(`${ruinsId}:${stage}`); }
+
+  // Reads a carving. The first read at a ruins makes the next place known.
+  readCarving(ruinsId: string, stage: number): Reading | null {
+    const i = Number(ruinsId.match(/^ruins_(\d+)$/)?.[1] ?? -1);
+    if (i < 0 || stage < 0 || stage >= this.carvings(ruinsId)) return null;
+    const first = this.foundAt(ruinsId) === 0;
+    this.read.add(`${ruinsId}:${stage}`);
+    if (first && i + 1 < RUINS_IN_CHAIN && !this.find(`ruins_${i + 1}`)) this.reveal(i + 1);
+    return {
+      text: this.stages(i + 1)[stage], first, found: this.foundAt(ruinsId), total: this.carvings(ruinsId),
+      leadsTo: i + 1 < RUINS_IN_CHAIN ? 'ruins' : 'capital',
+    };
+  }
+
+  // The artifact lying in a ruins, if one was left there and you haven't taken
+  // it. Each artifact that works lies in one of the ruins, the same every game
+  // with this seed.
+  artifactIn(ruinsId: string): ArtifactDef | null {
+    const order = [...Array(RUINS_IN_CHAIN).keys()], rand = randomFrom(`${this.seed}:artifacts`);
+    for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(rand() * (k + 1)); [order[k], order[j]] = [order[j], order[k]]; }
+    const slot = WORKING_ARTIFACTS.findIndex((_, n) => `ruins_${order[n]}` === ruinsId);
+    const artifact = slot < 0 ? undefined : ARTIFACTS.find(a => a.id === WORKING_ARTIFACTS[slot]);
+    return artifact && !this.stats.artifacts.includes(artifact.id) ? artifact : null;
+  }
+
+  takeArtifact(ruinsId: string): ArtifactDef | null {
+    const picked = this.artifactIn(ruinsId);
+    if (!picked) return null;
+    this.stats.artifacts.push(picked.id);
+    if (picked.id === 'night_boots') this.stats.nightBoots = 1;
+    if (picked.id === 'worklight_lantern') this.stats.worklightLantern = 1;
+    return picked;
   }
 
   // Ground other features should keep clear of.
   get reserved(): Tile[] { return [this.start, ...this.ruins, this.capital]; }
 
   // Ruin sites to draw. The capital is always out there; ruins appear with their quest.
-  get sites(): { id: string; tile: Tile; isCapital: boolean }[] {
+  get sites(): { id: string; tile: Tile; isCapital: boolean; carvings: number }[] {
     return [
-      ...this.places.filter(p => p.id.startsWith('ruins_')).map(p => ({ id: p.id, tile: p as Tile, isCapital: false })),
-      { id: 'capital', tile: this.capital, isCapital: true },
+      ...this.places.filter(p => p.id.startsWith('ruins_')).map(p => ({ id: p.id, tile: p as Tile, isCapital: false, carvings: this.carvings(p.id) })),
+      { id: 'capital', tile: this.capital, isCapital: true, carvings: 0 },
     ];
   }
 
@@ -224,17 +307,7 @@ export class Journey {
     const quest = this.completed as Quest | null;
     if (!quest) return null;
 
-    const index = Number(quest.id.match(/^quest_ruins_(\d+)$/)?.[1] ?? -1);
-    if (index < 0) return { title: quest.title, name, clue: [], artifact: null, isCapital: true };
-    if (index + 1 < RUINS_IN_CHAIN) this.reveal(index + 1);
-    return {
-      title: quest.title, name, isCapital: false, artifact: this.awardArtifact(),
-      clue: [
-        index + 1 < RUINS_IN_CHAIN ? 'Among the stones you find a letter, in the same hand as the first.'
-          : 'Among the stones you find one last letter. It tells the way to the capital.',
-        ...this.letter(index + 1).text,
-      ],
-    };
+    return { title: quest.title, name, isCapital: !quest.id.startsWith('quest_ruins_') };
   }
 
   // ── Internals ──
@@ -263,16 +336,6 @@ export class Journey {
     };
     this.places.push(place);
     return place;
-  }
-
-  private awardArtifact(): ArtifactDef | null {
-    const available = ARTIFACTS.filter(a => WORKING_ARTIFACTS.includes(a.id) && !this.stats.artifacts.includes(a.id));
-    const picked = available[Math.floor(Math.random() * available.length)];
-    if (!picked) return null;
-    this.stats.artifacts.push(picked.id);
-    if (picked.id === 'night_boots') this.stats.nightBoots = 1;
-    if (picked.id === 'worklight_lantern') this.stats.worklightLantern = 1;
-    return picked;
   }
 
   // Ruins need dry, fairly level ground that stands proud enough to be seen

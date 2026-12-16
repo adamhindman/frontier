@@ -8,16 +8,48 @@ import type { Tile } from '../ruins';
 import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
+import { glyphTexture } from './glyphs';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
-interface Site { mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number }
+interface Site {
+  mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number;
+  carvings: THREE.Mesh[];          // userData.stage: which stage of directions each gives
+  artifact: THREE.Object3D | null;
+}
 
-export interface SiteSpec { id: string; tile: Tile; isCapital: boolean }
+// carvings: how many inscriptions to hide in the site; artifact: the id of
+// one lying there, if any.
+export interface SiteSpec { id: string; tile: Tile; isCapital: boolean; carvings?: number; artifact?: string | null }
 type Ground = (x: number, z: number) => number; // terrain height at a world position
 
-function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Block[] {
-  const blocks: Block[] = [];
+// A place in a layout where a carving could be cut: the middle of the panel,
+// in world metres, and which way it faces (the outward normal's angle, as a
+// block's rot: 0 is +z). flat: cut into the top of a stone, facing up.
+// A site's stonework, where carvings could go, and the way in.
+export interface Layout { blocks: Block[]; spots: Spot[]; entrance: { x: number; z: number } }
+
+export interface Spot { x: number; z: number; y: number; facing: number; flat?: boolean }
+
+const PANEL = { w: 1.1, h: 0.76 };  // metres
+const PANEL_HEIGHT = 1.35;          // metres above the ground at the wall's foot, for a carving on a wall
+
+// Block faces, as spots. The faces along local z (front and back) and, with
+// sides, those along local x too.
+function faceSpots(b: Block, base: number, sides: boolean, along = 0): Spot[] {
+  if (b.y1 - base < PANEL_HEIGHT + PANEL.h / 2 + 0.1) return [];
+  const y = base + PANEL_HEIGHT, out: Spot[] = [];
+  const add = (lx: number, lz: number, facing: number) => {
+    const [ox, oz] = turn(lx, lz, b.rot);
+    out.push({ x: b.x + ox, z: b.z + oz, y, facing });
+  };
+  if (b.w >= PANEL.w + 0.1) for (const s of [-1, 1]) add(along, s * (b.d / 2 + 0.03), b.rot + (s > 0 ? 0 : Math.PI));
+  if (sides && b.d >= PANEL.w + 0.1) for (const s of [-1, 1]) add(s * (b.w / 2 + 0.03), along, b.rot + s * Math.PI / 2);
+  return out;
+}
+
+function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
+  const blocks: Block[] = [], spots: Spot[] = [];
   const between = (a: number, b: number) => a + rand() * (b - a);
 
   // A stepped pyramid with one stairway and the remains of a temple on top.
@@ -27,6 +59,7 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
       const [wx, wz] = turn(x, z, rot);
       blocks.push({ x: px + wx, z: pz + wz, rot, w, d, y0: datum + y0, y1: datum + y1, round });
     };
+    const baseBlock = blocks.length;
     for (let t = 0; t < tiers; t++) {
       const half = topHalf + (tiers - 1 - t) * inset;
       put(0, 0, half * 2, half * 2, t === 0 ? -8 : t * tierHeight - 0.1, (t + 1) * tierHeight);
@@ -43,6 +76,11 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
     }
     put(0, -c, c * 2 + 1.2, 1.1, height + 4, height + 4.7); // lintel across the back
     put(0, -c + 1.6, 1.8, 1, height, height + 0.95);        // altar
+    // Carvings: on the altar's top, and on the base's sides, either side of the stairs.
+    const [ax, az] = turn(0, -c + 1.6, rot);
+    spots.push({ x: px + ax, z: pz + az, y: datum + height + 0.96, facing: rot, flat: true });
+    const base = blocks[baseBlock];
+    for (const along of [-1, 1]) spots.push(...faceSpots(base, datum, true, along * (topHalf + (tiers - 1) * inset) * 0.55));
   }
 
   function tower(x: number, z: number, height: number, width: number) {
@@ -53,6 +91,7 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
     }
     const [ox, oz] = turn(width * 0.18, 0, rot); // one broken corner still reaching up
     blocks.push({ x: x + ox, z: z + oz, rot, w: width * 0.24, d: width * 0.5, y0: base + height, y1: base + height * 1.16 });
+    spots.push(...faceSpots(blocks[blocks.length - 5], base, true));
   }
 
   function column(x: number, z: number) {
@@ -66,6 +105,7 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
       const [ox, oz] = turn((i + 0.5 - pieces / 2) * 2, 0, rot);
       const base = ground(x + ox, z + oz);
       blocks.push({ x: x + ox, z: z + oz, rot, w: 2.02, d: 0.9, y0: base - 2, y1: base + between(0.4, 3.6) });
+      spots.push(...faceSpots(blocks[blocks.length - 1], base, false));
     }
   }
 
@@ -74,6 +114,7 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
     for (const side of [-1, 1]) {
       const [ox, oz] = turn(side * 2, 0, rot);
       blocks.push({ x: x + ox, z: z + oz, rot, w: 1.2, d: 1.2, y0: base - 3, y1: base + h });
+      spots.push(...faceSpots(blocks[blocks.length - 1], base, false));
     }
     blocks.push({ x, z, rot, w: 5.8, d: 1.3, y0: base + h, y1: base + h + 0.9 });
   }
@@ -111,7 +152,40 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
   }
   const [gx, gz] = turn(0, clear + (isCapital ? 75 : 25), facing);
   gateway(cx + gx, cz + gz, facing);
-  return blocks;
+  return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: cx + gx, z: cz + gz } };
+}
+
+// Whether a spot can be seen and read: nothing in front of the panel, and
+// room to stand before it.
+function isOpen(s: Spot, blocks: Block[]): boolean {
+  const inside = (x: number, z: number, y: number) => blocks.some(b => {
+    if (y < b.y0 || y > b.y1) return false;
+    const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
+    return Math.abs(lx) <= b.w / 2 && Math.abs(lz) <= b.d / 2;
+  });
+  if (s.flat) return !inside(s.x, s.z, s.y + 0.3);
+  const nx = Math.sin(s.facing), nz = Math.cos(s.facing);
+  for (const d of [0.1, 0.5, 0.9]) for (const dy of [-0.3, 0, 0.3]) if (inside(s.x + nx * d, s.z + nz * d, s.y + dy)) return false;
+  return true;
+}
+
+// Which spots get the carvings and the artifact: the first near the way in,
+// so it's found easily, the rest spread out over the site, the last ones
+// farthest from the others.
+export function chooseSpots(spots: Spot[], count: number, entrance: { x: number; z: number }, rand: () => number): Spot[] {
+  const left = [...spots], chosen: Spot[] = [];
+  const near = (s: Spot) => Math.hypot(s.x - entrance.x, s.z - entrance.z);
+  while (chosen.length < count && left.length) {
+    let best = 0, bestScore = -Infinity;
+    left.forEach((s, i) => {
+      const score = chosen.length
+        ? Math.min(...chosen.map(c => Math.hypot(s.x - c.x, s.z - c.z))) * (0.6 + 0.4 * rand())
+        : -near(s) * (0.7 + 0.3 * rand()) - (s.flat ? 100 : 0); // the altar is never the easy one
+      if (score > bestScore) { bestScore = score; best = i; }
+    });
+    chosen.push(left.splice(best, 1)[0]);
+  }
+  return chosen;
 }
 
 export function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): THREE.Mesh {
@@ -143,26 +217,73 @@ export class RuinSites {
 
   // Builds any sites that don't exist yet.
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
-    for (const { id, tile, isCapital } of specs) {
+    for (const { id, tile, isCapital, carvings = 0, artifact = null } of specs) {
       if (this.sites.has(id)) continue;
       const rand = randomFrom(`${this.seed}:${id}`);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
-      const blocks = layOut(x, z, isCapital, rand, ground);
+      const { blocks, spots, entrance } = layOut(x, z, isCapital, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);
       this.group.add(mesh);
       this.solids.add(id, x, z, blocks);
+      // Carvings first, then the artifact at the foot of the spot after them.
+      const chosen = chooseSpots(spots, carvings + (artifact ? 1 : 0), entrance, randomFrom(`${this.seed}:${id}:carvings`));
+      const panels = chosen.slice(0, carvings).map((spot, stage) => {
+        const panel = carvingMesh(spot, `${this.seed}:${id}:${stage}`);
+        panel.userData = { ruinsId: id, stage };
+        this.group.add(panel);
+        return panel;
+      });
+      let lying: THREE.Object3D | null = null;
+      const place = chosen[carvings];
+      if (artifact && place) {
+        const nx = place.flat ? 0 : Math.sin(place.facing), nz = place.flat ? 0 : Math.cos(place.facing);
+        const ax = place.x + nx * 0.9, az = place.z + nz * 0.9;
+        lying = artifactModel(artifact);
+        lying.position.set(ax, place.flat ? place.y : ground(ax, az), az);
+        lying.rotation.y = place.facing;
+        lying.userData = { ruinsId: id, artifact };
+        this.group.add(lying);
+      }
       this.sites.set(id, {
         mesh, centre: new THREE.Vector3(x, ground(x, z), z),
         radius: Math.max(...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d))),
         top: Math.max(...blocks.map(b => b.y1)),
+        carvings: panels, artifact: lying,
       });
     }
   }
 
   clear() {
-    for (const [id, s] of this.sites) { this.group.remove(s.mesh); s.mesh.geometry.dispose(); this.solids.remove(id); }
+    for (const [id, s] of this.sites) {
+      this.group.remove(s.mesh, ...s.carvings);
+      if (s.artifact) this.group.remove(s.artifact);
+      s.mesh.geometry.dispose();
+      this.solids.remove(id);
+    }
     this.sites.clear();
   }
+
+  // The carving or artifact a ray meets first, if any, and how far along.
+  pick(ray: THREE.Raycaster): { ruinsId: string; stage?: number; artifact?: string; distance: number } | null {
+    const targets = [...this.sites.values()].flatMap(s => [...s.carvings, ...(s.artifact ? [s.artifact] : [])]);
+    const blockers = [...this.sites.values()].map(s => s.mesh);
+    const hit = ray.intersectObjects([...targets, ...blockers], true)[0];
+    if (!hit) return null;
+    // Up to the thing hit: a carving, or the artifact group, not stonework.
+    let o: THREE.Object3D | null = hit.object;
+    while (o && !o.userData.ruinsId) o = o.parent;
+    return o ? { ...o.userData as { ruinsId: string; stage?: number; artifact?: string }, distance: hit.distance } : null;
+  }
+
+  // Takes the artifact away, once picked up.
+  removeArtifact(id: string) {
+    const s = this.sites.get(id);
+    if (s?.artifact) { this.group.remove(s.artifact); s.artifact = null; }
+  }
+
+  // Where each carving is, for tests and the gallery.
+  carvingsOf(id: string): THREE.Mesh[] { return this.sites.get(id)?.carvings ?? []; }
+  artifactOf(id: string): THREE.Object3D | null { return this.sites.get(id)?.artifact ?? null; }
 
   // The top of a site, for labels and sight lines.
   peak(id: string): THREE.Vector3 | null {
@@ -174,4 +295,62 @@ export class RuinSites {
     for (const s of this.sites.values()) if (Math.hypot(x - s.centre.x, z - s.centre.z) < s.radius + margin) return true;
     return false;
   }
+}
+
+// A carved panel at a spot: glyphs on dressed stone, set just proud of the face.
+const carvingGeometry = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
+function carvingMesh(spot: Spot, text: string): THREE.Mesh {
+  const texture = glyphTexture(text);
+  const material = new THREE.MeshLambertMaterial({ map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const panel = new THREE.Mesh(carvingGeometry, material);
+  panel.position.set(spot.x, spot.y, spot.z);
+  // Upright, facing out from the wall; or turned to lie face up, its top towards the wall behind.
+  panel.rotation.order = 'YXZ';
+  panel.rotation.set(spot.flat ? -Math.PI / 2 : 0, spot.facing, 0);
+  return panel;
+}
+
+// An artifact left lying on a low stone, to be picked up.
+function artifactModel(id: string): THREE.Group {
+  const g = new THREE.Group();
+  const lambert = (color: string, emissive = '#000000') => new THREE.MeshLambertMaterial({ color, emissive });
+  const stone = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.55), lambert('#9c917a'));
+  stone.position.y = 0.25;
+  g.add(stone);
+  const on = new THREE.Group();
+  on.position.y = 0.5;
+  g.add(on);
+  if (id === 'night_boots') {
+    const leather = lambert('#4b3526');
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Group();
+      boot.position.set(side * 0.1, 0, 0);
+      boot.rotation.y = side * 0.15;
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.28), lambert('#2d211a'));
+      sole.position.set(0, 0.02, 0.03);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.26), leather);
+      foot.position.set(0, 0.08, 0.03);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.24, 8), leather);
+      shaft.position.set(0, 0.22, -0.06);
+      boot.add(sole, foot, shaft);
+      on.add(boot);
+    }
+  } else {
+    const brass = lambert('#a7843f');
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.04, 10), brass);
+    base.position.y = 0.02;
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 10), lambert('#f3d58a', '#5a4410'));
+    glass.position.y = 0.12;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.07, 10), brass);
+    cap.position.y = 0.235;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 14), brass);
+    ring.position.y = 0.3;
+    on.add(base, glass, cap, ring);
+    for (let i = 0; i < 4; i++) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), brass);
+      post.position.set(Math.cos(i * Math.PI / 2) * 0.075, 0.12, Math.sin(i * Math.PI / 2) * 0.075);
+      on.add(post);
+    }
+  }
+  return g;
 }

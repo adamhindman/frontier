@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import * as THREE from 'three';
 import { RuinSites } from './ruinSites';
 import { Solids } from './solids';
 
@@ -35,5 +36,23 @@ describe('RuinSites', () => {
       return s.peak('ruins_0');
     };
     expect(peak()).toEqual(peak());
+  });
+
+  it.each(['a', 'b', 'c', 'd', 'e', 'f'])('hides its carvings in open places you can stand before, spread out (seed %s)', seed => {
+    const solids = new Solids(), sites = new RuinSites(seed, solids);
+    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 4, artifact: 'night_boots' }], 6, () => 10);
+    const panels = sites.carvingsOf('ruins_0');
+    expect(panels.map(p => p.userData.stage)).toEqual([0, 1, 2, 3]);
+    for (const p of panels) {
+      // Room to stand in front, with the panel at about eye height or below.
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion);
+      const stand = p.position.clone().addScaledVector(out, 0.8);
+      const feet = solids.floorAt(stand.x, stand.z, p.position.y) ?? 10;
+      if (out.y < 0.9) expect(solids.blocked(stand.x, stand.z, feet), `stage ${p.userData.stage}`).toBe(false);
+      expect(p.position.y - feet).toBeLessThan(2);
+    }
+    const apart = panels.flatMap((a, i) => panels.slice(i + 1).map(b => a.position.distanceTo(b.position)));
+    expect(Math.min(...apart)).toBeGreaterThan(5);
+    expect(sites.artifactOf('ruins_0')).not.toBeNull();
   });
 });

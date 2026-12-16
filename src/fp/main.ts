@@ -3,7 +3,8 @@
 // URL params, mostly for testing: seed, x, y (tiles), yaw, pitch (degrees),
 // hour, weather (type and intensity, e.g. rain3), fly (metres up), mpt (metres
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
-// (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it),
+// (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it;
+// ruins_0:1 in front of that ruins' carving 1, ruins_0:artifact by its artifact),
 // away (metres) and canoe (start carrying one). To see every landmark, open
 // landmarks.html.
 
@@ -406,19 +407,56 @@ async function namePlace(id: string) {
   if (done) {
     buildRuins(); // the next site now exists
     const { stats } = expedition;
+    const left = journey.carvings(id) - journey.foundAt(id);
     await ask({
       title: done.isCapital ? 'The capital is found' : 'Quest complete',
       text: [
-        done.isCapital ? `${done.name}. Your name will be remembered with it.` : `You explored ${done.name}.`,
+        done.isCapital ? `${done.name}. Your name will be remembered with it.` : `You named ${done.name}.`,
         `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
+        ...(left > 0 ? ['Carvings among the stones may tell the way on. Search the ruins for them.'] : []),
       ],
     });
-    if (done.clue.length) await ask({ title: 'A letter', text: done.clue });
-    if (done.artifact) {
-      const { id: artifact, emoji, name: title, flavor } = done.artifact;
-      await ask({ title: `${emoji} ${title}`, text: [flavor, ARTIFACT_USE[artifact]] });
-    }
   }
+  persist();
+}
+
+// --- Carvings and artifacts in the ruins ---
+const REACH = 4; // metres from your eye to something you can read or pick up
+
+// The carving or artifact under the pointer (screen position), if in reach.
+function ruinThingAt(sx: number, sy: number) {
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+  ray.far = REACH;
+  const hit = ruins.pick(ray);
+  return hit && hit.distance <= REACH ? hit : null;
+}
+
+async function readCarving(ruinsId: string, stage: number) {
+  const already = journey.isRead(ruinsId, stage);
+  const r = journey.readCarving(ruinsId, stage);
+  if (!r) return;
+  if (r.first) buildRuins(); // the next ruins are out there now
+  persist();
+  await ask({
+    title: 'A carving',
+    text: [
+      already ? 'You’ve copied this one already. Your rendering of it:' : 'You copy the carving into your journal and puzzle out its meaning:',
+      `“${r.text}”`,
+      ...(r.first ? [r.leadsTo === 'capital' ? 'It seems to tell the way to the capital itself.' : 'It seems to tell the way to more ruins.'] : []),
+      `${r.found} of ${r.total} carvings found here.${r.found < r.total ? ' There must be more among the stones.' : ' That’s all of them.'}`,
+    ],
+  });
+}
+
+async function takeArtifact(ruinsId: string) {
+  const artifact = journey.artifactIn(ruinsId);
+  if (!artifact) return;
+  const { id, emoji, name, flavor } = artifact;
+  const answer = await ask({ title: `${emoji} ${name}`, text: [flavor, ARTIFACT_USE[id]], confirm: 'Take it', cancel: true });
+  if (answer === null) return;
+  journey.takeArtifact(ruinsId);
+  ruins.removeArtifact(ruinsId);
   persist();
 }
 
@@ -559,7 +597,7 @@ overlay.addEventListener('click', () => {
       title: 'The lost capital', confirm: 'Begin expedition',
       text: [
         'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
-        'Find and name four ruins to learn where it lies. All you have is a letter from someone who claims to have reached the first:',
+        'Four ruins lie on the way to it, each with carvings that tell the way to the next. All you have is a letter from someone who claims to have reached the first:',
         ...journey.letters[0].text,
         'The letter is in your journal (Q). It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
       ],
@@ -613,8 +651,12 @@ view.addEventListener('pointerup', e => {
   if (!still || e.button !== 0 || isPaused()) return;
   if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
   const locked = !!document.pointerLockElement;
-  const id = pinAt(locked ? innerWidth / 2 : e.clientX, locked ? innerHeight / 2 : e.clientY);
-  if (id) void editPin(id);
+  const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
+  const id = pinAt(sx, sy);
+  if (id) { void editPin(id); return; }
+  const thing = player.fly ? null : ruinThingAt(sx, sy);
+  if (thing?.stage !== undefined) void readCarving(thing.ruinsId, thing.stage);
+  else if (thing?.artifact) void takeArtifact(thing.ruinsId);
 });
 view.addEventListener('pointercancel', () => view.classList.remove('dragging'));
 view.addEventListener('wheel', e => {
@@ -628,7 +670,7 @@ document.addEventListener('pointermove', e => {
   else if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
   // A pointer over a pin says it can be clicked.
   const overPin = e.target === view && !document.pointerLockElement && !view.classList.contains('dragging')
-    && !isSurveying() && pinAt(e.clientX, e.clientY) !== null;
+    && !isSurveying() && (pinAt(e.clientX, e.clientY) !== null || (!player.fly && ruinThingAt(e.clientX, e.clientY) !== null));
   view.classList.toggle('over-pin', overPin);
 });
 
@@ -681,7 +723,9 @@ const waterOrGround = (x: number, z: number) => {
   const { height, waterLevel, wet } = terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile);
   return (wet > 0 ? waterLevel : height) * settings.verticalScale;
 };
-function buildRuins() { ruins.sync(journey.sites, settings.metresPerTile, groundAt); }
+function buildRuins() {
+  ruins.sync(journey.sites.map(s => ({ ...s, artifact: journey.artifactIn(s.id)?.id ?? null })), settings.metresPerTile, groundAt);
+}
 
 const groundPoint = (x: number, y: number) => new THREE.Vector3(
   x * settings.metresPerTile, terrain.sample(x, y).height * settings.verticalScale, y * settings.metresPerTile);
@@ -939,6 +983,19 @@ weatherFx.snapTo(expedition.conditions(player.x, player.y).weather);
 applyScale();
 resize();
 buildRuins();
+{
+  // Starting in front of a carving or an artifact, facing it.
+  const [, id, which] = params.get('near')?.match(/^(ruins_\d+):(\d+|artifact)$/) ?? [];
+  if (id && !journey.find(id)) hud.say(`${id} isn’t known yet in this game.`);
+  const thing = !id ? null : which === 'artifact' ? ruins.artifactOf(id) : ruins.carvingsOf(id)[Number(which)];
+  if (thing) {
+    const out = new THREE.Vector3(0, 0, 1).applyQuaternion(thing.quaternion);
+    if (out.y > 0.9 || which === 'artifact') out.set(Math.sin(thing.rotation.y), 0, Math.cos(thing.rotation.y));
+    const at = thing.position.clone().addScaledVector(out, 2.4);
+    player.x = at.x / settings.metresPerTile; player.y = at.z / settings.metresPerTile;
+    yaw = Math.atan2(out.x, out.z);
+  }
+}
 player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.metresPerTile);
 player.eye = floorHeight(player.x, player.y).eye + num('fly', 0);
 ground.update(player.x, player.y, Infinity);
