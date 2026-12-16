@@ -222,7 +222,7 @@ export class Expedition {
   }
 
   // Build, carry or set down a canoe. (x, y) is where the player stands, and
-  // (fx, fy) just in front, where a canoe is set down; heading is the yaw.
+  // (fx, fy) just in front, where a canoe is set down; heading is the way its bow points.
   startCanoe(x: number, y: number, fx: number, fy: number, heading: number): string | null {
     const refusal = this.canoeRefusal(x, y);
     if (refusal) return refusal;

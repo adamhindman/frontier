@@ -43,7 +43,7 @@ const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
 const BODY_RADIUS = 0.3;    // metres, for brushing past tree trunks
 const SNOW_SINK = 0.2;      // metres your feet sink into snow
-const CANOE_DISTANCE = 2.5; // metres in front of you, to the middle of a canoe being built or set down
+const CANOE_DISTANCE = 1.6; // metres in front of you, to the middle of a canoe being built or set down, lying across your way
 const CURRENT_BASE = 1.2;      // m/s, a river on the level
 const CURRENT_PER_SLOPE = 150; // m/s more per unit of the river's fall
 const CURRENT_MAX = 3.5;       // m/s
@@ -360,14 +360,14 @@ function act(code: string) {
       : expedition.startCampfire(x, y, fx, fy);
   }
   if (code === 'KeyB') {
-    // Built, or set down, a couple of paces ahead.
+    // Built, or set down, just ahead and lying across your way, so you stand at its side.
     const reach = CANOE_DISTANCE / settings.metresPerTile;
     const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
     const option = expedition.canoeOption(x, y);
     refusal = (option === 'build' || option === 'set_down') &&
       (terrain.sample(fx, fy).wet > 0 || solids.floorAt(fx * m, fy * m, Infinity) !== null)
       ? 'There’s no room for it here. Find open, dry ground.'
-      : expedition.startCanoe(x, y, fx, fy, yaw);
+      : expedition.startCanoe(x, y, fx, fy, yaw + Math.PI / 2);
   }
   if (code === 'KeyV') {
     refusal = expedition.startSurvey(x, y);
