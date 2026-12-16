@@ -69,3 +69,5 @@ The cursor stays visible: dragging looks around, and K toggles captured-mouse lo
 Test URL params (listed at the top of `src/fp/main.ts`): `seed`, `x`, `y`, `yaw`, `pitch`, `hour`, `weather`, `fly` (metres up), `mpt`, `vs`, `run` (start unpaused, ignoring the save), `near=ruins_0` (or `capital`, `leg0_mark0`, `leg0_peak1`, `leg0_lake1`, `leg0_decoy0`) to start beside a site, `away` for how many metres south of it, and `canoe` to start carrying a canoe.
 
 Not built yet (the 2D game had them; see git history before its removal): structures other than campfires and canoes, animals, hunting, settlements, rivals, and the robot and coil artifacts.
+
+To do: tributaries. Each river is the zero line of one noise field (`sampleRiver` in `noise.ts`), so rivers never branch or join. Giving them tributaries that meet would make forks possible as natural stops in the directions ("where two rivers meet"); moving the land is fine. River mouths and sources were tried as stops and dropped: with nothing like them allowed within five miles, hardly any qualify.
