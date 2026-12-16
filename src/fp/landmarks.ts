@@ -27,107 +27,44 @@ export interface LandmarkKind {
 export const LIBRARY = {
   // ── Far ──
   spire: { reach: 'far', height: 95, forest: true, maxElev: 0.78, variants: {
-    split:   'a spire of rock, split down the middle',
     leaning: 'a leaning spire of rock',
-    pierced: 'a spire of rock with a hole clean through it',
-  } },
-  giant_tree: { reach: 'far', height: 75, forest: true, maxElev: 0.62, variants: {
-    dead: 'a giant dead tree, bare and white',
-    flat: 'a giant tree with a flat crown',
-    twin: 'a giant tree with two trunks',
-  } },
-  colossus: { reach: 'far', height: 55, heights: { legs: 27, kneeling: 42 }, forest: true, radius: 3, maxSlope: 0.2, variants: {
-    headless: 'a colossal statue with no head',
-    kneeling: 'a colossal statue on its knees',
-    legs:     'a pair of colossal stone legs with nothing above them',
-  } },
-  bones: { reach: 'far', height: 27, heights: { skull: 34 }, forest: true, radius: 5, maxSlope: 0.15, chance: 0.4, variants: {
-    ribs:  'the ribcage of some enormous beast',
-    skull: 'an enormous horned skull',
-  } },
-  balanced_rock: { reach: 'far', height: 43, forest: true, maxElev: 0.76, variants: {
-    stem:  'a huge boulder balanced on a thin stem of rock',
-    stack: 'three huge boulders stacked one on another',
-  } },
-  table_rock: { reach: 'far', height: 56, heights: { tree: 74 }, forest: true, radius: 3, maxElev: 0.76, variants: {
-    bare: 'a great table of rock with a flat top',
-    tree: 'a great table of rock with a single tree on top',
-  } },
-  rent: { reach: 'far', height: 70, forest: true, radius: 3, maxSlope: 0.2, maxElev: 0.76, chance: 0.5, variants: {
-    smoke: 'black smoke rising from a rent in the earth',
-    steam: 'white steam rising from a rent in the earth',
-  } },
-  sea_stack: { reach: 'far', height: 42, heights: { arch: 32 }, water: true, variants: {
-    pillar: 'a pillar of rock standing in the water',
-    arch:   'an arch of rock standing in the water',
   } },
 
   // ── Mid ──
-  tower: { reach: 'mid', height: 18, heights: { leaning: 21, twin: 23 }, variants: {
-    leaning: 'a leaning tower',
-    broken:  'a tower broken open down one side',
-    twin:    'a pair of towers',
+  tower: { reach: 'mid', height: 18, variants: {
+    broken: 'a tower broken open down one side',
   } },
   dome: { reach: 'mid', height: 13, heights: { broken: 9.5 }, variants: {
     whole:  'a great stone dome',
     broken: 'a stone dome, cracked open like an eggshell',
   } },
-  arch: { reach: 'mid', height: 16, heights: { triple: 11 }, variants: {
+  arch: { reach: 'mid', height: 16, variants: {
     single: 'a lone stone arch',
-    triple: 'a row of three stone arches',
-  } },
-  buried_statue: { reach: 'mid', height: 12, variants: {
-    head: 'a giant stone head, buried to the chin',
-    hand: 'a giant stone hand reaching out of the ground',
   } },
   aqueduct: { reach: 'mid', height: 17, radius: 5, maxSlope: 0.14, variants: {
-    stub: 'a stretch of aqueduct, broken off in mid-air at both ends',
-    gap:  'an aqueduct with a single arch missing from the middle',
-  } },
-  ship: { reach: 'mid', height: 15, heights: { overturned: 8 }, radius: 3, maxSlope: 0.14, variants: {
-    upright:    'a wooden ship, stranded far from any water',
-    overturned: 'the overturned hull of a wooden ship',
-  } },
-  mushrooms: { reach: 'mid', height: 10, heights: { ring: 6 }, maxSlope: 0.2, chance: 0.5, variants: {
-    ring:   'a ring of giant mushrooms',
-    huddle: 'giant mushrooms huddled around one far taller than the rest',
+    gap: 'an aqueduct with a single arch missing from the middle',
   } },
   obelisk: { reach: 'mid', height: 22, heights: { snapped: 10, fallen: 3.4 }, variants: {
     whole:   'a tall obelisk',
     snapped: 'an obelisk snapped off halfway',
     fallen:  'a fallen obelisk, lying in pieces',
   } },
-  crystal: { reach: 'mid', height: 10, heights: { shard: 15 }, chance: 0.4, variants: {
-    spray: 'a spray of glowing crystals',
-    shard: 'a single glowing crystal, taller than a house',
-  } },
   door: { reach: 'mid', height: 11, variants: {
     open: 'an empty stone doorway with no building around it',
-    shut: 'a great stone door, shut tight, with nothing behind it',
   } },
   drowned: { reach: 'mid', height: 13, heights: { dome: 11 }, water: true, variants: {
     tower: 'a stone tower, half sunk in the water',
     dome:  'the dome of a drowned building',
   } },
-  lake_statue: { reach: 'mid', height: 19, heights: { arm: 25 }, water: true, variants: {
-    waist: 'a statue standing waist-deep in the water',
-    arm:   'a stone arm raised out of the water, holding a sword',
-  } },
-  dead_trees: { reach: 'mid', height: 25, forest: true, radius: 3, maxSlope: 0.25, maxElev: 0.66, variants: {
-    ring:   'a ring of dead white trees',
-    avenue: 'dead white trees in two straight rows',
-  } },
   tree_tower: { reach: 'mid', height: 38, forest: true, maxElev: 0.66, variants: {
-    top:   'a tower with a tree growing out of its top',
     split: 'a tower split in half by the tree growing through it',
   } },
-  flame: { reach: 'mid', height: 17, heights: { bowl: 10 }, chance: 0.4, variants: {
-    pillar: 'a tall pillar topped by a light that never goes out',
-    bowl:   'a great stone bowl of blue fire',
+  mound: { reach: 'mid', height: 5.5, radius: 3, maxSlope: 0.15, variants: {
+    door:   'a grassy burial mound with a stone doorway',
+    ringed: 'a burial mound ringed with standing stones',
   } },
-  glowing_tree: { reach: 'mid', height: 14, chance: 0.4, maxElev: 0.62, variants: {
-    round:   'a round golden tree that glows after dark',
-    weeping: 'a pale weeping tree that glows after dark',
+  fallen_head: { reach: 'mid', height: 7.5, radius: 2, maxSlope: 0.18, variants: {
+    side: 'a giant stone head lying on its side, half buried',
   } },
 
   // ── Near ──
@@ -139,25 +76,36 @@ export const LIBRARY = {
     row:  'three standing stones in a row',
     ring: 'a ring of standing stones',
   } },
-  strange_tree: { reach: 'near', height: 11, variants: {
-    blue:   'a round tree with blue leaves',
-    coiled: 'a leafless tree twisted like a corkscrew',
-  } },
-  camp: { reach: 'near', height: 3.2, maxSlope: 0.1, variants: {
-    tent: 'an abandoned camp with a torn tent',
-    cart: 'an abandoned camp with an overturned cart',
-  } },
-  cairn: { reach: 'near', height: 5.5, heights: { pair: 3 }, variants: {
-    flag: 'a cairn with a ragged flag',
-    pair: 'two cairns side by side',
-  } },
   carved_stone: { reach: 'near', height: 4, variants: {
-    spiral: 'a standing stone carved with a spiral',
-    eye:    'a standing stone carved with an eye',
+    spiral:  'a standing stone carved with a spiral',
+    eye:     'a standing stone carved with an eye',
+    sun:     'a standing stone carved with a sun',
+    moon:    'a standing stone carved with a crescent moon',
+    serpent: 'a standing stone carved with a snake',
+    hand:    'a standing stone carved with a hand',
   } },
-  grave: { reach: 'near', height: 2.4, heights: { row: 1.6 }, maxSlope: 0.12, variants: {
-    sword: 'a lone grave marked by a sword',
-    row:   'a row of five graves',
+  stele: { reach: 'near', height: 5.4, variants: {
+    written: 'a tall stele covered in writing',
+  } },
+  holed_stone: { reach: 'near', height: 3.4, variants: {
+    ring: 'a round stone standing on edge, with a hole through the middle',
+  } },
+  rune_rock: { reach: 'near', height: 3.4, variants: {
+    runes: 'a boulder covered in runes',
+  } },
+  toppled_statue: { reach: 'near', height: 3.6, radius: 2, maxSlope: 0.15, variants: {
+    fallen: 'a toppled statue lying beside its plinth',
+  } },
+  house: { reach: 'near', height: 5.6, heights: { beehive: 4.4, longhouse: 4.2 }, radius: 2, maxSlope: 0.15, variants: {
+    roofless:  'a roofless stone house, its gables still standing',
+    beehive:   'a round stone hut shaped like a beehive',
+    longhouse: 'a long low stone house with a roof of turf',
+  } },
+  well: { reach: 'near', height: 3.2, maxSlope: 0.15, variants: {
+    winch: 'an ancient stone well with a wooden winch',
+  } },
+  dodecahedron: { reach: 'near', height: 6, variants: {
+    knobbed: 'a huge stone dodecahedron, knobbed at every corner',
   } },
 } as const satisfies Record<string, LandmarkKind>;
 

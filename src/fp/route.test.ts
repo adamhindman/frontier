@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createStats, MILES_PER_TILE } from '../playerStats';
 import { bearingOf } from '../ruins';
 import { Journey } from './journey';
-import { Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
+import { KINDS, Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
 import { COMPASS, firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
 
@@ -70,7 +70,7 @@ describe('Landmarks', () => {
     expect(share('far')).toBeGreaterThan(0.1);
     expect(share('mid')).toBeGreaterThan(0.2);
     expect(share('near')).toBeGreaterThan(0.05);
-    expect(new Set(marks.map(l => l.kind)).size).toBeGreaterThan(20);
+    expect(new Set(marks.map(l => l.kind)).size).toBeGreaterThanOrEqual(KINDS.length - 2); // nearly every kind
   });
 
   it('stand all over, not just along the route, on land or in water as suits them', () => {
