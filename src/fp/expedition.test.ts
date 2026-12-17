@@ -193,13 +193,13 @@ describe('Expedition', () => {
   it('wades slower the deeper the water', () => {
     expect(wadingPace(0.1)).toBeGreaterThan(wadingPace(0.6));
     expect(wadingPace(0)).toBeLessThan(1);
-    expect(wadingPace(5)).toBe(0.5);
+    expect(wadingPace(5)).toBeCloseTo(1 / 3);
   });
 
-  it('crosses a river at half walking pace, whatever the slope of its bed', () => {
+  it('crosses a river at a third of walking pace, whatever the slope of its bed', () => {
     const e = create(), deep = find(s => s.wet > 0.5 && s.waterLevel - s.height > 1);
     const walk = e.travel(plains.x, plains.y, 0, false).speed;
-    for (const rise of [-1, 0, 1]) expect(e.travel(deep.x, deep.y, rise, false).speed).toBeCloseTo(walk / 2);
+    for (const rise of [-1, 0, 1]) expect(e.travel(deep.x, deep.y, rise, false).speed).toBeCloseTo(walk / 3);
   });
 
   it('chills you for hours after a swim, until a fire dries you', () => {

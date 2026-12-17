@@ -31,10 +31,10 @@ const CANOE_TIMBER = 3;          // biome timber needed to build one, when trees
 export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell for one
 
 // Your pace wading or swimming, as a share of walking on open ground:
-// ankle-deep water barely slows you, and from the thighs up it's half. What a
+// ankle-deep water barely slows you, and from the waist up it's a third. What a
 // river really costs you is getting soaked (see wetPenalty in playerStats.ts).
 export function wadingPace(depth: number): number {
-  return Math.max(0.5, Math.min(0.85, 0.95 - depth * 0.75));
+  return Math.max(1 / 3, Math.min(0.85, 0.95 - depth * 0.75));
 }
 
 export interface Campfire {
