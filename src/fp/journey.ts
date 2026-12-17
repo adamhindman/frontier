@@ -357,6 +357,14 @@ export class Journey {
     ];
   }
 
+  // What you've been told of but haven't seen: ruins, and the capital once a
+  // carving at the last ruins has told you something of the way to it.
+  get sought(): { id: string; tileX: number; tileY: number }[] {
+    const sought: { id: string; tileX: number; tileY: number }[] = this.places.filter(p => p.known === 'rumoured');
+    if (!this.find('capital') && this.foundAt(`ruins_${RUINS_IN_CHAIN - 1}`) > 0) sought.push({ id: 'capital', ...this.capital });
+    return sought;
+  }
+
   find(id: string): Place | undefined { return this.places.find(p => p.id === id); }
 
   // Notices places the player has walked up to: messages to show, and the

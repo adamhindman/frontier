@@ -111,6 +111,21 @@ describe('Journey', () => {
     expect(journey.letters[0].text[0]).toMatch(new RegExp(`^From ${ruins(journey, 0).name}, `));
   });
 
+  it('has you seek the ruins you know of, and the capital once a carving at the last ruins tells of it', () => {
+    const { journey } = create();
+    const ids = () => journey.sought.map(p => p.id);
+    expect(ids()).toEqual(['ruins_0']);
+    for (let i = 0; i < 4; i++) {
+      expect(ids()).toEqual([`ruins_${i}`]);
+      journey.spot(`ruins_${i}`);
+      expect(ids()).toEqual([]);
+      journey.readCarving(`ruins_${i}`, 0);
+    }
+    expect(journey.sought).toEqual([{ id: 'capital', ...journey.capital }]);
+    journey.spot('capital');
+    expect(ids()).toEqual([]);
+  });
+
   it('keeps carvings read through a save, and gives old saves their letters whole', () => {
     const { journey } = create();
     journey.readCarving('ruins_0', 0);

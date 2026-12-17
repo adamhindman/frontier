@@ -180,19 +180,18 @@ function takeBearings(where: string, at: string | null) {
   sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`);
 }
 
-// From high ground you judge roughly where the ruins you're looking for lie,
+// From high ground you judge roughly where the ruins or capital you're looking for lie,
 // however far off or hidden: a ? on your map, a way out for the lost. While
 // that survey lasts, a triangle over the horizon points that way too.
 let pointing: string[] = [];
 function reckonRuins() {
-  let marked = false;
   pointing = [];
-  for (const p of journey.places) {
-    if (p.known !== 'rumoured') continue;
-    if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) marked = true;
+  for (const p of journey.sought) {
+    if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) {
+      hud.say(`From up here, you reckon roughly where the ${p.id === 'capital' ? 'capital lies' : 'ruins lie'}, and mark a ? on your map (M).`);
+    }
     pointing.push(p.id);
   }
-  if (marked) hud.say('From up here, you reckon roughly where the ruins lie, and mark a ? on your map (M).');
 }
 
 // Triangles pointing down at the horizon towards where you reckon the ruins
@@ -202,7 +201,7 @@ const POINTER_PX = { min: 14, max: 90, mileScale: 180 }; // height is mileScale 
 const POINTER_EDGE = 16; // px from the screen's edge when the ruins are out of view
 function updatePointers(surveying: boolean) {
   if (!surveying) pointing = [];
-  pointing = pointing.filter(id => journey.places.some(p => p.id === id && p.known === 'rumoured'));
+  if (pointing.length) pointing = pointing.filter(id => journey.sought.some(p => p.id === id));
   pointersEl.hidden = !pointing.length;
   if (!pointing.length) return;
   while (pointersEl.children.length < pointing.length) pointersEl.append(document.createElement('div'));
