@@ -22,7 +22,7 @@ import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
-import { Journey, type Arrival } from './journey';
+import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
 import { RuinSites, type RuinKind } from './ruinSites';
 import { Crossings } from './crossings';
@@ -142,7 +142,7 @@ const hud = createHud(expedition, journey, {
 // Notes in the journal of roughly where the nearest places you know lie,
 // taken from high ground or at a place you know (`at`, left out).
 function takeBearings(where: string, at: string | null) {
-  const places = knownPlaces().map(p => ({ id: p.id, name: p.id === 'start' ? 'Where you began' : p.name, x: p.tileX, y: p.tileY }));
+  const places = knownPlaces().filter(p => !p.id.startsWith('pin_')).map(p => ({ id: p.id, name: p.id === 'start' ? 'Where you began' : p.name, x: p.tileX, y: p.tileY }));
   const lines = bearings(player.x, player.y, places, at);
   if (!lines.length) return;
   const day = Math.floor(expedition.stats.daysTraveled) + 1;
@@ -207,11 +207,19 @@ function updatePointers(surveying: boolean) {
 }
 
 // The known place you're at, if any, so arriving at one takes your bearings.
-const AT_PLACE_TILES = { pin: 2, start: 3, ruins: 7 };
+// You're there once within its radius, and stay there until well clear of it,
+// so wandering about a big site, in and out at its edge, isn't arriving again
+// and again.
+const AT_PLACE_TILES = { start: 3, ruins: 7 };
+const LEAVE_FACTOR = 3;
 let atPlace: string | null | undefined;
 function arrive() {
-  const here = knownPlaces().find(p => Math.hypot(p.tileX - player.x, p.tileY - player.y) <=
-    (p.id.startsWith('pin_') ? AT_PLACE_TILES.pin : p.id === 'start' ? AT_PLACE_TILES.start : AT_PLACE_TILES.ruins));
+  const places = knownPlaces().filter(p => !p.id.startsWith('pin_'));
+  const radius = (p: Place) => p.id === 'start' ? AT_PLACE_TILES.start : AT_PLACE_TILES.ruins;
+  const tilesTo = (p: Place) => Math.hypot(p.tileX - player.x, p.tileY - player.y);
+  const still = places.find(p => p.id === atPlace);
+  if (still && tilesTo(still) <= radius(still) * LEAVE_FACTOR) return;
+  const here = places.find(p => tilesTo(p) <= radius(p));
   const id = here?.id ?? null;
   if (atPlace !== undefined && id && id !== atPlace) takeBearings(`at ${here!.id === 'start' ? 'where you began' : here!.name}`, id);
   atPlace = id;
@@ -501,7 +509,7 @@ async function editPin(id: string) {
   const pin = journey.find(id);
   if (!pin || !id.startsWith('pin_') || isModalOpen()) return;
   const sure = await ask({
-    title: `Delete “${pin.name}”?`, text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
+    title: 'Delete this pin?', text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
   });
   if (sure === null) return;
   journey.removePin(id);
@@ -530,13 +538,6 @@ function groundUnder(screenX = innerWidth / 2, screenY = innerHeight / 2) {
   return castToGround(camera.position, dir, sightRange(), groundAt);
 }
 
-function describeTarget(): string {
-  const hit = groundUnder();
-  if (!hit) return '';
-  const s = terrain.sample(hit.x / settings.metresPerTile, hit.z / settings.metresPerTile);
-  return terrain.biomeOf(s).replace('_', ' ');
-}
-
 // Anything notable near the middle of the glass, with nothing in the way?
 function lookForSites() {
   const forward = camera.getWorldDirection(new THREE.Vector3());
@@ -555,11 +556,7 @@ async function dropPin() {
   const hit = groundUnder();
   if (!hit) { hud.say('That’s too far away to make out.'); return; }
   const x = hit.x / settings.metresPerTile, y = hit.z / settings.metresPerTile;
-  const s = terrain.sample(x, y);
-  const biome = terrain.biomeOf(s).replace('_', ' ');
-  // Named for the ground it marks.
-  const name = biome[0].toUpperCase() + biome.slice(1) + (s.elev > 0.76 ? ' peak' : '');
-  journey.addLandmark(x, y, name, expedition.stats.daysTraveled);
+  journey.addLandmark(x, y, '', expedition.stats.daysTraveled); // pins go by colour, unnamed
   hud.say('You mark the spot with a pin. Click its column to delete it.');
   persist();
 }
@@ -570,7 +567,7 @@ function labelsInView(): Label[] {
   if (!isSurveying()) return [];
   const labels: Label[] = [];
   for (const p of journey.places) {
-    if (p.known === 'rumoured') continue;
+    if (p.known === 'rumoured' || p.id.startsWith('pin_')) continue;
     const at = ruins.peak(p.id) ?? groundPoint(p.tileX, p.tileY);
     at.y += 5;
     const distance = at.distanceTo(camera.position);
@@ -578,7 +575,7 @@ function labelsInView(): Label[] {
     const screen = at.clone().project(camera);
     if (screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1 || !canSee(camera.position, at, groundAt)) continue;
     labels.push({
-      id: p.id, text: p.name, editable: p.id.startsWith('pin_'),
+      id: p.id, text: p.name, editable: false,
       x: (screen.x + 1) / 2 * innerWidth, y: (1 - screen.y) / 2 * innerHeight,
     });
   }
@@ -908,7 +905,7 @@ function updateDebug() {
     `seed ${seed} · ${Math.round(fps)} fps · ${renderer.info.render.triangles.toLocaleString()} triangles`;
 }
 
-let last = performance.now(), clock = 0, surveyedAt = 0, surveyTarget = '';
+let last = performance.now(), clock = 0, surveyedAt = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);
   const raw = Math.max(0.001, (now - last) / 1000);
@@ -958,7 +955,6 @@ function tick(now: number) {
   camera.updateMatrixWorld();
   if (surveying && now - surveyedAt > 150) {
     surveyedAt = now;
-    surveyTarget = describeTarget();
     lookForSites();
   }
   lantern.position.copy(camera.position);
@@ -989,12 +985,12 @@ function tick(now: number) {
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, clock, camera.position, groundPoint);
   footprints.update(clock);
-  pins.update(journey.places, pinFoot, camera.position, sightRange(), surveying);
+  pins.update(journey.places, pinFoot, camera.position, sightRange());
   renderer.render(scene, camera);
   hud.update(now, {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
     milesCounted,
-    surveying: surveying ? surveyTarget : null,
+    surveying: surveying ? '' : null,
   });
   hud.updateLabels(labelsInView());
   updatePointers(surveying);

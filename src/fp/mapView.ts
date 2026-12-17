@@ -161,6 +161,7 @@ export class SketchMap {
         if (p.known === 'found') ctx.fill();
         ctx.stroke();
       }
+      if (p.id.startsWith('pin_')) continue; // pins go by colour alone
       const written = p.id === 'capital' || p.id.startsWith('ruins_');
       this.label(p.id === 'start' ? 'where you began' : p.name, sx, sy, written ? HAND : 'italic 12px Georgia, serif');
     }

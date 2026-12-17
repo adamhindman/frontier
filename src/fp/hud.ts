@@ -20,7 +20,7 @@ export interface HudState {
   headingDeg: number;
   milesCounted: number; // since the counter was last reset
   flying: boolean;
-  surveying: string | null; // what's under the crosshair, while looking through the spyglass
+  surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
 }
 
 // A name floating over a place in the world.
@@ -118,7 +118,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured').map(p =>
+    $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
       line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
   }
 
