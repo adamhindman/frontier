@@ -45,7 +45,7 @@ import { Sketch, bearings, isLookout } from './sketch';
 import { SketchMap } from './mapView';
 import { Sound, soundTuning, type Ground, type Surroundings } from './sound';
 import { Solids } from './solids';
-import { castToGround, canSee } from './sight';
+import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
 
@@ -422,7 +422,7 @@ function act(code: string) {
     refusal = expedition.startSurvey(x, y);
     if (!refusal) {
       spyglassFov = SPYGLASS_FOV;
-      pitch = 0; // raise the glass to the horizon, wherever you were looking
+      aimGlass();
       sketch.survey(x, y);
       if (isLookout(x, y, (a, b) => terrain.sample(a, b).height)) {
         takeBearings('from high ground', null);
@@ -589,6 +589,18 @@ function groundUnder(screenX = innerWidth / 2, screenY = innerHeight / 2) {
   const dir = new THREE.Vector3(screenX / innerWidth * 2 - 1, 1 - screenY / innerHeight * 2, 0.5)
     .unproject(camera).sub(camera.position).normalize();
   return castToGround(camera.position, dir, sightRange(), groundAt);
+}
+
+// The glass goes to whatever is in the middle of your view. Only if that's bare
+// ground close by is it raised, just enough to look past it: walking along, the
+// middle of the view is often a patch of grass below what you're looking at.
+const GLASS_NEAR = 60; // metres
+function aimGlass() {
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+  ray.far = groundUnder()?.distance ?? sightRange();
+  const things = [ruins.group, landmarkModels.group, roadCrossings.group, canoes.group, fires.group];
+  if (ray.intersectObjects(things, true).length === 0) pitch = raiseGaze(camera.position, yaw, pitch, GLASS_NEAR, groundAt);
 }
 
 // Anything notable near the middle of the glass, with nothing in the way?

@@ -24,6 +24,17 @@ export function castToGround(from: Point, dir: Point, maxDistance: number, groun
   return null;
 }
 
+// How far to raise your gaze (pitch, in radians) so it isn't on ground nearer
+// than `near`: no further than it takes, and not at all if it's clear already.
+// yaw is the player's: 0 looks along -z.
+export function raiseGaze(from: Point, yaw: number, pitch: number, near: number, ground: Ground): number {
+  for (let p = pitch; p < 1.2; p += 0.005) {
+    const dir = { x: -Math.sin(yaw) * Math.cos(p), y: Math.sin(p), z: -Math.cos(yaw) * Math.cos(p) };
+    if (!castToGround(from, dir, near, ground)) return p;
+  }
+  return pitch;
+}
+
 // Whether the ground leaves a clear line between two points.
 export function canSee(from: Point, to: Point, ground: Ground): boolean {
   const steps = Math.ceil(Math.min(200, Math.hypot(to.x - from.x, to.z - from.z) / 12));
