@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
-import { Roads, REGION, plan } from './roads';
+import { HALF_WIDTH, Roads, REGION, plan, spotAlong } from './roads';
 
 const SEEDS = ['expedition-1', 'moss', 'amber'];
 const worlds = SEEDS.map(seed => {
@@ -79,6 +79,49 @@ describe('roads', () => {
       straight += climb(terrain, line);
     }
     expect(road).toBeLessThan(straight);
+  });
+
+  it('are well kept in places, nearly gone in most, and give out where they lead nowhere', () => {
+    const { seed, terrain, start, roads } = worlds[0], net = new Roads(terrain, seed);
+    const kept: number[] = [];
+    let deadEnds = 0;
+    for (const road of roads) {
+      const length = road.along[road.along.length - 1];
+      for (let s = 0; s < length; s += 2) kept.push(net.kept(road, s));
+      if (!roads.some(r => r !== road && [r.from.id, r.to.id].includes(road.to.id)) && Math.hypot(road.to.x - start.x, road.to.y - start.y) < 1000) {
+        deadEnds++;
+        expect(net.kept(road, length), road.id).toBe(0);
+      }
+    }
+    expect(deadEnds).toBeGreaterThan(0);
+    const share = (test: (k: number) => boolean) => kept.filter(test).length / kept.length;
+    expect(Math.min(...kept)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...kept)).toBeLessThanOrEqual(1);
+    expect(share(k => k > 0.6)).toBeGreaterThan(0.08);
+    expect(share(k => k < 0.2)).toBeGreaterThan(0.35);
+  });
+
+  it('can be found from a spot, whatever was looked at first', () => {
+    const { seed, terrain, roads } = worlds[0];
+    for (const road of roads.slice(0, 12)) {
+      const s = road.along[road.along.length - 1] / 2, p = spotAlong(road, s), net = new Roads(terrain, seed);
+      const on = net.at(p.x - p.dy * 0.3, p.y + p.dx * 0.3, HALF_WIDTH).find(o => o.road.id === road.id);
+      expect(on, road.id).toBeDefined();
+      expect(on!.off).toBeCloseTo(0.3, 1);
+      expect(Math.abs(on!.along - s)).toBeLessThan(0.2);
+      expect(net.kept(on!.road, s)).toBe(new Roads(terrain, seed).kept(road, s));
+    }
+  });
+
+  it('are paved once where they share the ground', () => {
+    const { seed, terrain, roads } = worlds[0], net = new Roads(terrain, seed);
+    let shared = 0;
+    for (const road of roads.slice(0, 30)) for (const p of road.line) {
+      const here = net.at(p.x, p.y, HALF_WIDTH);
+      if (here.length > 1) shared++;
+      expect(here.filter(o => !net.isPavedBy(o.road, p.x, p.y))).toHaveLength(1);
+    }
+    expect(shared).toBeGreaterThan(0);
   });
 
   it('plan a way between two points on land', () => {

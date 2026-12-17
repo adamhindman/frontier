@@ -13,8 +13,12 @@ export interface Spot { x: number; y: number }
 // Where roads meet or end.
 export interface RoadEnd extends Spot { id: string }
 
-// A road between two ends: its line, a point every few tiles, from `from` to `to`.
-export interface Road { id: string; from: RoadEnd; to: RoadEnd; points: Spot[] }
+// A road between two ends: its line as planned, a point every few tiles, from
+// `from` to `to`; and `line`, the same curve with a point about every tile,
+// with how far along the road, in tiles, each of those is.
+export interface Road { id: string; from: RoadEnd; to: RoadEnd; points: Spot[]; line: Spot[]; along: number[] }
+
+export const HALF_WIDTH = 0.36;  // tiles, from the middle of a road to its edge: 4.3 m across
 
 export const REGION = 120;       // tiles, six miles: at most one end in each
 const MARGIN = 20;               // tiles kept clear of a region's edges
@@ -32,6 +36,11 @@ const NARROWS = 12;              // tiles: the most open water a road crosses
 const PITCH = 0.2;               // a steep pitch on a road
 const MOST_PITCHES = 0.04;       // share of a road that may be steep pitches
 const SCRAMBLE = 0.4;            // a grade no road has anywhere
+const WEAR = 30;                 // tiles, about how long a well or badly kept stretch is
+const FADE = 18;                 // tiles over which a road that leads nowhere gives out
+export const WASHED = -0.05;     // terrain wetness past which floods have carried the stones off
+const INDEX_CELL = 8;           // tiles: the grid for finding the road at a spot
+const LINKS = [[1, 0], [0, 1], [1, 1], [-1, 1]]; // each pair of neighbouring regions once
 
 const isSea = (terrain: Terrain, x: number, y: number) => terrain.sample(x, y).elev < 0.28;
 
@@ -39,8 +48,14 @@ export class Roads {
   private ends = new Map<string, RoadEnd | null>();
   private roads = new Map<string, Road | null>();
   private district: (x: number, y: number) => number;
+  private wear: (x: number, y: number) => number;
+  private index = new Map<string, { road: Road; i: number }[]>(); // pieces of line by the cells they're near
+  private settled = new Set<string>(); // regions whose every road is planned
+  private deadEnds = new Map<string, boolean>();
+  private plans = 0;                 // roads planned so far, the slow part
 
   constructor(private terrain: Terrain, private seed: string) {
+    this.wear = createNoise2D(randomFrom(`${seed}:road-wear`));
     const noise = createNoise2D(randomFrom(`${seed}:old-country`));
     this.district = (x, y) => (noise(x * DISTRICT, y * DISTRICT) + 0.5 * noise(x * DISTRICT * 2.3 + 17, y * DISTRICT * 2.3)) / 1.5;
   }
@@ -50,13 +65,83 @@ export class Roads {
     const found: Road[] = [];
     const r = Math.ceil(radius / REGION) + 1, rx0 = Math.floor(x / REGION), ry0 = Math.floor(y / REGION);
     for (let ry = ry0 - r; ry <= ry0 + r; ry++) for (let rx = rx0 - r; rx <= rx0 + r; rx++) {
-      // Each link once, from the region to its west, north-west, north or north-east.
-      for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+      for (const [dx, dy] of LINKS) {
         const road = this.road(rx, ry, rx + dx, ry + dy);
         if (road && road.points.some(p => Math.hypot(p.x - x, p.y - y) <= radius)) found.push(road);
       }
     }
     return found;
+  }
+
+  // Plans at most one road not yet worked out within radius tiles, so it can
+  // be called every frame to keep ahead of you. True once there are none left.
+  prepare(x: number, y: number, radius: number): boolean {
+    const r = Math.ceil(radius / REGION) + 1, rx0 = Math.floor(x / REGION), ry0 = Math.floor(y / REGION), before = this.plans;
+    for (let ry = ry0 - r; ry <= ry0 + r; ry++) for (let rx = rx0 - r; rx <= rx0 + r; rx++) for (const [dx, dy] of LINKS) {
+      this.road(rx, ry, rx + dx, ry + dy);
+      if (this.plans > before) return false;
+    }
+    return true;
+  }
+
+  // The roads passing within `reach` tiles (2 at most) of a spot: how far along
+  // each it is, and how far off the middle. Often more than one, where roads
+  // meet or share the easy ground.
+  at(x: number, y: number, reach: number): { road: Road; along: number; off: number }[] {
+    // A road strays at most 30 tiles outside the two regions it joins.
+    const rx = Math.floor(x / REGION), ry = Math.floor(y / REGION), key = `${rx},${ry}`;
+    if (!this.settled.has(key)) {
+      for (let j = ry - 2; j <= ry + 2; j++) for (let i = rx - 2; i <= rx + 2; i++) for (const [dx, dy] of LINKS) this.road(i, j, i + dx, j + dy);
+      this.settled.add(key);
+    }
+    const found = new Map<Road, { road: Road; along: number; off: number }>();
+    for (const { road, i } of this.index.get(`${Math.floor(x / INDEX_CELL)},${Math.floor(y / INDEX_CELL)}`) ?? []) {
+      const a = road.line[i], b = road.line[i + 1], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2));
+      const off = Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
+      if (off <= reach && off < (found.get(road)?.off ?? Infinity)) found.set(road, { road, off, along: road.along[i] + (road.along[i + 1] - road.along[i]) * t });
+    }
+    return [...found.values()];
+  }
+
+  // Whether another road already paves this spot of `road`. Where two share
+  // the ground, the first by id does.
+  isPavedBy(road: Road, x: number, y: number): boolean {
+    return this.at(x, y, HALF_WIDTH).some(on => on.road.id < road.id);
+  }
+
+  // How much of a road is left so far along it: 0 nothing, 1 nearly every
+  // stone. Mostly little, with good stretches here and there, and nothing
+  // where it gives out at an end no other road leads from.
+  kept(road: Road, along: number): number {
+    const row = randomFrom(`${this.seed}:${road.id}:wear`)() * 1000, length = road.along[road.along.length - 1];
+    const n = this.wear(along / WEAR, row) * 0.75 + this.wear(along / WEAR * 3.7, row + 50) * 0.25;
+    let kept = smoothstep(-0.3, 0.75, n);
+    if (along < FADE && this.isDeadEnd(road.from)) kept *= smoothstep(0, FADE, along);
+    if (length - along < FADE && this.isDeadEnd(road.to)) kept *= smoothstep(0, FADE, length - along);
+    return kept;
+  }
+
+  // How much is left of the road underfoot, 0 if you're not on one.
+  underfoot(x: number, y: number): number {
+    const on = this.at(x, y, HALF_WIDTH);
+    return on.length && this.terrain.sample(x, y).wet < WASHED ? Math.max(...on.map(o => this.kept(o.road, o.along))) : 0;
+  }
+
+  // Whether trees should be kept off: the road and a little each side, where
+  // enough of it is left. Where it's nearly gone the woods have taken it back.
+  clears(x: number, y: number): boolean {
+    return this.at(x, y, HALF_WIDTH + 0.2).some(on => this.kept(on.road, on.along) > 0.15);
+  }
+
+  private isDeadEnd(end: RoadEnd): boolean {
+    let dead = this.deadEnds.get(end.id);
+    if (dead === undefined) {
+      const rx = Math.floor(end.x / REGION), ry = Math.floor(end.y / REGION);
+      const roads = LINKS.flatMap(([dx, dy]) => [this.road(rx, ry, rx + dx, ry + dy), this.road(rx - dx, ry - dy, rx, ry)]);
+      this.deadEnds.set(end.id, dead = roads.filter(Boolean).length < 2);
+    }
+    return dead;
   }
 
   // How much a region is old country: 0 none, 1 thick with roads.
@@ -97,12 +182,61 @@ export class Roads {
     const from = this.end(ax, ay), to = from && this.end(bx, by);
     const chance = ax !== bx && ay !== by ? DIAGONAL_CHANCE : LINK_CHANCE;
     if (from && to && randomFrom(`${this.seed}:${id}`)() < chance) {
+      this.plans++;
       const points = plan(this.terrain, from, to);
-      if (points) road = { id, from, to, points };
+      if (points) this.addToIndex(road = { id, from, to, points, ...curve(points) });
     }
     this.roads.set(id, road);
     return road;
   }
+
+  private addToIndex(road: Road) {
+    const REACH = 2; // tiles either side, the most at() looks
+    for (let i = 0; i + 1 < road.line.length; i++) {
+      const a = road.line[i], b = road.line[i + 1], cell = (v: number) => Math.floor(v / INDEX_CELL);
+      for (let cy = cell(Math.min(a.y, b.y) - REACH); cy <= cell(Math.max(a.y, b.y) + REACH); cy++) {
+        for (let cx = cell(Math.min(a.x, b.x) - REACH); cx <= cell(Math.max(a.x, b.x) + REACH); cx++) {
+          const key = `${cx},${cy}`, pieces = this.index.get(key);
+          if (pieces) pieces.push({ road, i }); else this.index.set(key, [{ road, i }]);
+        }
+      }
+    }
+  }
+}
+
+// A smooth curve through points (Catmull-Rom), a point about every tile, and
+// how far along each is.
+function curve(points: Spot[]): { line: Spot[]; along: number[] } {
+  const line: Spot[] = [points[0]];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[Math.max(0, i - 1)], b = points[i], c = points[i + 1], d = points[Math.min(points.length - 1, i + 2)];
+    const n = Math.max(1, Math.round(Math.hypot(c.x - b.x, c.y - b.y)));
+    for (let k = 1; k <= n; k++) {
+      const t = k / n;
+      const through = (p: number, q: number, r: number, s: number) =>
+        q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)));
+      line.push({ x: through(a.x, b.x, c.x, d.x), y: through(a.y, b.y, c.y, d.y) });
+    }
+  }
+  const along = [0];
+  for (let i = 1; i < line.length; i++) along.push(along[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y));
+  return { line, along };
+}
+
+// The spot so far along a road, and the way it runs there (a unit vector).
+export function spotAlong(road: Road, along: number): Spot & { dx: number; dy: number } {
+  const { line, along: marks } = road;
+  let lo = 0, hi = marks.length - 2;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (marks[mid] <= along) lo = mid; else hi = mid - 1; }
+  const t = Math.max(0, Math.min(1, (along - marks[lo]) / (marks[lo + 1] - marks[lo] || 1)));
+  // The way eases from one piece of line to the next, so nothing kinks.
+  const way = (i: number) => {
+    const p = line[Math.max(0, i - 1)], q = line[Math.min(line.length - 1, i + 1)], len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return [(q.x - p.x) / len, (q.y - p.y) / len];
+  };
+  const [ax, ay] = way(lo), [bx, by] = way(lo + 1);
+  const dx = ax + (bx - ax) * t, dy = ay + (by - ay) * t, len = Math.hypot(dx, dy) || 1;
+  return { x: line[lo].x + (line[lo + 1].x - line[lo].x) * t, y: line[lo].y + (line[lo + 1].y - line[lo].y) * t, dx: dx / len, dy: dy / len };
 }
 
 // The easiest way from a to b on a grid: least effort, counting slopes,

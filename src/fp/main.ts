@@ -6,8 +6,9 @@
 // (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it;
 // ruins_0:1 in front of that ruins' carving 1, ruins_0:artifact by its artifact),
 // away (metres), canoe (start carrying one) and ruin (a kind, such as town:
-// every ruins built as that). To see every landmark, open
-// landmarks.html.
+// every ruins built as that). near=road starts on a good stretch of the nearest
+// old road, looking along it; near=road:0.1 where about a tenth of it is left.
+// To see every landmark, open landmarks.html.
 
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
@@ -26,6 +27,8 @@ import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
 import { RuinSites, type RuinKind } from './ruinSites';
 import { Crossings } from './crossings';
+import { Roads, spotAlong } from './roads';
+import { RoadModels } from './roadModels';
 import { Paddling } from './paddling';
 import { currentAt, CURRENT } from './current';
 import { Landmarks } from './landmarks';
@@ -84,8 +87,11 @@ const terrain = createTerrain(seed);
 const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
 const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids);
+const roads   = new Roads(terrain, seed);
+const roadModels = new RoadModels(terrain, roads);
+scene.add(roadModels.group);
 const trees   = new Trees(terrain, world.scale, (x, y) =>
-  ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y));
+  ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y) || roads.clears(x, y));
 const env     = new Environment(scene);
 world.add(ground.group, trees.group);
 scene.add(ruins.group);
@@ -234,6 +240,20 @@ const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y
 }
 let yaw   = params.has('yaw') || !save ? -THREE.MathUtils.degToRad(num('yaw', 0)) : save.yaw; // URL yaw is a compass bearing
 let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
+if (/^road(:|$)/.test(params.get('near') ?? '')) {
+  const want = Number(params.get('near')!.split(':')[1] ?? 1);
+  for (let radius = 200, found = false; !found && radius < 2000; radius *= 1.6) {
+    let best = Infinity;
+    for (const road of roads.near(player.x, player.y, radius)) for (let s = 20; s < road.along[road.along.length - 1] - 20; s += 4) {
+      const miss = Math.abs(roads.kept(road, s) - want);
+      if (miss >= best) continue;
+      const p = spotAlong(road, s);
+      best = miss; found = true;
+      [player.x, player.y] = [p.x, p.y];
+      if (!params.has('yaw')) yaw = Math.atan2(-p.dx, -p.dy);
+    }
+  }
+}
 
 // Whether you'd be standing on stonework here, such as a ford, rather than in
 // whatever's under it.
@@ -285,6 +305,7 @@ function groundUnderfoot(): Ground {
   if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
   const biome = terrain.biomeOf(s);
   if (biome === 'snow') return 'snow';
+  if (roads.underfoot(player.x, player.y) > 0.5) return 'stone';
   if (biome === 'mountains') return 'rock';
   if (biome === 'desert' || biome === 'beach') return 'sand';
   if (biome === 'swamp' || s.wet > -0.15) return 'mud';
@@ -694,7 +715,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -919,6 +940,7 @@ function tick(now: number) {
   if (settings.trees) trees.update(player.x, player.y, 2);
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
+  roadModels.update(player.x, player.y, settings.metresPerTile, settings.verticalScale);
   {
     const walk = settings.walkSpeed;
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
