@@ -23,6 +23,8 @@ export const SECONDS_PER_DAY = 600;
 const REST_PACE = 0.35;
 // Building a canoe is a day's work, but you watch it go by like a rest.
 const CANOE_SECONDS = 10; // real seconds for a whole canoe
+const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking a mile and a half
+const TOO_TIRED = 10;     // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const RUN_SPEED  = 1.9;
@@ -291,6 +293,8 @@ export class Expedition {
     if (option === 'paddling') return 'Paddle ashore to get out.';
     if (option === 'carry' || option === 'set_down') return null;
     if (!isDaylight(this.stats.daysTraveled) && !this.stats.worklightOn) return 'It’s too dark to work.';
+    const unfit = this.unfitToWork(x, y);
+    if (unfit) return unfit;
     if (option === 'resume') return null;
     const blocked = this.campBlocked(x, y, 'build a canoe');
     if (blocked) return blocked;
@@ -363,6 +367,12 @@ export class Expedition {
     return null;
   }
 
+  private unfitToWork(x: number, y: number): string | null {
+    if (this.stats.energy < TOO_TIRED) return 'Too tired to work. Rest first.';
+    if (this.stats.warmth < FREEZING_WARMTH_THRESHOLD && !this.isByFire(x, y)) return 'Too cold to work. Warm up by a fire first.';
+    return null;
+  }
+
   private tooColdToSleep(x: number, y: number): string | null {
     return this.stats.warmth < FREEZING_WARMTH_THRESHOLD && !this.isByFire(x, y)
       ? 'Too cold to sleep. Build a fire first.' : null;
@@ -385,6 +395,11 @@ export class Expedition {
       this.cancelAction();
       messages.push('Too cold to sleep. You wake up freezing.');
     }
+    const unfit = stats.activeAction?.id === 'build_canoe' ? this.unfitToWork(x, y) : null;
+    if (unfit) {
+      this.cancelAction();
+      messages.push(unfit.replace(' to work.', ' to keep working.'));
+    }
 
     const here = this.conditions(x, y);
     const { inWater, usingCanoe, effectiveBiome } = this.travel(x, y, rise, false);
@@ -406,6 +421,7 @@ export class Expedition {
     );
 
     const days = stats.daysTraveled - startDays;
+    if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
     for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
     // Fires burn out quietly, and the camp stays.
     for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.goOut(f);

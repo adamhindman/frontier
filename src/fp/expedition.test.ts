@@ -282,6 +282,32 @@ describe('Expedition', () => {
       expect(e.canoeOption(forest.x, forest.y)).toBe('carry');
     });
 
+    it('tires you, and stops when you are worn out or frozen', () => {
+      const e = create(8);
+      e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      run(e, forest, 20, () => !e.action);
+      expect(e.stats.energy).toBeGreaterThan(55);
+      expect(e.stats.energy).toBeLessThan(65);
+
+      const tired = create(8);
+      tired.stats.energy = 20;
+      tired.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      const said = run(tired, forest, 20, () => !tired.action);
+      expect(said).toContain('Too tired to keep working. Rest first.');
+      expect(tired.canoes[0].built).toBeGreaterThan(0.1);
+      expect(tired.canoes[0].built).toBeLessThan(0.5);
+      expect(tired.canoeRefusal(forest.x, forest.y)).toBe('Too tired to work. Rest first.');
+
+      const cold = create(8);
+      cold.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
+      cold.stats.warmth = 15;
+      expect(run(cold, forest, 1)).toContain('Too cold to keep working. Warm up by a fire first.');
+      expect(cold.action).toBeNull();
+      expect(cold.canoeRefusal(forest.x, forest.y)).toMatch(/Too cold/);
+      cold.fires.push({ x: forest.x, y: forest.y, litDays: 0, burnDays: 1 });
+      expect(cold.canoeRefusal(forest.x, forest.y)).toBeNull(); // by a fire, you can
+    });
+
     it('needs trees and daylight', () => {
       expect(create(10).startCanoe(desert.x, desert.y, desert.x, desert.y, 0)).toMatch(/no trees/);
       expect(create(23).startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toMatch(/too dark/);
