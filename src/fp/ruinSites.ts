@@ -9,6 +9,7 @@ import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
+import { readableSpots } from './readable';
 import { FORT_WALL, TOMBS_GATE, TOWN_WALL, VILLA_GATE, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
@@ -1013,7 +1014,13 @@ export class RuinSites {
       if (earth) this.group.add(earth);
       this.solids.add(id, x, z, blocks);
       // Carvings first, then the artifact at the foot of the spot after them.
-      const chosen = chooseSpots(spots, carvings + (artifact ? 1 : 0), entrance, randomFrom(`${this.seed}:${id}:carvings`));
+      // Only where someone who walks in can stand and read: hilly ground can bury
+      // a wall's foot or leave it out of reach.
+      const soilAt = (px: number, pz: number) => ground(px, pz) + Math.max(0, ...mounds.map(m => moundHeight(m, px, pz)));
+      const wanted = carvings + (artifact ? 1 : 0), readable = wanted ? readableSpots(spots, blocks, soilAt, x, z) : [];
+      if (readable.length < wanted) console.warn(`${id}: only ${readable.length} places to read ${wanted} carvings`);
+      const roll = randomFrom(`${this.seed}:${id}:carvings`), chosen = chooseSpots(readable, wanted, entrance, roll);
+      if (chosen.length < wanted) chosen.push(...chooseSpots(spots.filter(s => !readable.includes(s)), wanted - chosen.length, entrance, roll));
       const panels = chosen.slice(0, carvings).map((spot, stage) => {
         const panel = carvingMesh(spot, `${this.seed}:${id}:${stage}`);
         panel.userData = { ruinsId: id, stage };

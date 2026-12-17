@@ -120,7 +120,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       return el;
     };
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
-      line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' '))));
+      line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' ')
+        + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} carvings read` : ''))));
   }
 
   // The sketch map, and under it your bearings.

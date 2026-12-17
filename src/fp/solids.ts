@@ -44,28 +44,29 @@ export class Solids {
   // Highest surface you could stand on here with your feet at `feet`, if any.
   floorAt(x: number, z: number, feet: number): number | null {
     let best: number | null = null;
-    for (const b of this.near(x, z)) {
-      if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
+    for (const e of this.entries.values()) {
+      if (!isNear(e, x, z)) continue;
+      for (const b of e.blocks) if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
     }
     return best;
   }
 
   blocked(x: number, z: number, feet: number): boolean {
-    for (const b of this.near(x, z)) {
-      if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
+    for (const e of this.entries.values()) {
+      if (!isNear(e, x, z)) continue;
+      for (const b of e.blocks) if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
     }
     return false;
   }
 
   // Whether something stands on the ground here, or so low over it that nothing would grow.
   covers(x: number, z: number, ground: number): boolean {
-    for (const b of this.near(x, z)) if (b.y1 > ground && b.y0 < ground + 0.6 && over(b, x, z, 0.08)) return true;
+    for (const e of this.entries.values()) {
+      if (!isNear(e, x, z)) continue;
+      for (const b of e.blocks) if (b.y1 > ground && b.y0 < ground + 0.6 && over(b, x, z, 0.08)) return true;
+    }
     return false;
   }
-
-  private *near(x: number, z: number): Iterable<Block> {
-    for (const e of this.entries.values()) {
-      if (Math.hypot(x - e.x, z - e.z) < e.radius + 2) yield* e.blocks;
-    }
-  }
 }
+
+const isNear = (e: Entry, x: number, z: number) => (x - e.x) ** 2 + (z - e.z) ** 2 < (e.radius + 2) ** 2;

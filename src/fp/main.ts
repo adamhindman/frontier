@@ -466,7 +466,7 @@ function reachQuestPlace(at: Arrival) {
     ...(at.isCapital ? [`${at.name}, the ancient capital.`, 'Your name will be remembered with it.'] : [`You’ve reached the ruins of ${at.name}.`]),
     ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
     `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
-    ...(left > 0 ? ['Carvings among the stones may tell the way on.', 'Search the ruins for them.'] : []),
+    ...(left > 0 ? [left > 1 ? `${left} carvings among the stones tell the way on. Search the ruins for them.` : 'One carving among the stones tells the way on. Search the ruins for it.'] : []),
   ]);
   persist();
 }

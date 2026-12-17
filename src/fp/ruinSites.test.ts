@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { RUIN_KINDS, ruinKind, siteRandom } from './ruinKinds';
+import { RUIN_KINDS, ruinKind, siteRandom, type RuinKind } from './ruinKinds';
 import { RuinSites } from './ruinSites';
 import { Solids, turn, type Block } from './solids';
 
@@ -121,18 +121,21 @@ describe('RuinSites', () => {
     return (x: number, z: number) => seen.get(Math.round((z + R) / STEP) * n + Math.round((x + R) / STEP)) ?? [];
   }
 
-  const grounds = { level: () => 10, sloping: (x: number, z: number) => 30 + x * 0.12 - z * 0.08 };
+  const grounds = {
+    level: () => 10, sloping: (x: number, z: number) => 30 + x * 0.12 - z * 0.08,
+    hilly: (x: number, z: number) => 30 + 5 * Math.sin(x / 14) + 4 * Math.cos(z / 11),
+  };
   const walks = (['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd', 's38'].map(seed => [seed, g] as const));
   // Builds a site, walks all over it, and checks every carving can be stood
   // before. up says whether you can get to a spot, in the site's own
   // coordinates, more than so far above the bare ground.
-  function walkAll(kind: 'fortress' | 'tombs' | 'villa',seed: string, name: keyof typeof grounds) {
+  function walkAll(kind: RuinKind, seed: string, name: keyof typeof grounds, carvings = 12) {
     const bare = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
     let blocks: Block[] = [];
     solids.add = (_id, _x, _z, all) => { blocks = all; };
-    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 12, kind }], 6, bare);
+    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings, kind }], 6, bare);
     const heights = explore(blocks, (x, z) => bare(x, z) + sites.raised(x, z));
-    expect(sites.carvingsOf('ruins_0')).toHaveLength(12);
+    expect(sites.carvingsOf('ruins_0')).toHaveLength(carvings);
     for (const p of sites.carvingsOf('ruins_0')) {
       const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion), flat = out.y > 0.9;
       const reached = [0, 1, 2, 3, 4, 5, 6, 7].some(i => {
@@ -145,6 +148,10 @@ describe('RuinSites', () => {
     const up = (x: number, z: number, above: number) => { const [wx, wz] = turn(x, z, facing); return heights(wx, wz).some(h => h > bare(wx, wz) + above); };
     return { sites, heights, up };
   }
+
+  // Hills bury the foot of one wall and leave another hanging over your head.
+  it.each(RUIN_KINDS.flatMap(kind => ['a', 'b', 'c'].map(seed => [kind, seed] as const)))(
+    'puts every carving where you can get to it in a %s among hills (seed %s)', (kind, seed) => { walkAll(kind, seed, 'hilly', 9); }); // as many as any has, and an artifact
 
   it.each(walks)('lets you walk to every carving among the tombs, into the great one and over the mounds (seed %s, %s ground)', (seed, name) => {
     const { sites, heights, up } = walkAll('tombs', seed, name);
