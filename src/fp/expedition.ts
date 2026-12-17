@@ -4,7 +4,7 @@
 
 import { BIOMES, type Biome } from '../biomes';
 import {
-  createStats, updateStats, isDaylight, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
+  createStats, updateStats, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
   CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
@@ -29,6 +29,10 @@ const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it 
 const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
 const CANOE_TIMBER = 3;          // biome timber needed to build one, when trees can't be counted
 export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell for one
+
+// What being swept under costs you. By itself it never takes you below `least`.
+const SWEPT = { health: { loss: 25, least: 25 }, warmth: { loss: 25, least: 45 }, hours: 1.5 };
+const lose = (value: number, { loss, least }: { loss: number; least: number }) => Math.max(Math.min(value, least), value - loss);
 
 // Your pace wading or swimming, as a share of walking on open ground:
 // ankle-deep water barely slows you, and from the waist up it's a third. What a
@@ -222,6 +226,17 @@ export class Expedition {
     this.fires = this.fires.filter(f => f !== fire);
     this.ashes = [...this.ashes, { x: fire.x, y: fire.y }].slice(-MOST_ASHES);
     return true;
+  }
+
+  // A river swept you under, and you come round on its bank some time later.
+  sweepUnder() {
+    this.cancelAction();
+    const { stats } = this, days = SWEPT.hours / 24;
+    stats.health = lose(stats.health, SWEPT.health);
+    stats.warmth = lose(stats.warmth, SWEPT.warmth);
+    stats.wetPenalty = WET_PENALTY_SOAKED;
+    stats.daysTraveled += days;
+    for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
   }
 
   // Surveying stops the clock.

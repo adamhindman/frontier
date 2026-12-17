@@ -21,6 +21,13 @@ export class Repose {
     if (inBed) this.toBed = 1;
   }
 
+  // You find yourself lying down with your eyes shut, having passed out.
+  comeRound() {
+    this.inBed = true;
+    this.lying = this.shut = 1;
+    this.toBed = 0;
+  }
+
   // hurry: you're trying to walk off.
   update(dt: number, resting: boolean, hurry: boolean) {
     this.toBed = Math.max(0, this.toBed - dt / GLIDE);

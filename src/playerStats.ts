@@ -93,7 +93,7 @@ const WARMTH_HEALTH_DRAIN_PER_DAY = 400;
 // ambient temperature (not the air itself — you just feel colder).
 const WET_WALK_EXPOSURE_HOURS = 2;
 const WET_PENALTY_DEFAULT  = 10; // °F, wet from rain
-const WET_PENALTY_SOAKED   = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
+export const WET_PENALTY_SOAKED  = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
 const WET_PENALTY_BLIZZARD = 20; // °F, pinned while a blizzard is active and you're wet
 const WET_DRY_DECAY_PER_HOUR_F = 2.5; // dry weather: gradual, ~4 hours from 10, ~8 from 20
 const WET_FIRE_DRY_HOURS = 1; // campfire/shelter: full dry from the worst case (20) in ~1 hour, regardless of outside weather

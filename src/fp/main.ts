@@ -29,6 +29,7 @@ import { CampfireSprites } from './campfires';
 import { CampModel } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
+import { struggling, washUp } from './undertow';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
@@ -385,7 +386,7 @@ function listen() {
 let strokesHeard = 0;
 let winded = 0; // 0 to 1, from exertion()
 let runningNow = false;
-const windedEl = document.getElementById('winded')!;
+const windedEl = document.getElementById('winded')!, underEl = document.getElementById('under')!;
 // The distance counter. It counts every move, flying included, unlike the
 // expedition's miles traveled, which pause while you fly.
 let milesCounted = save?.milesCounted ?? (save ? save.expedition.stats.milesTraveled - (save.countFrom ?? 0) : 0);
@@ -415,6 +416,7 @@ addEventListener('keyup', e => {
 addEventListener('blur', () => { if (!autorun) setPaused(true); });
 
 function act(code: string) {
+  if (swept) return;
   if (code === 'KeyQ') { hud.toggleJournal(); syncMouse(); return; }
   if (code === 'KeyN') { hud.toggleCompass(); return; }
   if (code === 'KeyT') { milesCounted = 0; return; }
@@ -526,6 +528,36 @@ const cameFrom = new THREE.Vector3(); // from the bedside to where your eyes wer
 let bed: { eye: THREE.Vector3; yaw: number } | null = null; // where you lie, until you're up again
 const asleepEl = document.getElementById('asleep')!;
 const isResting = () => expedition.action?.id === 'rest';
+const isHelpless = () => isResting() || swept !== null;
+
+// Swept under by a river (undertow.ts): your eyes close, and you come round on
+// the bank downstream.
+const OUT_COLD = 2.5; // seconds of darkness
+let struggle = 0;     // 0 to 1, when you go under
+let swept: { dark: number; ashore: boolean } | null = null;
+const lastAshore = { x: player.x, y: player.y };
+
+function goUnder() {
+  expedition.cancelAction();
+  swept = { dark: 0, ashore: false };
+  repose.start(false);
+}
+
+function comeAshore() {
+  const m = settings.metresPerTile;
+  const spot = washUp(terrain, player.x, player.y, (x, y) => solids.floorAt(x * m, y * m, Infinity) === null
+    && !(settings.trees && trees.blocks(x, y, 1, m))) ?? { ...lastAshore, yaw };
+  player.x = spot.x; player.y = spot.y;
+  yaw = spot.yaw; pitch = 0;
+  velocity.x = velocity.y = drift.x = drift.y = struggle = winded = 0;
+  player.eye = floorHeight(player.x, player.y).eye;
+  player.feet = player.eye - EYE_HEIGHT;
+  expedition.sweepUnder();
+  sketch.startAfresh(player.x, player.y); // you don't know the way you came
+  bed = { eye: new THREE.Vector3(player.x * m, drawnAt(player.x * m, player.y * m) + LYING.eye, player.y * m), yaw };
+  repose.comeRound();
+  persist();
+}
 
 function turnIn(): string | null {
   const { camp } = expedition, m = settings.metresPerTile;
@@ -549,7 +581,15 @@ function turnIn(): string | null {
 
 // Moves the camera between standing and lying, and shuts your eyes.
 function settle(dt: number) {
-  const resting = isResting();
+  if (swept && repose.lids === 1) {
+    if (!swept.ashore) { comeAshore(); swept.ashore = true; }
+    swept.dark += dt;
+    if (swept.dark > OUT_COLD) {
+      swept = null;
+      hud.say('The river swept you under, and has left you on its bank somewhere downstream.');
+    }
+  }
+  const resting = isHelpless();
   repose.update(dt, resting, held('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown') > 0);
   asleepEl.hidden = repose.lids === 0;
   asleepEl.style.setProperty('--open', String(1 - repose.lids));
@@ -809,7 +849,7 @@ const DRAG_LOOK = 0.004, FREE_LOOK = 0.0022; // radians per pixel
 const TURN_SPEED = 1.9;                       // radians per second, arrow keys
 
 function look(e: MouseEvent, sensitivity: number) {
-  if (isResting()) return;
+  if (isHelpless()) return;
   sensitivity *= camera.fov / settings.fov; // steadier through the spyglass
   yaw  -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
@@ -852,7 +892,7 @@ const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.f
 const reticle = document.getElementById('reticle')!;
 let aimedAt = 0;
 function updateReticle(now: number) {
-  reticle.hidden = !isCaptured() || isPaused() || isResting() || isSurveying(); // the spyglass has crosshairs of its own
+  reticle.hidden = !isCaptured() || isPaused() || isHelpless() || isSurveying(); // the spyglass has crosshairs of its own
   if (reticle.hidden || now - aimedAt < 100) return;
   aimedAt = now;
   reticle.classList.toggle('on', isClickable(innerWidth / 2, innerHeight / 2));
@@ -873,7 +913,7 @@ view.addEventListener('pointerup', e => {
   const locked = isCaptured();
   // A click rather than a drag.
   const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
-  if (!still || e.button !== 0 || isPaused() || isResting()) return;
+  if (!still || e.button !== 0 || isPaused() || isHelpless()) return;
   if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   const id = pinAt(sx, sy);
@@ -966,8 +1006,8 @@ const groundPoint = (x: number, y: number) => new THREE.Vector3(
 const held = (...codes: string[]) => (codes.some(c => keys.has(c)) ? 1 : 0);
 
 function move(dt: number) {
-  // A key still held from before you lay down doesn't move you.
-  const still = isResting();
+  // A key still held from before you lay down or went under doesn't move you.
+  const still = isHelpless();
   const forward = still ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
   const strafe  = still ? 0 : held('KeyD') - held('KeyA');
   const from = { x: player.x, y: player.y };
@@ -1061,6 +1101,16 @@ function move(dt: number) {
     drift.y += (c.y * lost - drift.y) * catching;
     if (!onFoot) { drift.x = 0; drift.y = 0; }
     go(drift);
+
+    if (here.wet <= 0 && !player.fly) { lastAshore.x = player.x; lastAshore.y = player.y; }
+    if (!swept && !expedition.action) {
+      const { stats } = expedition, { weather } = expedition.conditions(player.x, player.y);
+      struggle = THREE.MathUtils.clamp(struggle + dt * struggling({
+        current: Math.hypot(c.x, c.y) / settings.walkSpeed, lost, energy: stats.energy, warmth: stats.warmth,
+        storm: weather.type === 'thunderstorm' || (weather.type === 'rain' && weather.intensity === 3),
+      }), 0, 1);
+      if (struggle >= 1) goUnder();
+    }
   }
 
   if (paddling) {
@@ -1102,8 +1152,8 @@ function move(dt: number) {
     player.feet = floor - EYE_HEIGHT;
     player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
     const tilesMoved = own; // being carried along doesn't tire you
-    // No time passes while you're still lying down to sleep.
-    expedition.update(repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
+    // No time passes while you're still lying down to sleep, or out cold: sweepUnder() sees to that.
+    expedition.update(swept || repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
     reached.said.forEach(hud.say);
     if (reached.arrived) reachQuestPlace(reached.arrived);
@@ -1191,8 +1241,16 @@ function tick(now: number) {
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
   settle(dt);
   {
+    // Struggling, you bob lower and lower, till the water closes over you.
+    const sinking = swept ? (swept.ashore ? 0 : 0.6 + repose.lids) : struggle ** 1.5 * (0.4 + 0.35 * Math.sin(clock * 2.6));
+    camera.position.y -= sinking;
+    camera.rotation.z += struggle * 0.06 * Math.sin(clock * 1.7);
+    const covered = sinking > 0 && here.wet > 0 ? here.waterLevel * settings.verticalScale + 0.27 - camera.position.y : 0; // before the near plane cuts the surface
+    underEl.style.opacity = String(THREE.MathUtils.clamp(covered / 0.2, 0, 0.85));
+  }
+  {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
+    const mode = player.fly || bed || swept || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());
@@ -1225,6 +1283,7 @@ function tick(now: number) {
   if (settings.grass) updateGrass(wind, 3);
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
+  const gasping = player.fly || swept ? 0 : Math.max(winded, struggle); // for breath, run out or struggling in a river
   sound.update(dt, {
     ...heard,
     paused: isPaused() || dead,
@@ -1236,11 +1295,11 @@ function tick(now: number) {
     fire: Math.max(0, 1 - nearestFire / 25),
     hour: expedition.hour,
     tempF,
-    winded: player.fly ? 0 : winded,
+    winded: gasping,
   });
   // Winded, the edges of the view darken and lift with each breath.
-  const heave = winded > 0.2 ? Math.sin(Math.PI * sound.breath) : 0;
-  windedEl.style.opacity = String(Math.min(1, Math.max(0, winded - 0.25) * 1.4) * (0.75 + 0.25 * heave));
+  const heave = gasping > 0.2 ? Math.sin(Math.PI * sound.breath) : 0;
+  windedEl.style.opacity = String(Math.min(1, Math.max(0, (swept && !swept.ashore ? 1 : gasping) - 0.25) * 1.4) * (0.75 + 0.25 * heave));
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, expedition.ashes, clock, camera.position, groundPoint);
   campModel.update(expedition.camp, settings.metresPerTile, drawnAt);

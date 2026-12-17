@@ -51,6 +51,12 @@ export class Sketch {
     this.version++;
   }
 
+  // You've been moved without knowing the way: the track starts again here.
+  startAfresh(x: number, y: number) {
+    this.track.push([round(x), round(y)]);
+    this.version++;
+  }
+
   // The last point of the track: about where you are.
   get latest(): { x: number; y: number } | null {
     const line = this.track[this.track.length - 1];

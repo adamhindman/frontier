@@ -217,6 +217,16 @@ describe('Expedition', () => {
     expect(dried.wet).toBe(0);
   });
 
+  it('loses you health when a river sweeps you under, but never below 25', () => {
+    const healthAfter = (health: number) => { const e = create(); e.stats.health = health; e.sweepUnder(); return e.stats.health; };
+    expect([100, 60, 40, 25, 10].map(healthAfter)).toEqual([75, 35, 25, 25, 10]);
+    const e = create(10);
+    e.stats.canoes = 0;
+    e.sweepUnder();
+    expect(e.stats.wetPenalty).toBe(20);
+    expect(e.hour).toBeCloseTo(11.5);
+  });
+
   it('only runs while there is energy', () => {
     const e = create();
     const walk = e.travel(plains.x, plains.y, 0, false), dash = e.travel(plains.x, plains.y, 0, true);

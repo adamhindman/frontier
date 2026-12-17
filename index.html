@@ -13,7 +13,9 @@
       canvas { display: block; cursor: grab; touch-action: none; }
       canvas.dragging { cursor: grabbing; }
       canvas.over-pin { cursor: pointer; }
-      #edges, #asleep, #winded { position: fixed; inset: 0; pointer-events: none; }
+      /* Water over your eyes. */
+      #under { background: linear-gradient(#5d8f96, #1d4650 45%, #0a2029); opacity: 0; }
+      #edges, #asleep, #winded, #under {position: fixed; inset: 0; pointer-events: none; }
       #pointers { position: fixed; inset: 0; pointer-events: none; }
       #pointers div { position: absolute; width: 0; height: 0; border-style: solid; border-color: #f3d27acc transparent transparent; filter: drop-shadow(0 1px 2px #000a); }
       #winded { background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 5, 3, 0.55) 65%, rgba(8, 5, 3, 0.95) 100%); opacity: 0; }
@@ -101,6 +103,7 @@
   <body>
     <div id="edges"></div>
     <div id="winded"></div>
+    <div id="under"></div>
     <div id="asleep" hidden></div>
     <div id="labels"></div>
     <div id="spyglass" hidden>
