@@ -1,5 +1,6 @@
-// Dialogs over the game: story text, and naming places. One at a time; later
-// ones wait their turn. Markup lives in index.html.
+// Dialogs over the game, for what can't go on without an answer: only New game
+// now. Anything that just tells you something is a notice (hud.announce). One
+// at a time; later ones wait their turn. Markup lives in index.html.
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 

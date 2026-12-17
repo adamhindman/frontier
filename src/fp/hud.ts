@@ -11,7 +11,7 @@ import { type SketchMap } from './mapView';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
-const NOTICE = { fadeIn: 0.25, stay: 5, fadeOut: 2 }; // seconds
+const NOTICE = { fadeIn: 0.25, fadeOut: 2 }; // seconds
 const CANOE_LABELS: Record<CanoeOption, string> = {
   build: 'Build canoe', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
 };
@@ -144,10 +144,15 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     },
 
     // Something bigger, in a box at the top of the screen that comes and goes
-    // by itself while you carry on.
-    announce(title: string, lines: string[]) {
-      const el = $('notice'), { fadeIn, stay, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
+    // by itself while you carry on. stay: seconds before it starts to fade.
+    announce(title: string, lines: string[], stay = 5) {
+      const el = $('notice'), { fadeIn, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
       el.replaceChildren(...[title, ...lines].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'h2'), { textContent: t })));
+      // Text that wraps leaves its box wider than its longest line: draw it in.
+      el.style.width = '';
+      const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
+      const { paddingLeft, paddingRight } = getComputedStyle(el);
+      el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + 1}px`;
       el.getAnimations().forEach(a => a.cancel());
       el.animate([
         { opacity: 0 },
@@ -156,6 +161,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         { opacity: 0 },
       ], total * 1000);
     },
+    // Keeps the notice from running out while the game is paused.
+    holdNotice(on: boolean) { for (const a of $('notice').getAnimations()) if (on) a.pause(); else a.play(); },
 
     update(now: number, s: HudState) {
       while (messages.length && messages[0].until < now) messages.shift()!.el.remove();

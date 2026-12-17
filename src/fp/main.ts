@@ -147,7 +147,7 @@ const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElem
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
-  edit: id => { void editPin(id); },
+  edit: id => editPin(id),
 }, sketch, sketchMap);
 
 // Notes in the journal of roughly where the nearest places you know lie,
@@ -513,33 +513,33 @@ function touchStop(stop: { id: string; name: string }) {
   persist();
 }
 
-async function readCarving(ruinsId: string, stage: number) {
+function readCarving(ruinsId: string, stage: number) {
   const already = journey.isRead(ruinsId, stage);
   const r = journey.readCarving(ruinsId, stage);
   if (!r) return;
   if (r.first) buildRuins(); // the next ruins are out there now
   persist();
-  await ask({
-    title: 'A carving',
-    text: [
-      already ? 'You’ve copied this one already. Your rendering of it:' : 'You copy the carving into your journal and puzzle out its meaning:',
-      `“${r.text}”`,
-      ...(r.first ? [r.leadsTo === 'capital' ? 'It seems to tell the way to the capital itself.' : 'It seems to tell the way to more ruins.'] : []),
-      `${r.found} of ${r.total} carvings found here.${r.found < r.total ? ' There must be more among the stones.' : ' That’s all of them.'}`,
-    ],
-  });
+  tell('A carving', [
+    already ? 'You’ve copied this one already. Your rendering of it:' : 'You copy the carving into your journal and puzzle out its meaning:',
+    `“${r.text}”`,
+    ...(r.first ? [r.leadsTo === 'capital' ? 'It seems to tell the way to the capital itself.' : 'It seems to tell the way to more ruins.'] : []),
+    `${r.found} of ${r.total} carvings found here.${r.found < r.total ? ' There must be more among the stones.' : ' That’s all of them.'}`,
+  ]);
 }
 
-async function takeArtifact(ruinsId: string) {
-  const artifact = journey.artifactIn(ruinsId);
+function takeArtifact(ruinsId: string) {
+  const artifact = journey.takeArtifact(ruinsId);
   if (!artifact) return;
   const { id, emoji, name, flavor } = artifact;
-  const answer = await ask({ title: `${emoji} ${name}`, text: [flavor, ARTIFACT_USE[id]], confirm: 'Take it', cancel: true });
-  if (answer === null) return;
-  journey.takeArtifact(ruinsId);
   ruins.removeArtifact(ruinsId);
   persist();
+  tell(`${emoji} ${name}`, [flavor, `You take ${id === 'night_boots' ? 'them' : 'it'} with you. ${ARTIFACT_USE[id]}`]);
 }
+
+// Announces something longer, for as long as it takes to read.
+const WORDS_PER_SECOND = 4;
+const tell = (title: string, lines: string[]) =>
+  hud.announce(title, lines, Math.max(5, lines.join(' ').split(' ').length / WORDS_PER_SECOND));
 
 // What each artifact does, told when it's found.
 const ARTIFACT_USE: Record<string, string> = {
@@ -554,16 +554,20 @@ function ask(options: Parameters<typeof showModal>[0]) {
   return showModal(options);
 }
 
-// Delete a pin, after making sure.
-async function editPin(id: string) {
-  const pin = journey.find(id);
-  if (!pin || !id.startsWith('pin_') || isModalOpen()) return;
-  const sure = await ask({
-    title: 'Delete this pin?', text: ['Its column of light will be gone for good.'], confirm: 'Delete', cancel: true,
-  });
-  if (sure === null) return;
+// Deletes a pin, on a second click while the notice about it is up.
+let doomedPin = { id: '', until: 0 };
+function editPin(id: string) {
+  if (!journey.find(id) || !id.startsWith('pin_')) return;
+  if (doomedPin.id !== id || performance.now() > doomedPin.until) {
+    const seconds = 5;
+    doomedPin = { id, until: performance.now() + seconds * 1000 };
+    hud.announce('Delete this pin?', ['Click it again to delete it.'], seconds);
+    return;
+  }
+  doomedPin.id = '';
   journey.removePin(id);
   persist();
+  hud.announce('Pin deleted', [], 1);
 }
 
 // The pin at a screen point, if one is there and nothing stands in the way.
@@ -658,6 +662,7 @@ function setPaused(on: boolean) {
   if (dead) return;
   paused = on;
   overlay.hidden = !on;
+  hud.holdNotice(on);
   gui.show(on);
   if (!on) return;
   keys.clear();
@@ -668,15 +673,11 @@ overlay.addEventListener('click', () => {
   setPaused(false);
   if (!save && !introShown) {
     introShown = true;
-    void ask({
-      title: 'The lost capital', confirm: 'Begin expedition',
-      text: [
-        'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
-        'Four ruins lie on the way to it, each with carvings that tell the way to the next. All you have is a letter from someone who claims to have reached the first:',
-        ...journey.letters[0].text,
-        'The letter is in your journal (Q). It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
-      ],
-    }).then(() => hud.toggleJournal());
+    tell('The lost capital', [
+      'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
+      'Four ruins lie on the way to it, each with carvings that tell the way to the next. All you have is a letter from someone who claims to have reached the first. Press Q to read it in your journal.',
+      'It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
+    ]);
   }
 });
 let introShown = false;
@@ -728,10 +729,10 @@ view.addEventListener('pointerup', e => {
   const locked = !!document.pointerLockElement;
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   const id = pinAt(sx, sy);
-  if (id) { void editPin(id); return; }
+  if (id) { editPin(id); return; }
   const thing = player.fly ? null : ruinThingAt(sx, sy);
-  if (thing?.stage !== undefined) void readCarving(thing.ruinsId, thing.stage);
-  else if (thing?.artifact) void takeArtifact(thing.ruinsId);
+  if (thing?.stage !== undefined) readCarving(thing.ruinsId, thing.stage);
+  else if (thing?.artifact) takeArtifact(thing.ruinsId);
   else {
     const fire = fireAt(sx, sy), stop = fire ? null : stopUnder(sx, sy);
     if (fire && expedition.douse(fire)) { sound.douse(); persist(); }
