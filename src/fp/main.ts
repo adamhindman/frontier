@@ -812,18 +812,7 @@ function setPaused(on: boolean) {
   persist();
 }
 overlay.addEventListener('click', begin);
-function begin() {
-  setPaused(false);
-  if (!save && !introShown) {
-    introShown = true;
-    tell('The lost capital', [
-      'The ancient ruins scattered across this continent are remnants of a civilization lost to time. Legend holds that their great capital still stands, a discovery that would make your name eternal.',
-      'Four ruins lie on the way to it, each with carvings that tell the way to the next. All you have is a letter from someone who claims to have reached the first. Press Q to read it in your journal.',
-      'It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
-    ]);
-  }
-}
-let introShown = false;
+function begin() { setPaused(false); }
 
 // --- New game ---
 let leaving = false; // stops the save on the way out from bringing the old game back
