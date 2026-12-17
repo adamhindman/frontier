@@ -228,6 +228,41 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 1.7, 0.6, 5);
     },
   },
+  // On a summit: deep footings, since the ground falls away on every side.
+  summit: {
+    beacon(b) {
+      b.box(0, -6, 0, 10.5, 7.5, 10.5, STONE).box(0, 1.5, 0, 8.4, 1.2, 8.4, STONE);
+      b.drum(0, 2.7, 0, 3.6, 3, 24.3, STONE, 14);
+      for (const y of [10.5, 19.5]) b.drum(0, y, 0, 3.75, 3.6, 0.7, PALE, 14);
+      b.box(0, 2.7, 3.4, 1.8, 3.4, 0.6, SHADOW, false);
+      for (const [a, y] of [[0, 14], [2.1, 16.5], [4.2, 14], [1, 23], [3.6, 23]]) { const [x, z] = turn(0, 3.3, a); b.box(x, y, z, 0.75, 2, 0.75, SHADOW, false); }
+      // The lantern: a gallery, open sides round a dark hearth, and a pointed roof.
+      b.drum(0, 27, 0, 4.5, 4.5, 0.9, PALE, 14).drum(0, 27.9, 0, 2.2, 2.2, 3.9, SHADOW, 10);
+      for (let i = 0; i < 6; i++) { const [x, z] = turn(0, 3, i / 6 * Math.PI * 2); b.drum(x, 27.9, z, 0.42, 0.36, 4.5, PALE, 6); }
+      b.drum(0, 32.4, 0, 4, 4, 0.75, PALE, 14).drum(0, 33.15, 0, 3.75, 0.1, 2.85, DARK, 14);
+      b.wall(0, 0, 10.5, 10.5, 2.7).wall(0, 0, 7, 7, 27);
+    },
+    statue(b) {
+      b.box(0, -6, 0, 9, 10.5, 9, STONE).box(0, 4.5, 0, 7.5, 0.9, 7.5, PALE);
+      b.posed([0, 5.4, 0], [0, 0, 0], () => figure(b, 22.5, true));
+      b.rock(0, 5.4 + 22.5 * 0.885, 0.3, 1.6, 1.9, 1.65, PALE, 0.06, 2); // the head, worn smooth
+      b.wall(0, 0, 9, 9, 5.4).wall(0, 0, 6, 4.5, 22);
+    },
+    column(b) {
+      b.box(0, -6, 0, 7.5, 7.5, 7.5, STONE).box(0, 1.5, 0, 6, 0.9, 6, STONE);
+      b.drum(0, 2.4, 0, 1.9, 1.6, 19.5, PALE, 14);
+      for (let i = 0; i < 3; i++) b.drum(0, 6 + i * 6, 0, 1.85 - i * 0.08, 1.85 - i * 0.08, 0.3, STONE, 14);
+      b.box(0, 21.9, 0, 4.2, 1.35, 4.2, STONE);
+      b.posed([0, 23.25, 0], [0, 0, 0], () => figure(b, 6));
+      b.rock(0, 23.25 + 6 * 0.89, 0.08, 0.45, 0.54, 0.48, PALE, 0.06, 2);
+      b.wall(0, 0, 7.5, 7.5, 1.5).wall(0, 0, 3.8, 3.8, 23.25);
+    },
+    obelisk(b) {
+      b.box(0, -6, 0, 7.5, 7.2, 7.5, STONE).box(0, 1.2, 0, 5.4, 0.9, 5.4, STONE);
+      b.drum(0, 2.1, 0, 2, 1.3, 24.9, PALE, 4).drum(0, 27, 0, 1.3, 0.05, 3, '#c9ae62', 4);
+      b.wall(0, 0, 7.5, 7.5, 1.2).wall(0, 0, 3.9, 3.9, 27);
+    },
+  },
   milestone: {
     ball(b) {
       milestone(b, 7);
@@ -331,13 +366,18 @@ const oval = (w: number, d: number, y: number, z = 0): Point[] =>
 
 function plinth(b: Builder, w: number, d: number) { b.box(0, -8, 0, w, 9.5, d, STONE).box(0, 1.5, 0, w - 3, 1.5, d - 3, STONE); }
 
-// A robed standing figure up to the shoulders, at 0.8 of the full height.
-function figure(b: Builder, height: number) {
+// A robed standing figure up to the shoulders, at 0.8 of the full height. Its
+// right arm raised overhead if `raised`, reaching to about 1.07 of the height.
+function figure(b: Builder, height: number, raised = false) {
   const h = height / 100;
   const at = (x: number, y: number, z = 0): Point => [x * h, y * h, z * h];
   for (const s of [-1, 1]) {
     b.box(s * 7 * h, 0, 4 * h, 9 * h, 4 * h, 18 * h, PALE, false);
     b.limb([at(s * 7, 2), at(s * 7, 22), at(s * 6.5, 44)], [4.6 * h, 5.2 * h, 7 * h], PALE, 9, 0.05);
+    if (raised && s === 1) {
+      b.limb([at(17, 76), at(22, 90, 2), at(24, 103, 3)], [5 * h, 4.2 * h, 3.4 * h], PALE, 8, 0.05);
+      continue;
+    }
     b.limb([at(s * 17, 77), at(s * 20, 62, 1), at(s * 19, 45, 4)], [5 * h, 4.2 * h, 3.4 * h], PALE, 8, 0.05);
     b.rock(19 * s * h, 41 * h, 5 * h, 3.4 * h, 4.4 * h, 3.4 * h, PALE, 0.08);
   }

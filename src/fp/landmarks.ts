@@ -16,6 +16,7 @@ export interface LandmarkKind {
   variants: Record<string, string>;  // id → how directions describe it
   water?: boolean;                   // stands in water, never on land
   road?: boolean;                    // stands only where the directions need it, by an old road
+  summit?: boolean;                  // stands only on a peak the directions use (features.ts), never scattered
   forest?: boolean;                  // tall enough to stand in a wood
   radius?: number;                   // tiles of ground it covers, if more than a couple
   maxSlope?: number;
@@ -108,6 +109,16 @@ export const LIBRARY = {
     plain: 'a huge stone dodecahedron',
   } },
 
+  // ── On peaks: the Ancients marked the highest for miles around. Tall and
+  // slender, to stand out against the sky from far below. The wording follows
+  // "crowned with" in a peak's description.
+  summit: { reach: 'far', height: 36, heights: { statue: 29, column: 29, obelisk: 30 }, summit: true, variants: {
+    beacon:  'a tall beacon tower',
+    statue:  'a great statue with one arm raised',
+    column:  'a tall column with a figure on top',
+    obelisk: 'a slender obelisk',
+  } },
+
   // ── By the old roads ──
   milestone: { reach: 'mid', height: 9, heights: { pair: 7, snapped: 5 }, road: true, variants: {
     ball:    'a tall milestone topped with a stone ball',
@@ -178,7 +189,7 @@ export function choose(
   terrain: Terrain, rand: () => number, x: number, y: number, kinds: KindId[], isFree: (kind: KindId, variant: string) => boolean, luck = rand(),
 ): Look | null {
   const s = terrain.sample(x, y), inWater = s.wet > 0, inForest = !inWater && terrain.biomeOf(s) === 'forest';
-  const able = kinds.filter(k => !kindOf(k).road && !!kindOf(k).water === inWater && (!inForest || kindOf(k).forest));
+  const able = kinds.filter(k => !kindOf(k).road && !kindOf(k).summit && !!kindOf(k).water === inWater && (!inForest || kindOf(k).forest));
   if (luck > able.length / 7) return null;
   const options = able.flatMap(kind => {
     const { variants, chance = 1 } = kindOf(kind), ids = Object.keys(variants);

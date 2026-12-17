@@ -30,6 +30,7 @@ import { CampModel } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
+import { markerOf } from './route';
 import { Climb } from './climb';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival, type Place } from './journey';
@@ -635,6 +636,13 @@ function stopUnder(sx: number, sy: number) {
     ray.far = STOP_REACH;
     if (stop.natural) return roadCrossings.isUnder(ray) ? stop : null;
     return landmarkModels.pick(ray)?.id === stop.id ? stop : null;
+  }
+  if (stop.natural === 'peak') {
+    // What stands on the summit is part of it.
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+    ray.far = STOP_REACH;
+    if (landmarkModels.pick(ray)?.id === markerOf(stop)) return stop;
   }
   const hit = groundUnder(sx, sy);
   if (!hit || hit.distance > STOP_REACH) return null;

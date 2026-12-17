@@ -1,15 +1,18 @@
 // Natural stops for the directions: a lone peak, the highest for miles, or a
 // large lake. Found in the land rather than placed, so they're only offered
 // where the land has them, and only when there's nothing nearby to mistake
-// them for. No Three.js or DOM.
+// them for. A peak the directions use is crowned with a `summit` landmark,
+// which route.ts places. No Three.js or DOM.
 
 import type { Terrain } from './terrain';
+import { heightOf, kindOf, randomFrom } from './landmarks';
 
 export interface NaturalStop {
   id: string;
   natural: 'peak' | 'lake' | 'bridge'; // a bridge, from roadStops.ts, is there already just the same
   x: number; y: number;  // tiles: the summit, or the middle of the lake or bridge
   crossing?: string;     // a bridge's crossing, as roadWater.ts has it
+  marker?: string;       // a peak's: the variant of `summit` landmark the Ancients raised on it
   words: string;         // how the directions describe it
   height: number;        // metres above the ground or water there, for sight lines
   reach: number;         // tiles from x, y within which you're at it: on the summit, or on the lake's shore
@@ -54,9 +57,11 @@ export function peakNear(terrain: Terrain, x: number, y: number, id: string): Na
     if (ring(top.x, top.y, r, Math.ceil(r * 2.5)).some(p => h(p) >= s.height - RIVAL)) return null;
   }
   const snowy = terrain.biomeOf(s) === 'snow';
+  // Crowned with something of the Ancients', the same for the same peak.
+  const markers = Object.keys(kindOf('summit').variants), marker = markers[Math.floor(randomFrom(`summit:${top.x},${top.y}`)() * markers.length)];
   return {
-    id, natural: 'peak', ...top, height: 3, reach: 5,
-    words: snowy ? 'a snow-capped peak, the highest for miles around' : 'a lone peak, the highest for miles around',
+    id, natural: 'peak', ...top, marker, height: heightOf({ kind: 'summit', variant: marker }), reach: 5,
+    words: `${snowy ? 'a snow-capped peak' : 'a lone peak'} crowned with ${kindOf('summit').variants[marker]}, the highest for miles around`,
   };
 }
 

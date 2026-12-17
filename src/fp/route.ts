@@ -69,6 +69,9 @@ export function sightline(terrain: Terrain, from: Spot, to: Spot, toHeight: numb
   return canSee(at(from, fromHeight), at(to, toHeight), ground);
 }
 
+// The id of the landmark on a peak.
+export const markerOf = (peak: { id: string }) => `${peak.id}_marker`;
+
 const isByRoad = (stop: Stop) => isNatural(stop) ? stop.natural === 'bridge' : !!kindOf(stop.kind).road;
 
 const bearing = (a: Spot, b: Spot) => bearingOf(b.x - a.x, b.y - a.y);
@@ -253,6 +256,10 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   const score = Math.min(...froms.map((from, i) => rated(from, chosen[i] ?? null)));
   landmarks = chosen.filter((l): l is Landmark => !isNatural(l));
   chosen.forEach((l, i) => { if (!isNatural(l)) l.rot = facing(froms[i], l); else if (l.crossing) roads?.bridges.add(l.crossing); });
+  // What the Ancients raised on the peaks, facing whoever comes.
+  chosen.forEach((l, i) => {
+    if (isNatural(l) && l.marker) landmarks.push({ id: markerOf(l), kind: 'summit', variant: l.marker, x: l.x, y: l.y, rot: facing(froms[i], l) });
+  });
   const stages = froms.map((from, i): Stage => ({ from, to: chosen[i] ? targetOf(chosen[i]) : goal }));
   const directions = write(terrain, stages, chosen, goalName, options);
 
