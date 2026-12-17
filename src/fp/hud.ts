@@ -223,6 +223,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     },
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
+    // Whether something that needs the cursor is up.
+    isPanelOpen: () => !$('journal').hidden || !$('map-panel').hidden,
     // The journal and the map take turns: opening one closes the other.
     toggleJournal() {
       $('journal').hidden = !$('journal').hidden;

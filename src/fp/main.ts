@@ -393,6 +393,7 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!e.repeat && e.code === 'KeyP') setPaused(!paused);
   else if (!e.repeat && e.code === 'Escape') {
+    if (performance.now() - freedAt < 300) return; // it has freed the mouse and paused already
     if (!paused && expedition.action) expedition.cancelAction();
     else setPaused(!paused);
   }
@@ -407,12 +408,12 @@ addEventListener('keyup', e => {
 addEventListener('blur', () => { if (!autorun) setPaused(true); });
 
 function act(code: string) {
-  if (code === 'KeyQ') { hud.toggleJournal(); return; }
+  if (code === 'KeyQ') { hud.toggleJournal(); syncMouse(); return; }
   if (code === 'KeyN') { hud.toggleCompass(); return; }
   if (code === 'KeyT') { milesCounted = 0; return; }
   if (code === 'KeyL') { toggleLantern(); return; }
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
-  if (code === 'KeyM') { hud.toggleMap(); return; }
+  if (code === 'KeyM') { hud.toggleMap(); syncMouse(); return; }
   if (code === 'KeyK') { toggleMouseLook(); return; }
   const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
@@ -683,9 +684,9 @@ function setPaused(on: boolean) {
   overlay.hidden = !on;
   hud.holdNotice(on);
   gui.show(on);
+  syncMouse();
   if (!on) return;
   keys.clear();
-  document.exitPointerLock();
   persist();
 }
 overlay.addEventListener('click', () => {
@@ -718,8 +719,10 @@ async function newGame() {
   location.href = `${location.pathname}?seed=${encodeURIComponent(world)}`;
 }
 
-// Looking around: hold any mouse button on the world and drag. K captures the
-// mouse instead, so it looks without dragging, until K or Esc.
+// Looking around: the game captures the mouse, so moving it looks and a click
+// acts on whatever the reticle is on. You get the cursor back while paused (Esc)
+// or with the journal or map open. K frees it for good, until K again: then you
+// look by dragging, and click things where the cursor is.
 const view = renderer.domElement;
 const DRAG_LOOK = 0.004, FREE_LOOK = 0.0022; // radians per pixel
 const TURN_SPEED = 1.9;                       // radians per second, arrow keys
@@ -729,23 +732,67 @@ function look(e: MouseEvent, sensitivity: number) {
   yaw  -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
 }
-function toggleMouseLook() {
-  if (document.pointerLockElement) document.exitPointerLock();
-  // Browsers refuse a new capture for a moment after Esc.
-  else Promise.resolve(view.requestPointerLock()).catch(() => hud.say('Press K again to capture the mouse.'));
+let freeMouse = !view.requestPointerLock || matchMedia('(pointer: coarse)').matches; // dragging, by choice or for want of a mouse
+let freedAt = -Infinity; // when Esc last took the mouse back
+const isCaptured = () => document.pointerLockElement === view;
+const wantsCapture = () => !freeMouse && !isPaused() && !hud.isPanelOpen();
+
+// Captures or frees the mouse, whichever suits what's on the screen. Call it
+// from a key or click: browsers won't capture the mouse otherwise.
+function syncMouse(clicked = false) {
+  if (!wantsCapture()) { if (document.pointerLockElement) document.exitPointerLock(); return; }
+  if (isCaptured()) return;
+  const capture = async () => { if (wantsCapture() && !isCaptured()) await view.requestPointerLock(); };
+  // Browsers refuse for about a second after Esc, so try once more after that.
+  capture().catch(() => setTimeout(() => capture().catch(() => {
+    if (!clicked) { hud.say('Click to look around.'); return; }
+    freeMouse = true;
+    hud.say('Your browser won’t let the game have the mouse. Drag to look around instead.');
+  }), 1300));
 }
+function toggleMouseLook() {
+  freeMouse = !freeMouse;
+  hud.say(freeMouse ? 'Drag to look around. Press K to look by moving the mouse.' : 'Move the mouse to look around.');
+  syncMouse();
+}
+// Freed without our asking: that was Esc, which pauses.
+document.addEventListener('pointerlockchange', () => {
+  if (isCaptured() || !wantsCapture()) return;
+  freedAt = performance.now();
+  setPaused(true);
+});
+
+// Whether a click at a screen point would do something.
+const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)
+  || fireAt(x, y) !== null || stopUnder(x, y) !== null;
+
+// The reticle: a dot that opens into a ring over anything you can click.
+const reticle = document.getElementById('reticle')!;
+let aimedAt = 0;
+function updateReticle(now: number) {
+  reticle.hidden = !isCaptured() || isPaused() || isSurveying(); // the spyglass has crosshairs of its own
+  if (reticle.hidden || now - aimedAt < 100) return;
+  aimedAt = now;
+  reticle.classList.toggle('on', isClickable(innerWidth / 2, innerHeight / 2));
+}
+
+let capturing = false; // this press is only to capture the mouse
 view.addEventListener('pointerdown', e => {
+  capturing = wantsCapture() && !isCaptured();
+  if (capturing) { syncMouse(true); return; }
+  if (isCaptured()) return;
   view.setPointerCapture(e.pointerId);
   view.classList.add('dragging');
   Object.assign(pointer, { x: e.clientX, y: e.clientY });
 });
 view.addEventListener('pointerup', e => {
   view.classList.remove('dragging');
+  if (capturing) { capturing = false; return; }
+  const locked = isCaptured();
   // A click rather than a drag.
-  const still = Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
+  const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
   if (!still || e.button !== 0 || isPaused()) return;
   if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
-  const locked = !!document.pointerLockElement;
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   const id = pinAt(sx, sy);
   if (id) { editPin(id); return; }
@@ -766,12 +813,10 @@ view.addEventListener('wheel', e => {
 view.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('pointermove', e => {
   if (isPaused()) return;
-  if (document.pointerLockElement) look(e, FREE_LOOK);
-  else if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
+  if (isCaptured()) { look(e, FREE_LOOK); return; }
+  if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
   // A pointer over a pin says it can be clicked.
-  const overPin = e.target === view && !document.pointerLockElement && !view.classList.contains('dragging')
-    && !isSurveying() && (pinAt(e.clientX, e.clientY) !== null || (!player.fly && ruinThingAt(e.clientX, e.clientY) !== null)
-      || fireAt(e.clientX, e.clientY) !== null || stopUnder(e.clientX, e.clientY) !== null);
+  const overPin = e.target === view && !view.classList.contains('dragging') && !isSurveying() && isClickable(e.clientX, e.clientY);
   view.classList.toggle('over-pin', overPin);
 });
 
@@ -1104,6 +1149,7 @@ function tick(now: number) {
   });
   hud.updateLabels(labelsInView());
   updatePointers(surveying);
+  updateReticle(now);
   updateDebug();
 }
 

@@ -70,6 +70,8 @@
       #spyglass { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at center, #0000 43vmin, #000d 44.5vmin); }
       #spyglass::before { content: ''; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); background: linear-gradient(#fffa, #fffa) center / 22px 1px no-repeat, linear-gradient(#fffa, #fffa) center / 1px 22px no-repeat; }
       #spyglass div { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px #000; }
+      #reticle { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; transform: translate(-50%, -50%); border-radius: 50%; border: 0 solid #ffd98a; background: #fffc; box-shadow: 0 0 0 1px #0007; pointer-events: none; transition: width 0.12s, height 0.12s; }
+      #reticle.on { width: 26px; height: 26px; border-width: 2px; background: none; box-shadow: 0 0 0 1px #0007, inset 0 0 0 1px #0007; }
       #target { top: calc(50% + 22px); }
       #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
@@ -102,8 +104,9 @@
     <div id="labels"></div>
     <div id="spyglass" hidden>
       <div id="target"></div>
-      <div id="hint">Drag to look · scroll to zoom · click to drop a pin at the crosshair · V or walk to stop</div>
+      <div id="hint">Scroll to zoom · click to drop a pin at the crosshair · V or walk to stop</div>
     </div>
+    <div id="reticle" hidden></div>
     <div id="pointers" hidden></div>
     <div id="hud">
       <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div></div>
@@ -136,8 +139,9 @@
     </div>
     <div id="start" class="cover">
       <h1>Click to explore</h1>
-      <p>WASD to walk · Shift to run · Drag the mouse or use ← → to look around</p>
-      <p>K to look without dragging (K or Esc to get the cursor back)</p>
+      <p>WASD to walk · Shift to run · Move the mouse or use ← → to look around</p>
+      <p>Click what the dot in the middle is on, when it opens into a ring · Esc to pause and get the cursor back</p>
+      <p>K to look by dragging instead, with the cursor always showing</p>
       <p>C to build a fire · R to rest, or sleep after dark · B to build, carry or set down a canoe</p>
       <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal · M for your map</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
