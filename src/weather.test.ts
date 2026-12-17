@@ -155,6 +155,31 @@ describe('createWeatherSystem', () => {
     }
   });
 
+  it('is mostly fair, with fog rare and soon gone', () => {
+    // Shares of daylight hours by season, over many games.
+    const share = [0, 1, 2, 3].map(() => ({ clear: 0, fog: 0, all: 0 }));
+    const fogSpells: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      const sys = createWeatherSystem(seed * 7919);
+      for (let h = 0; h < 360 * 24; h++) {
+        const day = h / 24, e = sys.getCurrentEvent(day);
+        if (e.type === 'fog' && e.startDays === day) fogSpells.push(e.durationHours);
+        if (h % 24 < 7 || h % 24 >= 19) continue;
+        const s = share[Math.floor(day / 90)];
+        s.all++;
+        if (e.type === 'clear') s.clear++;
+        if (e.type === 'fog') s.fog++;
+      }
+    }
+    const clear = share.map(s => s.clear / s.all), fog = share.map(s => s.fog / s.all);
+    expect(clear[0]).toBeGreaterThan(0.42); // spring
+    expect(clear[1]).toBeGreaterThan(0.45); // summer
+    expect(clear[2]).toBeGreaterThan(0.27); // fall
+    expect(clear[3]).toBeGreaterThan(0.17); // winter
+    for (const f of fog) expect(f).toBeLessThan(0.05);
+    expect(Math.max(...fogSpells)).toBeLessThanOrEqual(5);
+  });
+
   it('getCurrentEvent returns an event whose startDays does not exceed the query day', () => {
     const sys = createWeatherSystem(7);
     const current = sys.getCurrentEvent(15.5);

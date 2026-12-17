@@ -32,7 +32,7 @@ DOM-free rules, unit-tested.
 - `biomes.ts` — `getBiome(elev, moist)` threshold lookup for land (water comes from `terrain.ts`), and `BIOMES`: per-biome properties (ground colour and shading range, speed, energy drain, timber). To add a per-biome property, extend `BiomeProperties` and fill in every entry. Air temperature is `computeAmbientTemp()` in `worldQueries.ts`.
 - `playerStats.ts` — `PlayerStats`, `createStats()`, `updateStats()` (energy, warmth, health, timed actions, being wet), and labels for warmth. Hunger, thirst and morale were removed, to come back later in a different form; see git history. Counts its own 120-second day; `expedition.ts` scales real time to it. Loading a save keeps only the fields `createStats()` has.
 - `survival.ts` — travel speed, rest, campfire rules, `TREELINE_ELEV`.
-- `weather.ts` — Markov-chain weather (`createWeatherSystem(weatherSeed)`; the seed is random per game, not the world seed), `resolveWeatherForTemp()`, `getWeatherEffects()`.
+- `weather.ts` — Markov-chain weather (`createWeatherSystem(weatherSeed)`; the seed is random per game, not the world seed), `resolveWeatherForTemp()`, `getWeatherEffects()`. Mostly fair: about half of daylight is clear in spring and summer, a third in fall, a quarter in winter. Fog, hard to navigate in, is about 2–3% and lifts in 2 to 5 hours (`HOURS`), mostly the light kind. `weather.test.ts` holds those shares.
 - `ruins.ts` — where the ruins chain and capital lie, and ruin names. `quests.ts` — small event-driven quest engine. `artifacts.ts` — artifact definitions. `worldQueries.ts` — compass and approximate-location wording, and `computeAmbientTemp()`.
 
 ## The game (`src/fp/`)

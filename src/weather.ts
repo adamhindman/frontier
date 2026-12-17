@@ -25,42 +25,51 @@ const WEATHER_TYPES: WeatherType[] = ['clear', 'overcast', 'rain', 'thunderstorm
 
 // Transition matrices per season — each row sums to 1.
 // Order: clear, overcast, rain, thunderstorm, blizzard, fog
+// Fair weather is the rule: about half of daylight is clear in spring and
+// summer, a third in fall and a fifth in winter. Fog is rare (about 3%), since
+// it's hard to find your way in. Check with a run over many seeds after changing.
 type TransitionTable = Record<WeatherType, number[]>;
 
 const TRANSITIONS_SPRING: TransitionTable = {
-  clear:        [0.35, 0.30, 0.18, 0.03, 0.02, 0.12],
-  overcast:     [0.18, 0.25, 0.28, 0.10, 0.04, 0.15],
-  rain:         [0.10, 0.25, 0.30, 0.22, 0.05, 0.08],
-  thunderstorm: [0.08, 0.22, 0.32, 0.18, 0.06, 0.14],
-  blizzard:     [0.10, 0.20, 0.18, 0.06, 0.32, 0.14],
-  fog:          [0.28, 0.35, 0.22, 0.05, 0.02, 0.08],
+  clear:        [0.38, 0.24, 0.17, 0.06, 0.03, 0.12],
+  overcast:     [0.35, 0.22, 0.27, 0.09, 0.03, 0.04],
+  rain:         [0.32, 0.30, 0.20, 0.14, 0.02, 0.02],
+  thunderstorm: [0.36, 0.30, 0.20, 0.10, 0.02, 0.02],
+  blizzard:     [0.30, 0.30, 0.12, 0.02, 0.22, 0.04],
+  fog:          [0.65, 0.20, 0.12, 0.03, 0.00, 0.00],
 };
 
 const TRANSITIONS_SUMMER: TransitionTable = {
-  clear:        [0.50, 0.25, 0.08, 0.07, 0.00, 0.10],
-  overcast:     [0.32, 0.25, 0.18, 0.16, 0.00, 0.09],
-  rain:         [0.15, 0.22, 0.25, 0.32, 0.00, 0.06],
-  thunderstorm: [0.14, 0.22, 0.28, 0.24, 0.00, 0.12],
-  blizzard:     [0.25, 0.28, 0.22, 0.12, 0.08, 0.05], // resolveWeatherForTemp converts to rain
-  fog:          [0.38, 0.32, 0.18, 0.07, 0.00, 0.05],
+  clear:        [0.42, 0.20, 0.10, 0.15, 0.00, 0.13],
+  overcast:     [0.38, 0.20, 0.19, 0.19, 0.00, 0.04],
+  rain:         [0.36, 0.27, 0.16, 0.18, 0.00, 0.03],
+  thunderstorm: [0.40, 0.26, 0.20, 0.12, 0.00, 0.02],
+  blizzard:     [0.40, 0.30, 0.18, 0.12, 0.00, 0.00], // resolveWeatherForTemp converts to rain
+  fog:          [0.68, 0.18, 0.10, 0.04, 0.00, 0.00],
 };
 
 const TRANSITIONS_FALL: TransitionTable = {
-  clear:        [0.28, 0.35, 0.14, 0.02, 0.05, 0.16],
-  overcast:     [0.14, 0.28, 0.24, 0.07, 0.10, 0.17],
-  rain:         [0.08, 0.22, 0.30, 0.18, 0.12, 0.10],
-  thunderstorm: [0.07, 0.20, 0.30, 0.14, 0.14, 0.15],
-  blizzard:     [0.04, 0.14, 0.14, 0.04, 0.52, 0.12],
-  fog:          [0.20, 0.32, 0.24, 0.05, 0.08, 0.11],
+  clear:        [0.30, 0.25, 0.17, 0.04, 0.10, 0.14],
+  overcast:     [0.24, 0.22, 0.26, 0.07, 0.16, 0.05],
+  rain:         [0.22, 0.28, 0.22, 0.11, 0.14, 0.03],
+  thunderstorm: [0.25, 0.28, 0.22, 0.08, 0.14, 0.03],
+  blizzard:     [0.15, 0.20, 0.12, 0.02, 0.47, 0.04],
+  fog:          [0.55, 0.25, 0.12, 0.03, 0.05, 0.00],
 };
 
 const TRANSITIONS_WINTER: TransitionTable = {
-  clear:        [0.22, 0.40, 0.06, 0.00, 0.20, 0.12],
-  overcast:     [0.08, 0.26, 0.12, 0.02, 0.38, 0.14],
-  rain:         [0.05, 0.18, 0.18, 0.04, 0.44, 0.11],
-  thunderstorm: [0.04, 0.18, 0.20, 0.04, 0.42, 0.12],
-  blizzard:     [0.02, 0.10, 0.08, 0.02, 0.66, 0.12],
-  fog:          [0.18, 0.30, 0.14, 0.02, 0.24, 0.12],
+  clear:        [0.26, 0.28, 0.06, 0.00, 0.28, 0.12],
+  overcast:     [0.18, 0.24, 0.09, 0.01, 0.43, 0.05],
+  rain:         [0.16, 0.27, 0.13, 0.02, 0.39, 0.03],
+  thunderstorm: [0.16, 0.27, 0.16, 0.02, 0.36, 0.03],
+  blizzard:     [0.12, 0.18, 0.05, 0.01, 0.60, 0.04],
+  fog:          [0.50, 0.28, 0.06, 0.00, 0.16, 0.00],
+};
+
+// How long each kind of weather lasts, in hours: a fair spell longest, fog
+// lifting in a few hours, like morning mist.
+const HOURS: Record<WeatherType, [number, number]> = {
+  clear: [6, 18], overcast: [3, 12], rain: [3, 12], thunderstorm: [3, 10], blizzard: [4, 16], fog: [2, 5],
 };
 
 const SEASON_TRANSITIONS = [
@@ -164,8 +173,10 @@ export function createWeatherSystem(weatherSeed: number) {
       ? 'clear'
       : pickTransition(transitions[lastType], rng());
     const r = rng();
-    const intensity: 1 | 2 | 3 = r < 0.55 ? 1 : r < 0.85 ? 2 : 3;
-    const durationHours = 4 + Math.floor(rng() * 13);
+    // Fog is mostly the light kind: dense fog is a rare thing.
+    const intensity: 1 | 2 | 3 = type === 'fog' ? (r < 0.75 ? 1 : r < 0.95 ? 2 : 3) : r < 0.55 ? 1 : r < 0.85 ? 2 : 3;
+    const [least, most] = HOURS[type];
+    const durationHours = least + Math.floor(rng() * (most - least + 1));
     events.push({ type, intensity, durationHours, startDays: generatedUpToDays });
     generatedUpToDays += durationHours / 24;
     lastType = type;
