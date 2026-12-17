@@ -10,7 +10,7 @@ import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
 import { readableSpots } from './readable';
-import { FORT_WALL, TOMBS_GATE, TOWN_WALL, VILLA_GATE, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { FORT_WALL, TOMBS_GATE, TOWN_WALL, VILLA_GATE, WORKS_GATE, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
@@ -193,7 +193,7 @@ function squared(cx: number, cz: number, facing: number, ground: Ground, { block
 
 function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
   if (isCapital || kind === 'temple') return templeLayout(cx, cz, isCapital, rand, ground);
-  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout, villa: villaLayout }[kind](cx, cz, rand, ground);
+  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout, villa: villaLayout, workshops: workshopsLayout }[kind](cx, cz, rand, ground);
 }
 
 // A stepped pyramid with a processional way, a tower, columns and walls
@@ -902,6 +902,181 @@ function villaLayout(cx: number, cz: number, rand: () => number, ground: Ground)
     rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 2), 2);
   }
   return { blocks, spots: spots.filter((s, i) => (i < raised || inReach(s, ground)) && isOpen(s, blocks) && hasRoom(s, blocks)), entrance: { x: gx, z: gz } };
+}
+
+const SOOT = '#24201d', SLAG = ['#37322f', '#423a35', '#2e2c2e', '#4d3f36'], SHERDS = [TILE, '#a3755a', '#7f5341', '#8d7a63'];
+const DYES = [POOL, '#6d4a2f', '#5c3540']; // what's settled in the vats
+
+// Workshops: a yard with two long sheds down one side and a row of domed
+// kilns down the other, one at least broken open. At the back is a furnace
+// with a tall brick chimney. Round about are heaps of black slag and broken
+// pots, a fallen chimney, and dye vats fed by an aqueduct. Local +z is towards
+// the gate.
+function workshopsLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  const kit = stonework(rand, ground), { blocks, spots, between, rubble, gateway } = kit;
+  const facing = townFacing(rand);
+  const { at, level, highest, put, side } = squared(cx, cz, facing, ground, kit);
+  const colored = (b: Block, tint: string, top?: Block['top']) => { b.tint = tint; if (top) b.top = top; return b; };
+  const pick = (from: string[]) => from[Math.floor(rand() * from.length)];
+  const s = rand() < 0.5 ? -1 : 1, o = -s; // the sheds' side and the kilns'
+
+  // A heap of loose stuff you can scramble up, each piece as tall as the heap is there.
+  const heap = (x: number, z: number, r: number, h: number, size: number, tints: string[]) => {
+    for (let i = 0; i < r * r * 2 / size; i++) {
+      const a = between(0, Math.PI * 2), d = r * Math.sqrt(rand()), px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, base = level(px, pz);
+      const b = put(px, pz, size * between(0.7, 1.5), size * between(0.6, 1.2), base - 0.4, base + 0.1 + h * (1 - (d / r) ** 2) + between(0, 0.2), false, between(0, Math.PI));
+      colored(b, pick(tints));
+    }
+  };
+
+  // The sheds: five bays each, gabled at the ends, open to the yard in the
+  // middle. Two rows of posts held the roof, which is still on a bay or two.
+  const shed = (x: number, z0: number, contents: (bx: number, bz: number, floor: number) => void) => {
+    const HALF = 5, BAY = 5.2, BAYS = 5, EAVES = 3.6, kept = between(0.8, 2.6);
+    const whole = Math.floor(rand() * BAYS), roofed = Array.from({ length: BAYS }, (_, i) => i === whole || rand() < 0.2);
+    const floors = roofed.map((_, i) => highest(x, z0 + (i + 0.5) * BAY, HALF * 0.8));
+    roofed.forEach((has, i) => {
+      const z = z0 + (i + 0.5) * BAY, floor = floors[i];
+      for (const k of [-1, 1]) {
+        if (i === 2 && k === -s) continue; // the way in from the yard
+        if (has) {
+          const b = put(x + k * HALF, z, 0.7, BAY + 0.02, level(x + k * HALF, z) - 2.5, floor + EAVES);
+          spots.push(...faceSpots(b, level(x + k * HALF, z), true));
+        } else side(x + k * HALF, z - BAY / 2, x + k * HALF, z + BAY / 2, 0.7, 0.4, kept + 0.8, 0.15);
+      }
+      if (has) colored(put(x, z, BAY + 0.3, HALF * 2 + 1.6, floor + EAVES, floor + EAVES + 2.4, false, Math.PI / 2), TILE, 'ridge');
+      else if (rand() < 0.6) { const n = blocks.length; rubble(...at(x + between(-2, 2), z), 7, 2.5); for (const b of blocks.slice(n)) if (rand() < 0.8) b.tint = TILE; }
+      for (const k of [-1, 1]) contents(x + k * 3.5, z, floor);
+    });
+    for (let i = 1; i < BAYS; i++) for (const k of [-1, 1]) {
+      const px = x + k * 1.9, pz = z0 + i * BAY, under = roofed[i - 1] || roofed[i], floor = roofed[i] ? floors[i] : floors[i - 1];
+      put(px, pz, 0.55, 0.55, level(px, pz) - 1, under ? floor + EAVES + 0.02 : level(px, pz) + between(0.4, 3.4));
+    }
+    // The gable ends, with a wide doorway.
+    for (const end of [0, BAYS]) {
+      const z = z0 + end * BAY, floor = floors[end ? BAYS - 1 : 0], stands = roofed[end ? BAYS - 1 : 0] || rand() < 0.5;
+      for (const k of [-1, 1]) for (const [dx, high] of [[4.1, 4], [2.3, 4.9]]) {
+        const b = put(x + k * dx, z, 1.82, 0.7, level(x + k * dx, z) - 2.5, stands ? floor + high : level(x + k * dx, z) + between(0.5, 3));
+        spots.push(...faceSpots(b, level(x + k * dx, z), false));
+      }
+      if (stands) put(x, z, 3, 0.7, floor + 3.1, floor + 5.7);
+    }
+  };
+  // In one, stone benches and grindstones; in the other, what was made, in rows.
+  shed(s * 15, -23, (bx, bz, floor) => {
+    const base = level(bx, bz);
+    if (rand() < 0.45) put(bx, bz, 1, 2.4, base - 0.5, Math.min(floor, base + 0.3) + 0.6);
+    else if (rand() < 0.5) put(bx, bz, 1.2, 1.2, base - 0.5, base + 0.4, true);
+  });
+  shed(s * 28, -21, (bx, bz) => {
+    for (const dz of [-1.5, -0.5, 0.5, 1.5]) {
+      const base = level(bx, bz + dz);
+      if (rand() < 0.45) colored(put(bx, bz + dz, 0.75, 0.75, base - 0.5, base + between(0.5, 1), true), pick(SHERDS));
+    }
+  });
+
+  // The kilns: brick domes, black at the mouth. Broken ones are a ring of
+  // wall round a floor of ash, open at the mouth.
+  const broken = Math.floor(rand() * 4);
+  [-21, -12, -3, 6].forEach((z, i) => {
+    const x = o * 14, R = 3, base = highest(x, z, R), low = level(x, z) - 3, mouth = x - o * R;
+    if (i === broken || rand() < 0.3) {
+      const n = 12, high = between(0, Math.PI * 2);
+      for (let k = 0; k < n; k++) {
+        const a = -o * Math.PI / 2 + k * 2 * Math.PI / n; // k = 0 is the mouth
+        if (k === 0) continue;
+        const px = x + Math.sin(a) * R, pz = z + Math.cos(a) * R;
+        colored(put(px, pz, 2 * (R + 0.3) * Math.tan(Math.PI / n) + 0.04, 0.6, low, base + 1.6 + 1.2 * Math.cos(a - high) * between(0.7, 1.2), false, a), BRICK);
+      }
+      // No more than a step up from outside the mouth, even facing downhill.
+      colored(put(x, z, R * 1.7, R * 1.7, low, Math.min(level(x, z) + 0.1, level(mouth - o * 0.5, z) + 0.45), true), SOOT);
+      const from = blocks.length;
+      rubble(...at(x + o * 1, z), 5, 1.2);
+      for (const b of blocks.slice(from)) b.tint = BRICK;
+      return;
+    }
+    const COURSES = 11; // upright to shoulder height, then a dome with a vent on top
+    for (let k = 0; k < COURSES; k++) {
+      const t = k / COURSES, w = 6.2 * Math.sqrt(1 - t * t);
+      colored(put(x, z, w, w, k ? base + 1.2 + 3 * t - 0.1 : low, base + 1.2 + 3 * (k + 1) / COURSES, true), BRICK);
+    }
+    colored(put(x, z, 1.1, 1.1, base + 4, base + 4.7, true), BRICK);
+    colored(put(mouth, z, 0.5, 1.2, low, base + 1.4), SOOT);
+    for (const k of [-1, 1]) put(mouth - o * 0.15, z + k * 0.85, 0.8, 0.5, low, base + 1.45);
+    put(mouth - o * 0.15, z, 0.8, 2.3, base + 1.4, base + 1.85);
+  });
+
+  // The furnace and its chimney, the sign of the place from far off.
+  {
+    const z = -22, HALF = 3.6, floor = highest(0, z, HALF), top = floor + 3.6, tall = between(13, 17), n = 6;
+    const b = put(0, z, HALF * 2, HALF * 2, level(0, z) - 5, top);
+    const before = level(0, z + HALF);
+    for (const along of [-2.3, 2.3]) for (const p of faceSpots(b, before, true, along)) {
+      const y = ground(p.x + Math.sin(p.facing) * 0.5, p.z + Math.cos(p.facing) * 0.5) + PANEL_HEIGHT; // each by the ground before it
+      if (y < top - 0.5) spots.push({ ...p, y });
+    }
+    colored(put(0, z + HALF, 1.7, 0.3, before - 1, before + 1.9), SOOT);
+    for (const k of [-1, 1]) put(k * 1.1, z + HALF + 0.1, 0.5, 0.6, before - 1, before + 1.95);
+    put(0, z + HALF + 0.1, 2.9, 0.6, before + 1.9, before + 2.5);
+    for (let i = 0; i < n; i++) {
+      const w = 3.4 - i * 0.24;
+      colored(put(0, z, w, w, top + (i ? tall * i / n : -0.1), top + tall * (i + 1) / n), BRICK);
+    }
+    colored(put(0.55, z - 0.4, 0.9, 1.2, top + tall, top + tall + 1.5), BRICK); // the broken rim
+  }
+
+  // Another chimney, lying where it fell: its stump, and lengths of it in a line.
+  {
+    const x = o * 25, z = -24, along = between(-0.3, 0.3), base = level(x, z);
+    const stump = colored(put(x, z, 3.2, 3.2, base - 3, base + between(2, 3)), BRICK);
+    spots.push(...faceSpots(stump, base, true));
+    for (let i = 0; i < 5; i++) {
+      const d = 3.6 + i * 2.5, px = x + o * Math.sin(along) * d, pz = z + Math.cos(along) * d, g = level(px, pz), w = 2.5 - i * 0.22;
+      if (i && rand() < 0.2) { const from = blocks.length; rubble(...at(px, pz), 5, 1.3); for (const b of blocks.slice(from)) b.tint = BRICK; continue; }
+      colored(put(px, pz, w, 2, g - 0.8, g + w * 0.6, false, o * along + between(-0.12, 0.12)), BRICK);
+    }
+  }
+
+  heap(o * 27, 0, 6, 2.8, 1, SLAG);
+  heap(o * 36, -12, 5, 2.2, 1, SLAG);
+  heap(o * 22, 14, 4, 1.3, 0.55, SHERDS);
+  for (let i = 0; i < 7; i++) { // pots that came out whole
+    const a = between(0, Math.PI * 2), px = o * 22 + Math.cos(a) * 4.6, pz = 14 + Math.sin(a) * 4.6, g = level(px, pz);
+    colored(put(px, pz, 0.6, 0.6, g - 0.3, g + between(0.4, 0.8), true), pick(SHERDS));
+  }
+
+  // The vats, and the aqueduct that filled them, coming in from the side.
+  [9.5, 14, 18.5].forEach((z, i) => {
+    const x = s * 14.5, W = 8, D = 3.8, rim = highest(x, z, 2) + 0.5, low = level(x, z) - 3;
+    for (const k of [-1, 1]) {
+      put(x, z + k * D / 2, W + 0.5, 0.5, low, rim);
+      put(x + k * W / 2, z, 0.5, D, low, rim);
+    }
+    colored(put(x, z, W - 0.4, D - 0.4, low, rim - 0.15), DYES[i]);
+  });
+  {
+    const z = 14, GAP = 4.2, xs = [0, 1, 2, 3, 4].map(i => s * (20.5 + i * GAP)), top = Math.max(...xs.map(x => level(x, z))) + 4.6;
+    const standing = xs.map((_, i) => i === 1 || i === 2 || rand() < 0.65);
+    xs.forEach((x, i) => {
+      const base = level(x, z), b = put(x, z, 1.4, 1.7, base - 2, standing[i] ? top : base + between(0.6, 2.8));
+      spots.push(...faceSpots(b, base, true));
+      if (!standing[i] || !standing[i + 1]) { if (i < 4) rubble(...at(x + s * GAP / 2, z), 6, 1.8); return; }
+      const mid = x + s * GAP / 2;
+      put(mid, z, GAP + 1.4, 1.7, top, top + 0.45);
+      for (const k of [-1, 1]) put(mid, z + k * 0.7, GAP + 1.4, 0.3, top + 0.4, top + 0.95);
+    });
+  }
+
+  // The yard wall and the gate.
+  const [gx, gz] = at(0, WORKS_GATE);
+  gateway(gx, gz, facing);
+  for (const k of [-1, 1]) side(k * 3.2, WORKS_GATE, k * 24, WORKS_GATE, 0.9, 0.4, 2.6, 0.3);
+  for (let i = 0; i < 24; i++) {
+    const a = between(0, Math.PI * 2), r = 34 * Math.sqrt(between(0.1, 1.5)), from = blocks.length;
+    rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 2), 2);
+    if (rand() < 0.4) for (const b of blocks.slice(from)) b.tint = rand() < 0.5 ? BRICK : pick(SLAG);
+  }
+  return { blocks, spots: spots.filter(p => inReach(p, ground) && isOpen(p, blocks) && hasRoom(p, blocks)), entrance: { x: gx, z: gz } };
 }
 
 // How high a mound stands over the ground at a spot.

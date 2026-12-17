@@ -179,6 +179,17 @@ describe('RuinSites', () => {
     expect([-27, 27].some(x => up(x, -11, -1)), 'the baths').toBe(true);
   });
 
+  it.each(walks)('lets you walk to every carving among the workshops, through both sheds and into a broken kiln (seed %s, %s ground)', (seed, name) => {
+    const { up } = walkAll('workshops', seed, name);
+    expect(up(0, -5, -1), 'the yard').toBe(true);
+    // The sheds are on one side and the kilns on the other, either way round.
+    const ways = [-1, 1].map(s => ({
+      sheds: [[15, -20], [15, -10], [15, 0], [28, -18], [28, -8], [28, 2]].every(([x, z]) => up(s * x, z, -1)),
+      kiln: [-21, -12, -3, 6].some(z => up(-s * 13.5, z, -1)),
+    }));
+    expect(ways.some(w => w.sheds && w.kiln), JSON.stringify(ways)).toBe(true);
+  });
+
   it.each(walks)(
     'lets you walk to every carving in a fortress, round its walls and up its keep (seed %s, %s ground)', (seed, name) => {
       const { up } = walkAll('fortress', seed, name);
