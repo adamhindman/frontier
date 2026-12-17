@@ -7,7 +7,7 @@ import { createNoise2D } from 'simplex-noise';
 import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { HALF_WIDTH, WASHED, spotAlong, type Road, type Roads } from './roads';
-import { METRES_PER_TILE, smoothstep, type Terrain } from './terrain';
+import { METRES_PER_TILE, drawnHeight, smoothstep, type Terrain } from './terrain';
 
 const STRETCH = 8;          // tiles of road in each piece
 const STONES_WITHIN = 38;   // tiles: inside the finest ground mesh, which the stones sit on
@@ -19,7 +19,6 @@ const BUILD_PER_FRAME = 2;
 const HALF = HALF_WIDTH * METRES_PER_TILE; // metres
 const COBBLE = 0.54;        // metres, from one stone's middle to the next
 const KERB = 0.8;           // metres, along each edge
-const MESH_CELL = 0.5;      // tiles, the finest ground mesh's cells
 
 const STONE = new THREE.Color('#6f6b61'), PALE = new THREE.Color('#938b79'), MOSS = new THREE.Color('#6d7350');
 const BED = new THREE.Color('#7b7054');
@@ -97,29 +96,10 @@ export class RoadModels {
     }
   }
 
-  // Height of the ground as drawn close by: flat triangles between the mesh's
-  // corners, so nothing laid on it floats or sinks.
-  private meshHeight() {
-    const corners = new Map<string, number>(), C = MESH_CELL;
-    const corner = (i: number, j: number) => {
-      const key = `${i},${j}`;
-      let h = corners.get(key);
-      if (h === undefined) corners.set(key, h = this.terrain.sample(i * C, j * C).height);
-      return h;
-    };
-    return (x: number, y: number) => {
-      const i = Math.floor(x / C), j = Math.floor(y / C), u = x / C - i, v = y / C - j;
-      const b = corner(i + 1, j), c = corner(i, j + 1);
-      if (u + v < 1) { const a = corner(i, j); return a + (b - a) * u + (c - a) * v; }
-      const d = corner(i + 1, j + 1);
-      return d + (c - d) * (1 - u) + (b - d) * (1 - v);
-    };
-  }
-
   // The bed of the road: a strip of bare, trodden ground, soft at its edges,
   // as plain as the road is well kept.
   private layBed({ road, from, to, x, y }: Piece, m: number, vs: number): THREE.Mesh {
-    const height = this.meshHeight(), n = Math.ceil((to - from) / 0.5), across = [-1.25, -0.8, 0, 0.8, 1.25];
+    const height = drawnHeight(this.terrain), n = Math.ceil((to - from) / 0.5), across = [-1.25, -0.8, 0, 0.8, 1.25];
     const pos: number[] = [], color: number[] = [], index: number[] = [];
     for (let i = 0; i <= n; i++) {
       const along = from + (to - from) * i / n, p = spotAlong(road, along);
@@ -152,7 +132,7 @@ export class RoadModels {
   // shifted off where it was laid.
   private layStones({ road, from, to, x, y }: Piece, m: number, vs: number): THREE.InstancedMesh | null {
     const rand = randomFrom(`${road.id}:${from.toFixed(1)}`), jitter = (n: number) => (rand() - 0.5) * 2 * n;
-    const height = this.meshHeight(), laid: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
+    const height = drawnHeight(this.terrain), laid: { matrix: THREE.Matrix4; color: THREE.Color }[] = [];
     const up = new THREE.Vector3(0, 1, 0), normal = new THREE.Vector3(), tilt = new THREE.Quaternion(), turn = new THREE.Quaternion();
 
     const lay = (p: ReturnType<typeof spotAlong>, side: number, kept: number, w: number, d: number, slack: number, askew: number) => {

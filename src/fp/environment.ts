@@ -1,6 +1,7 @@
 // Sky, sun, fog and the two terrain materials.
 
 import * as THREE from 'three';
+import { randomFrom } from './landmarks';
 import { SUNRISE, SUNSET } from '../playerStats';
 import type { SkyState } from './weatherFx';
 
@@ -16,8 +17,29 @@ const NOISE_GLSL = /* glsl */`
   // 1 where noise at this coordinate is well resolved, 0 where it would alias.
   float resolved(vec2 p) { vec2 w = fwidth(p); return 1.0 - smoothstep(0.25, 0.8, max(w.x, w.y)); }`;
 
+// The same, looked up in a texture of random numbers rather than worked out.
+// Far cheaper, for the ground, which uses a lot of it over most of the screen.
+const NOISE_SIZE = 256;
+const noiseTexture = (() => {
+  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE * 4), random = randomFrom('noise texture');
+  for (let i = 0; i < data.length; i++) data[i] = random() * 256;
+  const texture = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+})();
+const TEXTURE_NOISE_GLSL = /* glsl */`
+  uniform sampler2D uNoise;
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return texture2D(uNoise, (i + f + 0.5) / ${NOISE_SIZE}.0).r;
+  }
+  vec4 random4(ivec2 cell) { return texelFetch(uNoise, cell & ${NOISE_SIZE - 1}, 0); }
+  ${NOISE_GLSL.slice(NOISE_GLSL.indexOf('// Two rotated octaves'))}`;
+
 const uniforms = {
-  uTime:    { value: 0 },
+  uTime:   { value: 0 },
   uHorizon: { value: new THREE.Color() },
   uZenith:  { value: new THREE.Color() },
   uSunDir:  { value: new THREE.Vector3(0, 1, 0) },
@@ -33,14 +55,14 @@ export const currentUniform = uniforms.uCurrent.value;
 
 // Passes world position and world normal to the fragment shader. The normal is
 // divided by the model scale because the terrain group is scaled non-uniformly.
-function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }) {
+function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }, noise = NOISE_GLSL) {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;')
     .replace('#include <project_vertex>', `#include <project_vertex>
       vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vWNormal = normalize(normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]));`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${NOISE_GLSL}`);
+    .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${noise}`);
 }
 
 // Three.js applies fog after tone mapping, which leaves distant terrain a
@@ -196,10 +218,47 @@ export function createPlumeMaterial(kind: 'smoke' | 'steam'): THREE.Material {
 export function createGroundMaterial(): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = shader => {
-    addWorldVaryings(shader);
+    addWorldVaryings(shader, TEXTURE_NOISE_GLSL);
     addHorizonFog(shader);
+    shader.uniforms.uNoise = { value: noiseTexture };
     shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `
+      // Scattered pebbles, about one to a square of the grid at most: x is how
+      // much of one is here, y its shade, z how near its edge.
+      vec3 pebbles(vec2 p, float share) {
+        vec2 cell = floor(p), f = fract(p) - 0.5;
+        vec4 a = random4(ivec2(cell)), b = random4(ivec2(cell) + ivec2(97, 41));
+        float luck = a.x, turn = a.y * 6.283, size = mix(0.13, 0.3, a.z);
+        f -= (b.xy - 0.5) * (0.9 - size * 2.0);
+        f = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * f;
+        float d = (length(f * vec2(1.0, 1.35)) + 0.25 * max(abs(f.x + f.y * 0.5), abs(f.y))) / size; // roundish, with corners
+        return vec3(step(luck, share) * (1.0 - smoothstep(0.85, 1.0, d)), b.z, d);
+      }
+      void main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      // What sort of ground this is, from its colour: green with grass, white
+      // with snow, or else bare.
+      vec3 base = diffuseColor.rgb;
+      float green = smoothstep(0.0, 0.35, (base.g - base.r) / max(base.g, 0.001));
+      float snowy = smoothstep(0.3, 0.5, base.b);
+      float luma = dot(base, vec3(0.3, 0.6, 0.1));
+      // Grassland runs from dry and yellowish to damp and mossy.
+      float damp = vnoise(vWPos.xz * 0.045 + 9.0) * 0.65 + grain(vWPos.xz * 0.23 + 40.0) * 0.35;
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.28, 1.07, 0.85), vec3(0.86, 0.93, 0.74), smoothstep(0.3, 0.7, damp)), green);
+      // Worn patches of bare earth, ragged at the edges.
+      float worn = vnoise(vWPos.xz * 0.13 + 70.0) * 0.55 + grain(vWPos.xz * 0.6) * 0.3 + vnoise(vWPos.xz * 3.1) * 0.15 * resolved(vWPos.xz * 3.1);
+      float earth = smoothstep(0.6, 0.7, worn) * green * (1.0 - snowy);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.35, 0.92, 0.5) * luma, earth * 0.7);
+      // Pebbles, thickest on bare ground.
+      float stony = (1.0 - snowy) * mix(0.3, mix(0.03, 0.45, earth), green) * smoothstep(0.25, 0.6, vnoise(vWPos.xz * 0.21 + 5.0));
+      float seen = resolved(vWPos.xz * 5.0);
+      if (seen > 0.0) {
+        for (int i = 0; i < 2; i++) {
+          vec3 s = pebbles(vWPos.xz * (i == 0 ? 2.6 : 6.5) + float(i) * 50.0, stony);
+          vec3 stone = vec3(1.1, 1.0, 0.82) * mix(0.09, 0.27, s.y) * (1.1 - 0.45 * s.z * s.z);
+          diffuseColor.rgb = mix(diffuseColor.rgb, stone, s.x * seen);
+        }
+      }
       // Bare rock on steep slopes, with a ragged edge.
       float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
       float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);

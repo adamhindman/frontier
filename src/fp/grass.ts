@@ -10,10 +10,9 @@ import { createNoise2D } from 'simplex-noise';
 import type { Biome } from '../biomes';
 import { createPlantMaterial, plantUniforms, MOST_BARE } from './environment';
 import { randomFrom } from './landmarks';
-import { smoothstep, type Terrain, type TerrainSample } from './terrain';
+import { MESH_CELL, smoothstep, type Terrain, type TerrainSample } from './terrain';
 
 const CELL = 4;             // tiles
-const MESH_CELL = 0.5;      // tiles, the finest ground mesh's cells
 const N = CELL / MESH_CELL; // of them along a cell
 const MOST = 5;         // plants to a square metre, at the thickest
 const DRY = -0.015;         // `wet` below which plants stand

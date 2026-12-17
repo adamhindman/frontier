@@ -21,6 +21,7 @@ import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
 import { Grass, grassTuning } from './grass';
+import { Debris, debrisTuning } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
 import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
@@ -135,6 +136,14 @@ const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
   solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : roads.growth(x, y));
 scene.add(grass.group);
 solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
+const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, radius) => {
+  const m = settings.metresPerTile, campAt = (spots: { x: number; y: number }[], reach: number) =>
+    spots.some(c => Math.hypot(c.x - x, c.y - y) < radius + reach / m);
+  return !ruins.covers(x * m, y * m) && !landmarks.clears(x, y) && !roads.clears(x, y) && !trees.blocks(x, y, radius * m, m)
+    && solids.floorAt(x * m, y * m, Infinity) === null
+    && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5);
+});
+scene.add(debris.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
@@ -412,7 +421,7 @@ function act(code: string) {
     const reach = FIRE_DISTANCE / settings.metresPerTile;
     const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
     refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null
-      ? 'Build your fire on open ground, away from the stonework.'
+      ? 'There’s something in the way. Build your fire on open ground.'
       : expedition.startCampfire(x, y, fx, fy);
   }
   if (code === 'KeyB') {
@@ -765,7 +774,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); grass.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -781,6 +790,7 @@ gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on;
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
 gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
 gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
+gui.add(debrisTuning, 'amount', 0, 4, 0.25).name('rocks and wood').onFinishChange(() => debris.clear());
 const woods = gui.addFolder('Woods').close();
 const regrow = () => trees.clear();
 woods.add(treeTuning, 'standSize', 5, 400, 5).name('stand size (tiles)').onFinishChange(regrow);
@@ -1059,6 +1069,7 @@ function tick(now: number) {
   if (now - heardAt > 250) { heardAt = now; listen(); }
   const i = weather.intensity;
   const wind = ({ overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i } as Record<string, number>)[weather.type] ?? 0;
+  debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, 1.5);
   if (settings.grass) updateGrass(wind, 3);
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
@@ -1117,5 +1128,6 @@ player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.me
 player.eye = floorHeight(player.x, player.y).eye + num('fly', 0);
 ground.update(player.x, player.y, Infinity);
 trees.update(player.x, player.y, Infinity);
+debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, Infinity);
 updateGrass(0, Infinity);
 requestAnimationFrame(tick);

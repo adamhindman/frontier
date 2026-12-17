@@ -26,6 +26,28 @@ export function smoothstep(a: number, b: number, v: number): number {
   return t * t * (3 - 2 * t);
 }
 
+export const MESH_CELL = 0.5; // tiles, the finest ground mesh's cells (terrainMesh.ts)
+
+// Height of the ground as drawn close by: flat triangles between the mesh's
+// corners, so nothing laid on it floats or sinks. Remembers the corners it's
+// been asked about, so make a new one for each stretch of ground.
+export function drawnHeight(terrain: { sample(x: number, y: number): TerrainSample }): (x: number, y: number) => number {
+  const corners = new Map<string, number>(), C = MESH_CELL;
+  const corner = (i: number, j: number) => {
+    const key = `${i},${j}`;
+    let h = corners.get(key);
+    if (h === undefined) corners.set(key, h = terrain.sample(i * C, j * C).height);
+    return h;
+  };
+  return (x, y) => {
+    const i = Math.floor(x / C), j = Math.floor(y / C), u = x / C - i, v = y / C - j;
+    const b = corner(i + 1, j), c = corner(i, j + 1);
+    if (u + v < 1) { const a = corner(i, j); return a + (b - a) * u + (c - a) * v; }
+    const d = corner(i + 1, j + 1);
+    return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+  };
+}
+
 // Elevation [0,1] → metres. Gentle lowlands, then steepening into mountains;
 // a linear mapping makes either the plains lumpy or the mountains flat.
 export function elevationToHeight(elev: number): number {
