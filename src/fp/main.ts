@@ -131,7 +131,8 @@ scene.add(canoes.group);
 
 const sketch = new Sketch(save?.sketch);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
-const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces);
+const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
+  () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })));
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
@@ -415,6 +416,45 @@ function ruinThingAt(sx: number, sy: number) {
   return hit && hit.distance <= REACH ? hit : null;
 }
 
+// --- Stops on the way ---
+const STOP_REACH = 30; // metres from your eye to a stop you can touch: a landmark, or the ground on a summit or shore
+
+const isWater = (x: number, y: number) => terrain.sample(x, y).wet > 0;
+
+// The stop you're at, if the pointer (screen position) is on it.
+function stopUnder(sx: number, sy: number) {
+  const stop = player.fly ? null : journey.stopAt(player.x, player.y, isWater);
+  if (!stop) return null;
+  if (!stop.natural) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+    ray.far = STOP_REACH;
+    return landmarkModels.pick(ray)?.id === stop.id ? stop : null;
+  }
+  const hit = groundUnder(sx, sy);
+  if (!hit || hit.distance > STOP_REACH) return null;
+  return stop.natural === 'peak' || isWater(hit.x / settings.metresPerTile, hit.z / settings.metresPerTile) ? stop : null;
+}
+
+// Coming up to a stop sketches it on the map.
+let stopsCheckedAt = 0;
+function noticeStops(now: number) {
+  if (now - stopsCheckedAt < 500 || player.fly) return;
+  stopsCheckedAt = now;
+  const stop = journey.stopAt(player.x, player.y, isWater);
+  if (stop && journey.see(stop.id)) {
+    hud.say(`You’ve come to ${stop.name}, ${stop.words}. You sketch it on your map.`);
+    hud.say(stop.natural ? `Click the ${stop.natural === 'lake' ? 'water' : 'ground'} to mark how far you’ve come.` : 'Click it to mark how far you’ve come.');
+    persist();
+  }
+}
+
+function touchStop(stop: { id: string; name: string }) {
+  if (!journey.mark(stop.id)) { hud.say(`You’ve marked ${stop.name} already.`); return; }
+  hud.say(`You mark ${stop.name} on your map and strike out the directions this far.`);
+  persist();
+}
+
 async function readCarving(ruinsId: string, stage: number) {
   const already = journey.isRead(ruinsId, stage);
   const r = journey.readCarving(ruinsId, stage);
@@ -633,6 +673,10 @@ view.addEventListener('pointerup', e => {
   const thing = player.fly ? null : ruinThingAt(sx, sy);
   if (thing?.stage !== undefined) void readCarving(thing.ruinsId, thing.stage);
   else if (thing?.artifact) void takeArtifact(thing.ruinsId);
+  else if (!isSurveying()) {
+    const stop = stopUnder(sx, sy);
+    if (stop) touchStop(stop);
+  }
 });
 view.addEventListener('pointercancel', () => view.classList.remove('dragging'));
 view.addEventListener('wheel', e => {
@@ -646,7 +690,8 @@ document.addEventListener('pointermove', e => {
   else if (view.classList.contains('dragging')) look(e, DRAG_LOOK);
   // A pointer over a pin says it can be clicked.
   const overPin = e.target === view && !document.pointerLockElement && !view.classList.contains('dragging')
-    && !isSurveying() && (pinAt(e.clientX, e.clientY) !== null || (!player.fly && ruinThingAt(e.clientX, e.clientY) !== null));
+    && !isSurveying() && (pinAt(e.clientX, e.clientY) !== null || (!player.fly && ruinThingAt(e.clientX, e.clientY) !== null)
+      || stopUnder(e.clientX, e.clientY) !== null);
   view.classList.toggle('over-pin', overPin);
 });
 
@@ -830,6 +875,7 @@ function move(dt: number) {
     if (reached.arrived) void reachQuestPlace(reached.arrived);
     sketch.record(player.x, player.y);
     arrive();
+    noticeStops(performance.now());
     if (expedition.dead) die();
   }
 }

@@ -11,6 +11,7 @@ export interface NaturalStop {
   x: number; y: number;  // tiles: the summit, or the middle of the lake
   words: string;         // how the directions describe it
   height: number;        // metres above the ground or water there, for sight lines
+  reach: number;         // tiles from x, y within which you're at it: on the summit, or on the lake's shore
 }
 
 export const isNatural = (stop: object): stop is NaturalStop => 'natural' in stop;
@@ -53,7 +54,7 @@ export function peakNear(terrain: Terrain, x: number, y: number, id: string): Na
   }
   const snowy = terrain.biomeOf(s) === 'snow';
   return {
-    id, natural: 'peak', ...top, height: 3,
+    id, natural: 'peak', ...top, height: 3, reach: 5,
     words: snowy ? 'a snow-capped peak, the highest for miles around' : 'a lone peak, the highest for miles around',
   };
 }
@@ -102,5 +103,6 @@ export function lakeAt(terrain: Terrain, x: number, y: number, id: string): Natu
   let sxx = 0, syy = 0, sxy = 0;
   for (const [px, py] of points) { sxx += (px - cx) ** 2; syy += (py - cy) ** 2; sxy += (px - cx) * (py - cy); }
   const t = (sxx + syy) / 2, d = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy ** 2), long = Math.sqrt((t + d) / Math.max(1e-6, t - d));
-  return { id, natural: 'lake', x: middle[0], y: middle[1], height: 1, words: long > 2.5 ? 'a long, narrow lake' : 'a broad lake' };
+  const reach = Math.max(...points.map(p => Math.hypot(p[0] - middle[0], p[1] - middle[1]))) + 4;
+  return { id, natural: 'lake', x: middle[0], y: middle[1], height: 1, reach, words: long > 2.5 ? 'a long, narrow lake' : 'a broad lake' };
 }

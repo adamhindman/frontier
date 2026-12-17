@@ -103,7 +103,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.className = 'letter';
       el.open = !l.isDone;
       el.append(...[l.title, ...l.text].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'summary'), {
-        textContent: t, className: t === UNREAD ? 'unread' : '',
+        textContent: t, className: [t === UNREAD ? 'unread' : '', i > 0 && i <= l.struck ? 'struck' : ''].join(' ').trim(),
       })));
       if (l.carvings) {
         const { found, total, at } = l.carvings;

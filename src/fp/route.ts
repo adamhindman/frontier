@@ -30,7 +30,7 @@ export interface Route {
   stages: Stage[];       // the last one ends at the goal
   stops: Stop[];         // one per stage but the last
   landmarks: Landmark[]; // features to place: the stops that are landmarks, then lookalikes
-  directions: string[];  // one per stage; '{from}' stands for the name of the starting place
+  directions: string[];  // one per stage; '{from}' stands for the name of the starting place, '{stop}' for the stage's stop and '{stop.prev}' the one before
   score: number;         // 0 to 1: how well the weakest stage works
 }
 
@@ -262,13 +262,13 @@ function write(terrain: Terrain, stages: Stage[], stops: Stop[], goalName: strin
     const about = remarks(passing(terrain, from, to));
     if (i === stops.length) {
       const verb = goalName.endsWith('s') ? 'are' : 'is', where = setting(terrain, to);
-      return [`${goalName} ${verb} somewhere ${way} of there, ${miles} or so.`, ...about.slice(0, 1),
+      return [`${goalName} ${verb} somewhere ${way} of ${i ? '{stop.prev}' : '{from}'}, ${miles} or so.`, ...about.slice(0, 1),
         ...where ? [`${goalName.endsWith('s') ? 'They' : 'It'} ${verb.replace('is', 'stands').replace('are', 'stand')} ${where}.`] : []].join(' ');
     }
     const what = isNatural(stops[i]) ? stops[i].words : describe(stops[i]);
-    const text = i === 0 ? `From {from}, head ${way}. After ${miles} or so, start looking for ${what}.`
-      : i % 2 ? `From there, go ${way} until you find ${what}. It’s maybe ${miles}.`
-      : `Somewhere to the ${way}, ${miles} or so farther on, is ${what}.`;
+    const text = i === 0 ? `From {from}, head ${way}. After ${miles} or so, start looking for {stop}, ${what}.`
+      : i % 2 ? `From {stop.prev}, go ${way} until you find {stop}, ${what}. It’s maybe ${miles}.`
+      : `Somewhere to the ${way} of {stop.prev}, ${miles} or so farther on, is {stop}, ${what}.`;
     return [text, ...about].join(' ');
   });
 }

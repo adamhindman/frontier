@@ -189,4 +189,55 @@ describe('Journey', () => {
     expect(labels.length).toBeLessThan(24 * 0.4);
     expect(labels.every(l => /^(in the|on the|by the) [A-Z]/.test(l))).toBe(true);
   });
+
+  describe('stops on the way', () => {
+    it('names each stop in the directions, and no two places alike', () => {
+      const { journey } = create();
+      const stops = journey.routes.flatMap(r => r?.stops ?? []);
+      expect(stops.length).toBeGreaterThan(3);
+      const names = stops.map(s => journey.stopName(s));
+      const ruinNames = [0, 1, 2, 3].map(i => journey['nameFor'](`ruins_${i}`));
+      expect(new Set([...names, ...ruinNames]).size).toBe(names.length + 4);
+      const first = journey.letters[0].text;
+      journey.routes[0]!.stops.forEach((s, k) => {
+        expect(first[k]).toContain(journey.stopName(s));
+        if (k + 1 < first.length) expect(first[k + 1]).toContain(journey.stopName(s)); // the next stage starts from it
+      });
+      expect(first.join(' ')).not.toMatch(/\{stop/);
+    });
+
+    it('knows only stops whose directions you have read', () => {
+      const { journey } = create();
+      expect(journey.knownStops.every(s => s.leg === 0)).toBe(true);
+      journey.readCarving('ruins_0', 0);
+      expect(journey.knownStops.filter(s => s.leg === 1).map(s => s.stage)).toEqual(journey.routes[1]!.stops.length ? [0] : []);
+    });
+
+    it('finds the stop you stand at, and strikes out the directions up to the last one touched', () => {
+      const { journey } = create();
+      const stops = journey.knownStops.filter(s => s.leg === 0);
+      const last = stops[stops.length - 1], water = () => true;
+      expect(journey.stopAt(last.x + last.reach + 5, last.y, water)).toBeNull();
+      expect(journey.stopAt(last.x, last.y, water)?.id).toBe(last.id);
+      expect(journey.seenStops).toEqual([]);
+      expect(journey.see(last.id)).toBe(true);
+      expect(journey.see(last.id)).toBe(false);
+      expect(journey.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, false]]);
+      expect(journey.letters[0].struck).toBe(0);
+      expect(journey.mark(last.id)).toBe(true);
+      expect(journey.mark(last.id)).toBe(false);
+      expect(journey.letters[0].struck).toBe(last.stage + 1);
+      const loaded = create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
+      expect(loaded.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, true]]);
+      expect(loaded.letters[0].struck).toBe(last.stage + 1);
+    });
+
+    it('strikes out the whole letter on reaching where it leads', () => {
+      const { journey } = create();
+      const p = ruins(journey, 0);
+      journey.update(p.tileX, p.tileY);
+      const letter = journey.letters.find(l => l.isDone)!;
+      expect(letter.struck).toBe(letter.text.length);
+    });
+  });
 });

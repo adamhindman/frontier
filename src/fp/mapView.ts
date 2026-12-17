@@ -16,6 +16,11 @@ const CELL = 5;             // CSS pixels per sampled square of ground
 const CONTOUR = 25;         // metres between contour lines
 const BUCKET = 16;          // tiles: grid for finding track points near a spot
 const MIN_SCALE = 0.25, MAX_SCALE = 16; // pixels per tile
+// Names you'd have written in yourself: the ruins and the stops on the way.
+const HAND = '15px "Bradley Hand", "Segoe Print", Noteworthy, "Comic Sans MS", cursive';
+
+// A stop on the way you've come up to; marked once you've touched it.
+export interface MapMark { id: string; name: string; x: number; y: number; marked: boolean }
 
 interface Ground { wet: number; height: number; rgb: number[] }
 
@@ -36,7 +41,7 @@ export class SketchMap {
   private scratch = document.createElement('canvas');
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
-    private places: () => Place[]) {
+    private places: () => Place[], private marks: () => MapMark[] = () => []) {
     this.ctx = canvas.getContext('2d')!;
     let drag: { x: number; y: number } | null = null;
     canvas.addEventListener('pointerdown', e => {
@@ -79,8 +84,8 @@ export class SketchMap {
     const { canvas, view } = this;
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
-    const places = this.places();
-    const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color])]);
+    const places = this.places(), marks = this.marks();
+    const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color]), marks]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -156,14 +161,22 @@ export class SketchMap {
         if (p.known === 'found') ctx.fill();
         ctx.stroke();
       }
-      const label = p.id === 'start' ? 'where you began' : p.name;
-      ctx.fillStyle = PAPER;
-      ctx.globalAlpha = 0.7;
-      const w = ctx.measureText(label).width;
-      ctx.fillRect(sx + 8, sy - 7, w + 4, 14);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = INK;
-      ctx.fillText(label, sx + 10, sy);
+      const written = p.id === 'capital' || p.id.startsWith('ruins_');
+      this.label(p.id === 'start' ? 'where you began' : p.name, sx, sy, written ? HAND : 'italic 12px Georgia, serif');
+    }
+
+    // Stops on the way you've come up to: a diamond, filled once touched.
+    for (const m of marks) {
+      const [sx, sy] = toScreen(m.x, m.y);
+      if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 5.5); ctx.lineTo(sx + 5.5, sy); ctx.lineTo(sx, sy + 5.5); ctx.lineTo(sx - 5.5, sy); ctx.closePath();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = INK;
+      ctx.fillStyle = m.marked ? INK : PAPER;
+      ctx.fill();
+      ctx.stroke();
+      this.label(m.name, sx, sy, HAND);
     }
 
     this.drawFurniture(width, height);
@@ -292,6 +305,21 @@ export class SketchMap {
   }
 
   // North arrow and a scale bar.
+  // A name beside a mark, on a wash of paper so it reads over the ink.
+  private label(text: string, sx: number, sy: number, font: string) {
+    const ctx = this.ctx;
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = PAPER;
+    ctx.globalAlpha = 0.7;
+    const w = ctx.measureText(text).width;
+    ctx.fillRect(sx + 8, sy - 8, w + 4, 16);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = INK;
+    ctx.fillText(text, sx + 10, sy + 1);
+  }
+
   private drawFurniture(width: number, height: number) {
     const { ctx, view } = this;
     ctx.fillStyle = INK;

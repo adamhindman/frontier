@@ -61,6 +61,14 @@ export class LandmarkModels {
 
   }
 
+  // The landmark a ray meets first, if any, and how far along.
+  pick(ray: THREE.Raycaster): { id: string; distance: number } | null {
+    const hit = ray.intersectObjects(this.group.children, true)[0];
+    let o: THREE.Object3D | null = hit?.object ?? null;
+    while (o && !o.userData.landmarkId) o = o.parent;
+    return o ? { id: o.userData.landmarkId as string, distance: hit.distance } : null;
+  }
+
   clear() {
     for (const id of [...this.shown.keys()]) this.hide(id);
     this.at = null;
@@ -79,6 +87,7 @@ export class LandmarkModels {
     const mesh = createModelObject(model, this.material);
     mesh.position.set(x, y, z);
     mesh.rotation.y = l.rot;
+    mesh.userData.landmarkId = l.id;
     this.group.add(mesh);
     this.shown.set(l.id, mesh);
     this.solids.add(l.id, x, z, model.solid.map(b => {

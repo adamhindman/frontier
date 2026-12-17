@@ -9,9 +9,10 @@ import {
   CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, randomRuinName, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
-import { randomFrom, type Landmark } from './landmarks';
+import { describe, kindOf, randomFrom, type Landmark } from './landmarks';
+import { isNatural } from './features';
 import { currentAt } from './current';
-import { GOOD_SCORE, hasCover, planRoute, sightline, type Route } from './route';
+import { GOOD_SCORE, hasCover, planRoute, sightline, type Route, type Stop } from './route';
 import type { Terrain } from './terrain';
 
 /** The colours pins take in turn: red, green, blue, purple. */
@@ -53,12 +54,19 @@ export interface Place extends MapPin {
   label?: string;  // what you call it once you've seen it, if something about it stands out
 }
 
-export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[] }
+// Stops you've come up to (seen: marked on the map) and touched (marked: the
+// directions to them struck through), by id.
+export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]; stops?: { seen: string[]; marked: string[] } }
+
+// A stop on the way that you know of from the directions.
+export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: 'peak' | 'lake'; leg: number; stage: number }
 
 // Directions to the next place. Title and wording use the names you've given.
 // Directions from ruins are pieced together from carvings found there: `found`
 // of `total`, with a gap in `text` for each one not yet read.
-export interface Letter { title: string; text: string[]; isDone: boolean; carvings?: { found: number; total: number; at: string } }
+// `struck`: how many stages from the start you've followed, to the last stop
+// you've touched.
+export interface Letter { title: string; text: string[]; isDone: boolean; struck: number; carvings?: { found: number; total: number; at: string } }
 
 // What reaching a place on the quest comes to.
 export interface Arrival { name: string; label?: string; isCapital: boolean }
@@ -82,6 +90,9 @@ export class Journey {
   private completed: Quest | null = null;
   private allRoutes: (Route | null)[] | null = null;
   private read: Set<string>; // carvings read, as `${ruinsId}:${stage}`
+  private seen: Set<string>;   // stops come up to
+  private marked: Set<string>; // stops touched
+  private stopNames: Map<string, string> | null = null;
 
   constructor(
     private terrain: Terrain,
@@ -110,6 +121,8 @@ export class Journey {
       isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
     }).site;
     this.read = new Set(save?.read ?? []);
+    this.seen = new Set(save?.stops?.seen ?? []);
+    this.marked = new Set(save?.stops?.marked ?? []);
     if (save) {
       this.quests.restore(save.quests);
       // Places from when you named them by hand, left unnamed.
@@ -131,7 +144,9 @@ export class Journey {
     }
   }
 
-  toSave(): JourneySave { return { places: this.places, quests: this.quests.getSaveData(), read: [...this.read] }; }
+  toSave(): JourneySave {
+    return { places: this.places, quests: this.quests.getSaveData(), read: [...this.read], stops: { seen: [...this.seen], marked: [...this.marked] } };
+  }
 
   get activeQuests() { return this.quests.getAll().filter(q => q.status === 'active'); }
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
@@ -167,8 +182,10 @@ export class Journey {
     const text = this.routes[leg]?.directions ?? [
       `${isCapital ? 'The capital is' : 'The ruins are'} ${formatApproxLocation(milesBetween(origin, goal), bearingOf(goal.tileX - origin.tileX, goal.tileY - origin.tileY)).replace('About', 'about')} of {from}.`,
     ];
-    const fromName = from?.name ?? 'camp';
-    return text.map(t => t.replace('{from}', fromName));
+    const fromName = from?.name ?? 'camp', stops = this.routes[leg]?.stops ?? [];
+    return text.map((t, k) => t.replace('{from}', fromName)
+      .replace('{stop.prev}', stops[k - 1] ? this.stopName(stops[k - 1]) : fromName)
+      .replace('{stop}', stops[k] ? this.stopName(stops[k]) : ''));
   }
 
   private letter(leg: number): Letter {
@@ -176,13 +193,82 @@ export class Journey {
     const to = this.find(isCapital ? 'capital' : `ruins_${leg}`);
     const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
     const title = isDone ? `To ${to.name}` : isCapital ? 'To the capital' : leg ? 'To the next ruins' : 'To the first ruins';
-    if (!leg) return { title, text: this.stages(0), isDone };
+    const stops = this.routes[leg]?.stops ?? [];
+    const struck = isDone ? this.stages(leg).length : stops.reduce((n, s, k) => this.marked.has(s.id) ? k + 1 : n, 0);
+    if (!leg) return { title, text: this.stages(0), isDone, struck };
     const at = `ruins_${leg - 1}`, total = this.carvings(at);
     return {
-      title, isDone,
+      title, isDone, struck,
       text: this.stages(leg).map((t, k) => this.read.has(`${at}:${k}`) ? t : UNREAD),
       carvings: { found: this.foundAt(at), total, at: this.find(at)?.name ?? 'the ruins' },
     };
+  }
+
+  // ── Stops on the way ──
+
+  // A stop's name, the same every game with this seed, and no other place's.
+  stopName(stop: Stop): string {
+    if (!this.stopNames) {
+      const names = new Map<string, string>();
+      const taken = new Set([...Array(RUINS_IN_CHAIN).keys()].map(i => this.nameFor(`ruins_${i}`)).concat(this.nameFor('capital')));
+      for (const route of this.routes) for (const s of route?.stops ?? []) {
+        let name = '';
+        for (let n = 0; !name || taken.has(name); n++) name = randomRuinName(randomFrom(`${this.seed}:${s.id}:name:${n}`));
+        taken.add(name);
+        names.set(s.id, name);
+      }
+      this.stopNames = names;
+    }
+    return this.stopNames.get(stop.id) ?? '';
+  }
+
+  // The stops whose part of the directions you've read.
+  get knownStops(): KnownStop[] {
+    const known: KnownStop[] = [];
+    this.routes.forEach((route, leg) => route?.stops.forEach((s, stage) => {
+      const readable = leg === 0 || this.read.has(`ruins_${leg - 1}:${stage}`);
+      if (!readable) return;
+      const reach = isNatural(s) ? s.reach : (kindOf(s.kind).radius ?? 0) + 3;
+      known.push({
+        id: s.id, name: this.stopName(s), words: isNatural(s) ? s.words : describe(s), x: s.x, y: s.y, reach,
+        natural: isNatural(s) ? s.natural : undefined, leg, stage,
+      });
+    }));
+    return known;
+  }
+
+  // Stops you've come up to, for the map, and whether you've touched each.
+  get seenStops(): (KnownStop & { marked: boolean })[] {
+    return this.knownStops.filter(s => this.seen.has(s.id)).map(s => ({ ...s, marked: this.marked.has(s.id) }));
+  }
+
+  // The known stop you're close enough to touch, if any. isWater says whether
+  // a point is water, for telling a lake's shore.
+  stopAt(x: number, y: number, isWater: (x: number, y: number) => boolean): KnownStop | null {
+    for (const s of this.knownStops) {
+      if (Math.hypot(s.x - x, s.y - y) > s.reach) continue;
+      if (s.natural !== 'lake') return s;
+      // On the lake's shore: water within a few tiles.
+      for (let r = 0; r <= 3; r += 1.5) for (let a = 0; a < 8; a++) {
+        if (isWater(x + Math.cos(a * Math.PI / 4) * r, y + Math.sin(a * Math.PI / 4) * r)) return s;
+      }
+    }
+    return null;
+  }
+
+  // Notes that you've come up to a stop: true the first time.
+  see(id: string): boolean {
+    if (this.seen.has(id)) return false;
+    this.seen.add(id);
+    return true;
+  }
+
+  // Touches a stop: the directions to it are struck through. True the first time.
+  mark(id: string): boolean {
+    this.seen.add(id);
+    if (this.marked.has(id)) return false;
+    this.marked.add(id);
+    return true;
   }
 
   // ── Carvings and artifacts among the ruins ──
