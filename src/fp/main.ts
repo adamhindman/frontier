@@ -8,6 +8,7 @@
 // away (metres), canoe (start carrying one) and ruin (a kind, such as town:
 // every ruins built as that). near=road starts on a good stretch of the nearest
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
+// near=bridge, causeway or stones starts before the nearest of those on a road.
 // To see every landmark, open landmarks.html.
 
 import * as THREE from 'three';
@@ -29,7 +30,8 @@ import { RuinSites, type RuinKind } from './ruinSites';
 import { Crossings } from './crossings';
 import { Roads, spotAlong } from './roads';
 import { RoadModels } from './roadModels';
-import { Paddling } from './paddling';
+import { RoadCrossings } from './roadCrossings';
+import { BOW, MIDDLE, Paddling, STERN } from './paddling';
 import { currentAt, CURRENT } from './current';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
@@ -128,8 +130,9 @@ const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
-const crossings = new Crossings(terrain, solids);
-scene.add(crossings.group);
+const roadCrossings = new RoadCrossings(terrain, roads, solids, seed);
+const crossings = new Crossings(terrain, solids, () => roadCrossings.standing);
+scene.add(crossings.group, roadCrossings.group);
 const pins = new Pins();
 scene.add(pins.group);
 const canoes = new Canoes();
@@ -240,6 +243,18 @@ const player = { x: num('x', save?.x ?? start.x), y: num('y', save?.y ?? start.y
 }
 let yaw   = params.has('yaw') || !save ? -THREE.MathUtils.degToRad(num('yaw', 0)) : save.yaw; // URL yaw is a compass bearing
 let pitch = THREE.MathUtils.degToRad(num('pitch', 0));
+if (['bridge', 'causeway', 'stones'].includes(params.get('near') ?? '')) {
+  for (let radius = 300, found = false; !found && radius < 4000; radius *= 1.6) {
+    const away = (p: { x: number; y: number }) => Math.hypot(p.x - start.x, p.y - start.y);
+    const c = roads.near(start.x, start.y, radius).flatMap(r => roadCrossings.on(r))
+      .filter(x => x.kind === params.get('near')).sort((p, q) => away(p.a) - away(q.a))[0];
+    if (!c) continue;
+    found = true;
+    const len = Math.hypot(c.b.x - c.a.x, c.b.y - c.a.y), back = num('away', 25) / settings.metresPerTile;
+    player.x = c.a.x - (c.b.x - c.a.x) / len * back; player.y = c.a.y - (c.b.y - c.a.y) / len * back;
+    if (!params.has('yaw')) yaw = Math.atan2(-(c.b.x - c.a.x), -(c.b.y - c.a.y));
+  }
+}
 if (/^road(:|$)/.test(params.get('near') ?? '')) {
   const want = Number(params.get('near')!.split(':')[1] ?? 1);
   for (let radius = 200, found = false; !found && radius < 2000; radius *= 1.6) {
@@ -256,9 +271,13 @@ if (/^road(:|$)/.test(params.get('near') ?? '')) {
 }
 
 // Whether you'd be standing on stonework here, such as a ford, rather than in
-// whatever's under it.
-const onStone = (x: number, y: number) =>
-  !player.fly && solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet + 0.3) !== null;
+// whatever's under it. Stones lying underwater don't keep you dry.
+const onStone = (x: number, y: number) => {
+  const top = player.fly ? null : solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet + 0.3);
+  if (top === null) return false;
+  const s = terrain.sample(x, y);
+  return s.wet <= 0 || top > s.waterLevel * settings.verticalScale - 0.15;
+};
 expedition.dryFooting = onStone;
 
 function floorHeight(x: number, y: number) {
@@ -301,7 +320,7 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => soun
 // What a footstep lands on here.
 function groundUnderfoot(): Ground {
   const s = terrain.sample(player.x, player.y), m = settings.metresPerTile;
-  if (solids.floorAt(player.x * m, player.y * m, player.feet + 0.3) !== null) return 'stone';
+  if (onStone(player.x, player.y)) return 'stone';
   if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
   const biome = terrain.biomeOf(s);
   if (biome === 'snow') return 'snow';
@@ -715,7 +734,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -791,7 +810,15 @@ function move(dt: number) {
     const m = settings.metresPerTile, hx = -Math.sin(paddler.heading), hy = -Math.cos(paddler.heading);
     const flowAt = (d: number) => busy ? { x: 0, y: 0 }
       : currentAt(terrain, player.x + hx * d / m, player.y + hy * d / m, settings.walkSpeed, m, settings.verticalScale);
-    const moved = paddler.update(dt, busy ? 0 : forward, busy ? 0 : turn, topSpeed, { bow: flowAt(1.2), mid: flowAt(-1.15), stern: flowAt(-3.5) });
+    const wanted = paddler.update(dt, busy ? 0 : forward, busy ? 0 : turn, topSpeed, { bow: flowAt(BOW), mid: flowAt(MIDDLE), stern: flowAt(STERN) });
+    // Stonework in the way: a causeway, a bridge's pier, or a slab just under
+    // the surface. You fit under an arch, and can step out onto low stones.
+    const moved = paddler.fend(player.x * m, player.y * m, wanted, (px, pz) => {
+      const level = terrain.sample(px / m, pz / m).waterLevel * settings.verticalScale;
+      if (solids.blocked(px, pz, level - 0.35)) return true;
+      const top = solids.floorAt(px, pz, level - 0.35);
+      return top !== null && top > level - 0.25 && top <= level - 0.15;
+    });
     yaw += moved.turned;
     const x = player.x + moved.dx / m, y = player.y + moved.dy / m;
     // Drifting, the water won't put you ashore: you lodge against the bank.
@@ -941,6 +968,7 @@ function tick(now: number) {
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
   roadModels.update(player.x, player.y, settings.metresPerTile, settings.verticalScale);
+  roadCrossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
   {
     const walk = settings.walkSpeed;
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);

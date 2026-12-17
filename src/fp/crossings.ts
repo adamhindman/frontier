@@ -83,6 +83,19 @@ export function crossingsNear(terrain: Terrain, x: number, y: number, radius: nu
   return found;
 }
 
+// Steps down from the end of a crossing where the ground beyond lies too low
+// to step off onto. `beyond(k)` is the k-th spot past the end.
+export function stepsDown(top: number, beyond: (k: number) => { x: number; z: number }, ground: (x: number, z: number) => number): { x: number; z: number; top: number }[] {
+  const steps: { x: number; z: number; top: number }[] = [];
+  for (let k = 1; k < 20; k++) {
+    const p = beyond(k), low = ground(p.x, p.z);
+    if (top <= low + RISE) break;
+    top = Math.max(top - RISE, low + 0.05);
+    steps.push({ ...p, top });
+  }
+  return steps;
+}
+
 // A crossing in world metres: `solid`, an unseen walkway you stand on, and
 // `stones`, what you see of it: a few stones left of an old path, staggered
 // and some gone. `surface` is the water's surface where there's water, else
@@ -118,10 +131,19 @@ export function crossingBlocks(c: Crossing, metresPerTile: number, surface: (x: 
     const size = 0.75 + rand() * 0.35;
     stones.push({ x, z, rot: rot + jitter(0.6), w: size, d: size * (0.75 + rand() * 0.3), y0: ground(x, z) - 1, y1: top, round: rand() < 0.6 });
   }
+  for (const [end, way] of [[0, -1], [n - 1, 1]]) {
+    const beyond = (k: number) => ({ x: at[end].x + dx * way * k * len / n, z: at[end].z + dz * way * k * len / n });
+    for (const { x, z, top } of stepsDown(tops[end], beyond, ground)) {
+      const step = { x, z, rot, w: WIDE, d: len / n + 0.05, y0: ground(x, z) - 1, y1: top };
+      solid.push(step);
+      stones.push({ ...step, w: 1.1 });
+    }
+  }
   return { solid, stones };
 }
 
 const NEAR_TILES = 360;   // crossings are built within this many tiles
+const KEEP_OFF = 40;      // tiles between stones and another way across
 const BUILD_PER_FRAME = 4; // cells looked at per update, nearest first
 
 // The crossings around you, built as you go.
@@ -130,7 +152,9 @@ export class Crossings {
   private cells = new Map<string, { crossing: Crossing | null; mesh: THREE.Mesh | null }>();
   private material = createModelMaterial(2.2);
 
-  constructor(private terrain: Terrain, private solids: Solids) {}
+  // `taken` gives places crossed some other way, such as by an old road; no
+  // stones are laid near those.
+  constructor(private terrain: Terrain, private solids: Solids, private taken: () => { x: number; y: number }[] = () => []) {}
 
   update(x: number, y: number, metresPerTile: number, surface: (x: number, z: number) => number, ground: (x: number, z: number) => number) {
     const r = Math.ceil(NEAR_TILES / CELL), cx0 = Math.floor(x / CELL), cy0 = Math.floor(y / CELL);
@@ -151,6 +175,13 @@ export class Crossings {
         this.solids.add(crossing.id, mx, mz, solid);
       }
       this.cells.set(`${cx},${cy}`, { crossing, mesh });
+    }
+    const taken = this.taken();
+    for (const [key, cell] of this.cells) {
+      const c = cell.crossing;
+      if (!c || !taken.some(t => Math.hypot((c.a.x + c.b.x) / 2 - t.x, (c.a.y + c.b.y) / 2 - t.y) < KEEP_OFF)) continue;
+      this.drop(key, cell);
+      this.cells.set(key, { crossing: null, mesh: null });
     }
     // Drop what's well behind you.
     for (const [key, cell] of this.cells) {

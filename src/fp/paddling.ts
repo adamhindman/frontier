@@ -14,6 +14,7 @@ const KEEL = 3;           // per second: how fast sideways drift dies away
 const SWEEP_TORQUE = 2;   // radians per second², at the height of a turning stroke
 const SPIN_DRAG = 1.6;    // per second
 const LENGTH = 4.8;       // metres, as canoes.ts
+export const BOW = 3.55, MIDDLE = 1.15, STERN = -1.25; // metres ahead of you, in the stern seat
 const SWEEP_DRIVE = 0.5;  // a turning stroke's push forward, as a share of a straight one
 const BACK_DRIVE = 0.6;   // a back stroke's, likewise
 
@@ -89,5 +90,23 @@ export class Paddling {
     // The canoe turns under its momentum: what was ahead is now partly to the side.
     this.heading += turned;
     return { dx: this.vx * dt, dy: this.vy * dt, turned };
+  }
+
+  // Cuts a move short of stonework, sliding along it where it can. You sit at
+  // (x, y), in metres; `hits` says whether there's stone at a spot. Only a part
+  // of the hull newly coming up against stone counts, so you can always get off.
+  fend(x: number, y: number, moved: { dx: number; dy: number; turned: number }, hits: (x: number, y: number) => boolean) {
+    const end = (d: number, heading: number) => ({ x: x - Math.sin(heading) * d, y: y - Math.cos(heading) * d });
+    let { dx, dy, turned } = moved;
+    const before = this.heading - turned, was = end(BOW, before), swung = end(BOW, this.heading);
+    if (hits(swung.x, swung.y) && !hits(was.x, was.y)) { this.heading = before; this.spin = 0; turned = 0; }
+    const hull = [BOW, 0, STERN].map(d => end(d, this.heading)).filter(p => !hits(p.x, p.y));
+    const clear = (mx: number, my: number) => !hull.some(p => hits(p.x + mx, p.y + my));
+    if (!clear(dx, dy)) {
+      if (clear(dx, 0)) { dy = 0; this.vy = 0; }
+      else if (clear(0, dy)) { dx = 0; this.vx = 0; }
+      else { dx = dy = 0; this.vx = this.vy = 0; }
+    }
+    return { dx, dy, turned };
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Paddling } from './paddling';
+import { BOW, Paddling } from './paddling';
 
 const DT = 1 / 60, TOP = 9;
 const run = (p: Paddling, seconds: number, forward: number, turn: number, each?: () => void) => {
@@ -55,5 +55,39 @@ describe('paddling', () => {
     for (let t = 0; t < 10; t += DT) p.update(DT, 0, 0, TOP, water);
     expect(p.vx).toBeGreaterThan(2.5);
     expect(p.heading).toBeLessThan(-0.5); // the bow pushed east: turned right
+  });
+
+  // Paddles from (0, 0) with stone about, and says where you end up.
+  const paddle = (p: Paddling, at: { x: number; y: number }, seconds: number, forward: number, turn: number, hits: (x: number, y: number) => boolean, flow = { x: 0, y: 0 }) => {
+    for (let t = 0; t < seconds; t += DT) {
+      const m = p.fend(at.x, at.y, p.update(DT, forward, turn, TOP, { bow: flow, mid: flow, stern: flow }), hits);
+      at.x += m.dx; at.y += m.dy;
+    }
+    return at;
+  };
+
+  it('stops with its bow against stone, and can back off', () => {
+    const p = new Paddling(), wall = (_: number, y: number) => y < -20;
+    const at = paddle(p, { x: 0, y: 0 }, 15, 1, 0, wall);
+    expect(at.y - BOW).toBeGreaterThanOrEqual(-20.01);
+    expect(at.y - BOW).toBeLessThan(-19);
+    expect(paddle(p, at, 8, -1, 0, wall).y).toBeGreaterThan(-12);
+  });
+
+  it('can get away from a causeway the current holds it against, whichever way that lies', () => {
+    for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+      // Stone beyond a line 3 m off in the direction (sin a, -cos a), and a current that way.
+      const off = (x: number, y: number) => 3 - (x * Math.sin(a) - y * Math.cos(a));
+      const wall = (x: number, y: number) => off(x, y) < 0, flow = { x: Math.sin(a) * 1.5, y: -Math.cos(a) * 1.5 };
+      for (const turn of [1, -1]) {
+        const p = new Paddling();
+        p.heading = -a + turn * Math.PI / 2; // lying along the stone
+        const at = paddle(p, { x: 0, y: 0 }, 10, 0, 0, wall, flow);
+        expect(off(at.x, at.y), `pinned, ${a}`).toBeLessThan(1);
+        paddle(p, at, 4, 1, turn, wall, flow);
+        paddle(p, at, 12, 1, 0, wall, flow);
+        expect(off(at.x, at.y), `away, ${a}, ${turn}`).toBeGreaterThan(5);
+      }
+    }
   });
 });
