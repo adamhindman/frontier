@@ -49,7 +49,7 @@ describe('RuinSites', () => {
       // Room to stand in front, with the panel at about eye height or below.
       const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion);
       const stand = p.position.clone().addScaledVector(out, 0.8);
-      const feet = solids.floorAt(stand.x, stand.z, p.position.y) ?? 10;
+      const feet = solids.floorAt(stand.x, stand.z, p.position.y) ?? 10 + sites.raised(stand.x, stand.z);
       if (out.y < 0.9) expect(solids.blocked(stand.x, stand.z, feet), `stage ${p.userData.stage}`).toBe(false);
       expect(p.position.y - feet).toBeLessThan(2);
     }
@@ -122,24 +122,49 @@ describe('RuinSites', () => {
   }
 
   const grounds = { level: () => 10, sloping: (x: number, z: number) => 30 + x * 0.12 - z * 0.08 };
-  it.each((['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd'].map(seed => [seed, g] as const)))(
+  const walks = (['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd'].map(seed => [seed, g] as const));
+  // Builds a site, walks all over it, and checks every carving can be stood
+  // before. up says whether you can get to a spot, in the site's own
+  // coordinates, more than so far above the bare ground.
+  function walkAll(kind: 'fortress' | 'tombs', seed: string, name: keyof typeof grounds) {
+    const bare = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
+    let blocks: Block[] = [];
+    solids.add = (_id, _x, _z, all) => { blocks = all; };
+    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 12, kind }], 6, bare);
+    const heights = explore(blocks, (x, z) => bare(x, z) + sites.raised(x, z));
+    expect(sites.carvingsOf('ruins_0')).toHaveLength(12);
+    for (const p of sites.carvingsOf('ruins_0')) {
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion), flat = out.y > 0.9;
+      const reached = [0, 1, 2, 3, 4, 5, 6, 7].some(i => {
+        const d = 1.2, x = p.position.x + (flat ? Math.cos(i) * 1.6 : out.x * d + Math.cos(i) * 0.4), z = p.position.z + (flat ? Math.sin(i) * 1.6 : out.z * d + Math.sin(i) * 0.4);
+        return heights(x, z).some(h => Math.abs(p.position.y - h - 1.2) < 0.9);
+      });
+      expect(reached, `stage ${p.userData.stage} at ${p.position.toArray().map(v => v.toFixed(1))}`).toBe(true);
+    }
+    const facing = siteRandom(seed, 'ruins_0')() * Math.PI * 2;
+    const up = (x: number, z: number, above: number) => { const [wx, wz] = turn(x, z, facing); return heights(wx, wz).some(h => h > bare(wx, wz) + above); };
+    return { sites, heights, up };
+  }
+
+  it.each(walks)('lets you walk to every carving among the tombs, into the great one and over the mounds (seed %s, %s ground)', (seed, name) => {
+    const { sites, heights, up } = walkAll('tombs', seed, name);
+    expect(up(0, -11.5, 0.2)).toBe(true);  // inside the chamber, by the coffin
+    expect(up(0, 20, -1)).toBe(true);      // the lane
+    // The tops of mounds: the highest ground for a way round.
+    let tops = 0;
+    for (let x = -44; x <= 44; x += 0.5) for (let z = -44; z <= 44; z += 0.5) {
+      const h = sites.raised(x, z);
+      if (h < 1.2 || [[-0.5, 0], [0.5, 0], [0, -0.5], [0, 0.5]].some(([dx, dz]) => sites.raised(x + dx, z + dz) > h)) continue;
+      tops++;
+      expect(heights(x, z).some(y => Math.abs(y - grounds[name](x, z) - h) < 0.4), `mound at ${x}, ${z}`).toBe(true);
+    }
+    expect(tops).toBeGreaterThan(1);
+  });
+
+  it.each(walks)(
     'lets you walk to every carving in a fortress, round its walls and up its keep (seed %s, %s ground)', (seed, name) => {
-      const ground = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
-      let blocks: Block[] = [];
-      solids.add = (_id, _x, _z, all) => { blocks = all; };
-      sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 12, kind: 'fortress' }], 6, ground);
-      const heights = explore(blocks, ground);
-      for (const p of sites.carvingsOf('ruins_0')) {
-        const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion), flat = out.y > 0.9;
-        const reached = [0, 1, 2, 3, 4, 5, 6, 7].some(i => {
-          const d = 1.2, x = p.position.x + (flat ? Math.cos(i) * 1.6 : out.x * d + Math.cos(i) * 0.4), z = p.position.z + (flat ? Math.sin(i) * 1.6 : out.z * d + Math.sin(i) * 0.4);
-          return heights(x, z).some(h => Math.abs(p.position.y - h - 1.2) < 0.9);
-        });
-        expect(reached, `stage ${p.userData.stage} at ${p.position.toArray().map(v => v.toFixed(1))}`).toBe(true);
-      }
+      const { up } = walkAll('fortress', seed, name);
       // High places: the corner rooms that still stand, and the keep's upper floor.
-      const facing = siteRandom(seed, 'ruins_0')() * Math.PI * 2;
-      const up = (x: number, z: number, above: number) => { const [wx, wz] = turn(x, z, facing); return heights(wx, wz).some(h => h > ground(wx, wz) + above); };
       expect([[-30, -30], [30, -30], [-30, 30], [30, 30]].filter(([x, z]) => up(x, z, 5)).length).toBeGreaterThanOrEqual(3);
       expect(up(0, -17.5, 4)).toBe(true);
       expect(up(0, 5, -1)).toBe(true); // the yard
@@ -148,5 +173,11 @@ describe('RuinSites', () => {
   it('builds each kind of ruins somewhere', () => {
     const kinds = new Set(Array.from({ length: 40 }, (_, i) => ruinKind(`world-${i}`, 'ruins_0')));
     expect([...kinds].sort()).toEqual([...RUIN_KINDS].sort());
+  });
+
+  it('makes each kind about as common as the others', () => {
+    const counts = new Map<string, number>(), N = 2000;
+    for (let i = 0; i < N; i++) { const k = ruinKind(`world-${i}`, 'ruins_1'); counts.set(k, (counts.get(k) ?? 0) + 1); }
+    for (const k of RUIN_KINDS) expect(counts.get(k)! / N * RUIN_KINDS.length, k).toBeCloseTo(1, 0);
   });
 });

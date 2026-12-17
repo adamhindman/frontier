@@ -9,7 +9,8 @@ export interface Block {
   rot: number;            // about the vertical axis
   w: number; d: number;   // footprint
   y0: number; y1: number; // bottom and top
-  round?: boolean;        // draw as a column
+  round?: boolean;        // a column, w across
+  top?: 'ridge' | 'point'; // drawn narrowing to a ridge along its width, like a gabled roof, or to a point
 }
 
 interface Entry { blocks: Block[]; x: number; z: number; radius: number }
@@ -22,6 +23,7 @@ export const turn = (x: number, z: number, rot: number) =>
 function over(b: Block, x: number, z: number, margin: number): boolean {
   const far = (b.w + b.d) / 2 + margin * 2; // beyond this, whichever way it's turned
   if (Math.abs(x - b.x) > far || Math.abs(z - b.z) > far) return false;
+  if (b.round) return Math.hypot(x - b.x, z - b.z) <= b.w / 2 + margin;
   const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
   return Math.abs(lx) <= b.w / 2 + margin && Math.abs(lz) <= b.d / 2 + margin;
 }

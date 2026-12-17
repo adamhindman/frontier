@@ -9,7 +9,7 @@ import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
-import { FORT_WALL, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { FORT_WALL, TOMBS_GATE, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
@@ -17,6 +17,7 @@ interface Site {
   mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number;
   carvings: THREE.Mesh[];          // userData.stage: which stage of directions each gives
   artifact: THREE.Object3D | null;
+  mounds: Mound[]; earth: THREE.Mesh | null;
 }
 
 // carvings: how many inscriptions to hide in the site; artifact: the id of
@@ -28,7 +29,13 @@ type Ground = (x: number, z: number) => number; // terrain height at a world pos
 // in world metres, and which way it faces (the outward normal's angle, as a
 // block's rot: 0 is +z). flat: cut into the top of a stone, facing up.
 // A site's stonework, where carvings could go, and the way in.
-export interface Layout { blocks: Block[]; spots: Spot[]; entrance: { x: number; z: number } }
+export interface Layout { blocks: Block[]; mounds?: Mound[]; spots: Spot[]; entrance: { x: number; z: number } }
+
+// A round mound of earth: its middle, radius and height. Not stone, so not
+// among the blocks: it's a rise in the ground, for walking on and growing grass.
+export interface Mound { x: number; z: number; r: number; h: number }
+// What the ground is drawn with, for mounds to match.
+export interface Earth { material: THREE.Material; color: (x: number, z: number) => THREE.Color }
 
 export interface Spot { x: number; z: number; y: number; facing: number; flat?: boolean }
 
@@ -160,9 +167,32 @@ function stonework(rand: () => number, ground: Ground) {
   return { blocks, spots, between, pyramid, tower, column, wall, gateway, run, rubble, drum };
 }
 
+// Building in a site's own coordinates: from its middle, turned by facing, so
+// that local +z is towards the gate.
+function squared(cx: number, cz: number, facing: number, ground: Ground, { blocks, spots, run }: ReturnType<typeof stonework>) {
+  const at = (x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
+  const level = (x: number, z: number) => ground(...at(x, z));
+  // The highest ground under a square.
+  const highest = (x: number, z: number, half: number) =>
+    Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(j => level(x + i * half, z + j * half))));
+  const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, round = false, spin = 0): Block => {
+    const [wx, wz] = at(x, z), b: Block = { x: wx, z: wz, rot: facing + spin, w, d, y0, y1, round };
+    blocks.push(b);
+    return b;
+  };
+  const side = (x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing?: number) =>
+    run(...at(x0, z0), ...at(x1, z1), thick, low, high, missing);
+  // Spots on the faces of a block that look towards (x, z).
+  const spotsTowards = (b: Block, base: number, x: number, z: number) => {
+    const [px, pz] = at(x, z);
+    spots.push(...faceSpots(b, base, true).filter(s => (px - s.x) * Math.sin(s.facing) + (pz - s.z) * Math.cos(s.facing) > 0.5));
+  };
+  return { at, level, highest, put, side, spotsTowards };
+}
+
 function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
   if (isCapital || kind === 'temple') return templeLayout(cx, cz, isCapital, rand, ground);
-  return { town: townLayout, fortress: fortressLayout }[kind](cx, cz, rand, ground);
+  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout }[kind](cx, cz, rand, ground);
 }
 
 // A stepped pyramid with a processional way, a tower, columns and walls
@@ -310,25 +340,9 @@ function townLayout(cx: number, cz: number, rand: () => number, ground: Ground):
 // go up to the wall on either side of the yard, so the breach cuts off no
 // part of it. Local +z is towards the gate.
 function fortressLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
-  const { blocks, spots, between, column, run, rubble } = stonework(rand, ground);
+  const kit = stonework(rand, ground), { blocks, spots, between, column, rubble } = kit;
   const facing = townFacing(rand);
-  const at = (x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
-  const level = (x: number, z: number) => ground(...at(x, z));
-  // The highest ground under a square.
-  const highest = (x: number, z: number, half: number) =>
-    Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(j => level(x + i * half, z + j * half))));
-  const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, round = false): Block => {
-    const [wx, wz] = at(x, z), b = { x: wx, z: wz, rot: facing, w, d, y0, y1, round };
-    blocks.push(b);
-    return b;
-  };
-  const side = (x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing?: number) =>
-    run(...at(x0, z0), ...at(x1, z1), thick, low, high, missing);
-  // Spots on the faces of a block that look towards (x, z).
-  const spotsTowards = (b: Block, base: number, x: number, z: number) => {
-    const [px, pz] = at(x, z);
-    spots.push(...faceSpots(b, base, true).filter(s => (px - s.x) * Math.sin(s.facing) + (pz - s.z) * Math.cos(s.facing) > 0.5));
-  };
+  const { at, level, highest, put, side, spotsTowards } = squared(cx, cz, facing, ground, kit);
 
   const W = FORT_WALL, THICK = 3, WALK = 6.5, TOWER = 9, PIECE = 2;
   const breachSide = rand() < 0.5 ? -1 : 1, breach = breachSide * between(5, 13);
@@ -477,6 +491,213 @@ function fortressLayout(cx: number, cz: number, rand: () => number, ground: Grou
   return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: gx, z: gz } };
 }
 
+// A burial ground: small tombs of several sorts down both sides of a lane, a
+// great round tomb at the head of it that you can go inside, a tall tower tomb,
+// rows of grave markers, and burial mounds of earth with sealed doors. Local +z
+// is towards the gate at the lane's end.
+function tombsLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  const kit = stonework(rand, ground), { blocks, spots, between, rubble, gateway } = kit;
+  const facing = townFacing(rand);
+  const { at, level, highest, put, side, spotsTowards } = squared(cx, cz, facing, ground, kit);
+  const topped = (b: Block, top: Block['top']) => { b.top = top; return b; };
+  const mounds: Mound[] = [];
+  const taken: { x: number; z: number; r: number }[] = []; // ground already used, off the lane
+
+  // The great tomb: a platform with steps up the front, and on it a thick round
+  // wall, broken down at the back, about a chamber with a robbed coffin. The
+  // stones overhead close in towards a hole in the middle.
+  {
+    const kz = -14, HALF = 9.5, R = 7, T = 1.6, n = 16, floor = highest(0, kz, HALF) + 0.9;
+    put(0, kz, HALF * 2, HALF * 2, level(0, kz) - 6, floor);
+    for (let i = 1; i < 20; i++) {
+      const z = kz + HALF + (i - 0.5) * TREAD_DEPTH, y = floor - i * TREAD_RISE, base = level(0, z);
+      if (y <= base) break;
+      put(0, z, 5, TREAD_DEPTH + 0.02, base - 2, y);
+    }
+    const chord = (r: number) => 2 * r * Math.tan(Math.PI / n) + 0.04, broken = Math.PI + between(-1.2, 1.2);
+    for (let i = 0; i < n; i++) {
+      const a = i * 2 * Math.PI / n;
+      const ring = (r: number, d: number, y0: number, y1: number) =>
+        put(Math.sin(a) * (r - d / 2), kz + Math.cos(a) * (r - d / 2), chord(r), d, floor + y0, floor + y1, false, a);
+      const lost = Math.max(0, Math.cos(a - broken) - 0.3) * between(4, 7), high = 6.2 - lost;
+      const b = ring(R, T, i === 0 ? 2.8 : -0.1, high);
+      if (i !== 0) { spotsTowards(b, floor, 0, kz); spots.push(...faceSpots(b, floor, false)); }
+      if (lost > 0) { if (lost > 2) rubble(...at(Math.sin(a) * (R + 2), kz + Math.cos(a) * (R + 2)), 4, 2); continue; }
+      ring(R + 0.25, 0.6, 5.5, 6);                           // a cornice
+      if (rand() < 0.85) ring(R - T + 0.2, 1.9, 5.2, 5.9);   // the stones overhead, in two courses
+      if (rand() < 0.65) ring(R - T - 1.4, 1.6, 5.8, 6.5);
+    }
+    put(0, kz, 1.3, 2.6, floor - 0.1, floor + 0.95);
+    const [sx, sz] = at(0, kz);
+    spots.push({ x: sx, z: sz, y: floor + 0.96, facing, flat: true });
+    topped(put(2, kz + 0.4, 2.6, 1.3, floor - 0.02, floor + 0.5, false, Math.PI / 2 + 0.3), 'ridge'); // its lid, thrown off
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      put(x * (HALF - 0.8), kz + z * (HALF - 0.8), 0.9, 0.9, floor - 0.1, floor + (rand() < 0.5 ? 5 : between(0.6, 3)), true);
+    }
+    taken.push({ x: 0, z: kz, r: 14 });
+  }
+  const raised = spots.length; // those so far are read from the platform, the rest from the ground
+
+  // A tower tomb: storeys stacked up, a little narrower each time.
+  {
+    const x = (rand() < 0.5 ? -1 : 1) * between(19, 22), z = between(-16, -8), base = highest(x, z, 2.5), storeys = 4, h = between(3.4, 4);
+    put(x, z, 6, 6, base - 5, base + 0.5);
+    for (let i = 0; i < storeys; i++) {
+      const w = 4.8 - i * 0.4, b = put(x, z, w, w, base + i * h, base + (i + 1) * h);
+      put(x, z, w + 0.5, w + 0.5, base + (i + 1) * h - 0.35, base + (i + 1) * h);
+      if (i === 0) spots.push(...faceSpots(b, base + 0.45, true));
+    }
+    topped(put(x, z, 3.8, 3.8, base + storeys * h, base + storeys * h + 2.6), 'point');
+    taken.push({ x, z, r: 5 });
+  }
+
+  // The small tombs along the lane, each looking onto it. s is which side.
+  type Small = (x: number, z: number, s: number) => void;
+  // Like a little house, with a door onto the lane and a bench inside for the dead.
+  const house: Small = (x, z, s) => {
+    const H = 2.3, T = 0.5, base = level(x, z) - 3, floor = highest(x, z, H), whole = rand() < 0.6;
+    const top = () => floor + (whole ? 2.9 : between(0.5, 2.9));
+    spotsTowards(put(x + s * (H - T / 2), z, T, H * 2, base, top()), floor, x, z);
+    for (const e of [-1, 1]) {
+      const wall = put(x, z + e * (H - T / 2), H * 2, T, base, top());
+      spots.push(...faceSpots(wall, floor, false));
+      put(x - s * (H - T / 2), z + e * 1.525, T, 1.55, base, top());
+    }
+    put(x + s * 1.3, z, 0.9, 2, base, floor + 0.45);
+    if (!whole) { rubble(...at(x, z), 7, 3); return; }
+    put(x - s * (H - T / 2), z, T, 1.5, floor + 2.3, floor + 2.9);
+    topped(put(x, z, H * 2 + 0.5, H * 2 + 0.6, floor + 2.9, floor + 4.3), 'ridge');
+  };
+  // A tall shaft on steps, with a pointed cap.
+  const pillar: Small = (x, z) => {
+    const base = highest(x, z, 1.5), h = between(4, 6);
+    put(x, z, 3, 3, base - 3, base + 0.5);
+    put(x, z, 2.4, 2.4, base - 3, base + 1);
+    const shaft = put(x, z, 1.6, 1.6, base - 3, base + h);
+    spots.push(...faceSpots(shaft, base + 0.4, true));
+    if (rand() < 0.3) { rubble(...at(x, z), 6, 3); return; } // its cap has come down
+    put(x, z, 2, 2, base + h, base + h + 0.3);
+    topped(put(x, z, 1.8, 1.8, base + h + 0.3, base + h + 2), 'point');
+  };
+  // Round, on a square foot, with a false door.
+  const drum: Small = (x, z, s) => {
+    const base = highest(x, z, 2.3);
+    put(x, z, 4.6, 4.6, base - 3, base + 0.5);
+    put(x, z, 4, 4, base, base + 3, true);
+    spotsTowards(put(x - s * 1.95, z, 0.6, 1.7, base, base + 2.5), base + 0.45, x - s * 6, z);
+    put(x, z, 4.4, 4.4, base + 3, base + 3.35, true);
+    if (rand() < 0.7) topped(put(x, z, 4.1, 4.1, base + 3.35, base + 4.8, true), 'point');
+  };
+  // A stone coffin raised on a step, its lid like a roof.
+  const coffin: Small = (x, z) => {
+    const base = highest(x, z, 1.6);
+    put(x, z, 2.6, 3.8, base - 3, base + 0.5);
+    put(x, z, 1.3, 2.6, base, base + 1.5);
+    topped(put(x, z, 2.8, 1.5, base + 1.5, base + 2, false, Math.PI / 2), 'ridge');
+  };
+  // Only the foot of the walls left.
+  const fallen: Small = (x, z) => {
+    const H = 2.2;
+    for (const e of [-1, 1]) {
+      side(x - H, z + e * H, x + H, z + e * H, 0.6, 0.2, 1.4, 0.3);
+      side(x + e * H, z - H, x + e * H, z + H, 0.6, 0.2, 1.4, 0.4);
+    }
+    rubble(...at(x, z), 9, 3);
+  };
+  // At least two you can go into, and one of each of the rest.
+  const sorts: Small[] = [house, house, pillar, drum, coffin, fallen, rand() < 0.5 ? house : pillar, rand() < 0.5 ? drum : coffin];
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const [sort] = sorts.splice(Math.floor(rand() * sorts.length), 1);
+    sort(s * between(7, 7.8), 6.5 + i * 7, s);
+  }
+
+  // The gate, with a little of the wall either side of it.
+  const [gx, gz] = at(0, TOMBS_GATE);
+  gateway(gx, gz, facing);
+  side(-15, TOMBS_GATE, -3.2, TOMBS_GATE, 0.9, 0.3, 1.8, 0.4);
+  side(3.2, TOMBS_GATE, 15, TOMBS_GATE, 0.9, 0.3, 1.8, 0.4);
+
+  // Free ground off the lane for something r across its middle, or null.
+  const room = (r: number) => {
+    for (let i = 0; i < 40; i++) {
+      const a = between(0, Math.PI * 2), d = between(14, 40 - r * 0.5), x = Math.sin(a) * d, z = Math.cos(a) * d;
+      if (Math.abs(x) < 11 + r && z > -2) continue;
+      if (taken.some(t => Math.hypot(t.x - x, t.z - z) < t.r + r + 1)) continue;
+      taken.push({ x, z, r });
+      return { x, z };
+    }
+    return null;
+  };
+  // Mounds of earth, each with a stone front and a sealed door, looking in
+  // towards the lane.
+  for (let i = 0; i < 6; i++) {
+    const r = between(5, 7.5), spot = room(r);
+    if (!spot) continue;
+    const [wx, wz] = at(spot.x, spot.z), mound = { x: wx, z: wz, r, h: r * between(0.3, 0.38) };
+    mounds.push(mound);
+    const a = Math.atan2(-spot.x, 8 - spot.z), out = r * 0.7; // the way it looks
+    const place = (across: number, d: number, w: number, deep: number, y0: number, y1: number) =>
+      put(spot.x + Math.sin(a) * d + Math.cos(a) * across, spot.z + Math.cos(a) * d - Math.sin(a) * across, w, deep, y0, y1, false, a);
+    const [fx, fz] = at(spot.x + Math.sin(a) * (out + 0.5), spot.z + Math.cos(a) * (out + 0.5)), base = ground(fx, fz) + moundHeight(mound, fx, fz);
+    spotsTowards(place(0, out - 1, 1.6, 2, base - 2, base + 2.1), base, spot.x + Math.sin(a) * 30, spot.z + Math.cos(a) * 30);
+    for (const s of [-1, 1]) place(s * 1.1, out - 0.9, 0.6, 2.5, base - 2, base + 2.1);
+    place(0, out - 0.9, 3.1, 2.6, base + 2.1, base + 2.6);
+  }
+  // Grave markers in rough rows, leaning about, some fallen.
+  for (let i = 0; i < 4; i++) {
+    const spot = room(4);
+    if (!spot) continue;
+    for (let j = -1; j <= 1; j++) for (let k = -2; k <= 2; k++) {
+      if (rand() < 0.25) continue;
+      const x = spot.x + k * 1.6 + between(-0.2, 0.2), z = spot.z + j * 2.3 + between(-0.25, 0.25), base = level(x, z), spin = between(-0.25, 0.25);
+      if (rand() < 0.2) put(x, z, 0.6, 1.1, base - 0.3, base + 0.15, false, spin);
+      else put(x, z, between(0.5, 0.75), 0.2, base - 0.5, base + between(0.5, 1.2), false, spin);
+    }
+  }
+  for (let i = 0; i < 20; i++) {
+    const a = between(0, Math.PI * 2), r = TOMBS_GATE * Math.sqrt(between(0.1, 1.6));
+    rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 2), 2);
+  }
+  // On the low side of a tomb on a slope, a carving would be over your head.
+  const inReach = (s: Spot) => [0.8, 1.2].every(d => {
+    const x = s.x + Math.sin(s.facing) * d, z = s.z + Math.cos(s.facing) * d;
+    return s.y - ground(x, z) - Math.max(0, ...mounds.map(m => moundHeight(m, x, z))) < 1.95;
+  });
+  return { blocks, mounds, spots: spots.filter((s, i) => (i < raised || inReach(s)) && isOpen(s, blocks)), entrance: { x: gx, z: gz } };
+}
+
+// How high a mound stands over the ground at a spot.
+export function moundHeight(m: Mound, x: number, z: number): number {
+  const t2 = ((x - m.x) ** 2 + (z - m.z) ** 2) / (m.r * m.r);
+  return t2 < 1 ? m.h * (1 - t2) ** 1.5 : 0;
+}
+
+// Mounds as one mesh, following the ground beneath and coloured like it.
+function earthMesh(mounds: Mound[], ground: Ground, { material, color }: Earth): THREE.Mesh {
+  const RINGS = 9, AROUND = 28;
+  const parts = mounds.map(m => {
+    const pos: number[] = [], col: number[] = [], index: number[] = [];
+    for (let i = 0; i <= RINGS; i++) for (let k = 0; k <= AROUND; k++) {
+      const a = k / AROUND * Math.PI * 2, r = m.r * i / RINGS, x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r, c = color(x, z);
+      pos.push(x, ground(x, z) + moundHeight(m, x, z) - (i === RINGS ? 0.3 : 0), z);
+      col.push(c.r, c.g, c.b);
+      if (i < RINGS && k < AROUND) {
+        const v = i * (AROUND + 1) + k, w = v + AROUND + 1;
+        index.push(v, w, v + 1, v + 1, w, w + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    return geo;
+  });
+  const mesh = new THREE.Mesh(mergeGeometries(parts)!, material);
+  parts.forEach(g => g.dispose());
+  return mesh;
+}
+
 // Whether a spot can be seen and read: nothing in front of the panel, and
 // room to stand before it.
 function isOpen(s: Spot, blocks: Block[]): boolean {
@@ -515,8 +736,12 @@ export function meshOf(blocks: Block[], rand: () => number, material: THREE.Mate
   const parts = blocks.map(b => {
     const h = b.y1 - b.y0;
     const geo = b.round
-      ? new THREE.CylinderGeometry(b.w * 0.46, b.w * 0.54, h, 9).toNonIndexed()
+      ? new THREE.CylinderGeometry(b.top === 'point' ? 0 : b.w * 0.46, b.w * 0.54, h, b.w > 2 ? 18 : 9).toNonIndexed()
       : new THREE.BoxGeometry(b.w, h, b.d).toNonIndexed();
+    if (b.top && !b.round) {
+      const p = geo.getAttribute('position');
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, b.top === 'point' ? 0 : p.getX(i), p.getY(i), 0);
+    }
     geo.rotateY(b.rot).translate(b.x, b.y0 + h / 2, b.z);
     const shade = 0.82 + rand() * 0.3, mossy = rand() * 0.45, n = geo.getAttribute('position').count;
     c.copy(stone).lerp(moss, mossy).multiplyScalar(shade);
@@ -535,7 +760,7 @@ export class RuinSites {
   private sites = new Map<string, Site>();
   private material = createModelMaterial(2.2); // or big shaded walls go nearly black
 
-  constructor(private seed: string, private solids: Solids) {}
+  constructor(private seed: string, private solids: Solids, private earth?: Earth) {}
 
   // Builds any sites that don't exist yet.
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
@@ -543,9 +768,11 @@ export class RuinSites {
       if (this.sites.has(id)) continue;
       const rand = siteRandom(this.seed, id);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
-      const { blocks, spots, entrance } = layOut(kind, x, z, isCapital, rand, ground);
+      const { blocks, mounds = [], spots, entrance } = layOut(kind, x, z, isCapital, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);
       this.group.add(mesh);
+      const earth = this.earth && mounds.length ? earthMesh(mounds, ground, this.earth) : null;
+      if (earth) this.group.add(earth);
       this.solids.add(id, x, z, blocks);
       // Carvings first, then the artifact at the foot of the spot after them.
       const chosen = chooseSpots(spots, carvings + (artifact ? 1 : 0), entrance, randomFrom(`${this.seed}:${id}:carvings`));
@@ -561,7 +788,9 @@ export class RuinSites {
         const nx = place.flat ? 0 : Math.sin(place.facing), nz = place.flat ? 0 : Math.cos(place.facing);
         const ax = place.x + nx * 0.9, az = place.z + nz * 0.9;
         lying = artifactModel(artifact);
-        lying.position.set(ax, place.flat ? place.y : ground(ax, az), az);
+        // On the ground, or whatever floor there is at the foot of the wall.
+        const floor = this.solids.floorAt(ax, az, place.y - PANEL_HEIGHT), soil = ground(ax, az) + Math.max(0, ...mounds.map(m => moundHeight(m, ax, az)));
+        lying.position.set(ax, place.flat ? place.y : Math.max(soil, floor ?? -Infinity), az);
         lying.rotation.y = place.facing;
         lying.userData = { ruinsId: id, artifact };
         this.group.add(lying);
@@ -570,7 +799,7 @@ export class RuinSites {
         mesh, centre: new THREE.Vector3(x, ground(x, z), z),
         radius: Math.max(...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d))),
         top: Math.max(...blocks.map(b => b.y1)),
-        carvings: panels, artifact: lying,
+        carvings: panels, artifact: lying, mounds, earth,
       });
     }
   }
@@ -580,6 +809,7 @@ export class RuinSites {
       this.group.remove(s.mesh, ...s.carvings);
       if (s.artifact) this.group.remove(s.artifact);
       s.mesh.geometry.dispose();
+      if (s.earth) { this.group.remove(s.earth); s.earth.geometry.dispose(); }
       this.solids.remove(id);
     }
     this.sites.clear();
@@ -588,7 +818,7 @@ export class RuinSites {
   // The carving or artifact a ray meets first, if any, and how far along.
   pick(ray: THREE.Raycaster): { ruinsId: string; stage?: number; artifact?: string; distance: number } | null {
     const targets = [...this.sites.values()].flatMap(s => [...s.carvings, ...(s.artifact ? [s.artifact] : [])]);
-    const blockers = [...this.sites.values()].map(s => s.mesh);
+    const blockers = [...this.sites.values()].flatMap(s => s.earth ? [s.mesh, s.earth] : [s.mesh]);
     const hit = ray.intersectObjects([...targets, ...blockers], true)[0];
     if (!hit) return null;
     // Up to the thing hit: a carving, or the artifact group, not stonework.
@@ -611,6 +841,13 @@ export class RuinSites {
   peak(id: string): THREE.Vector3 | null {
     const s = this.sites.get(id);
     return s ? new THREE.Vector3(s.centre.x, s.top, s.centre.z) : null;
+  }
+
+  // How far the ground is raised here by a burial mound, in metres.
+  raised(x: number, z: number): number {
+    let most = 0;
+    for (const s of this.sites.values()) for (const m of s.mounds) most = Math.max(most, moundHeight(m, x, z));
+    return most;
   }
 
   covers(x: number, z: number, margin = 0): boolean {

@@ -4,12 +4,19 @@
 import { randomFrom } from './landmarks';
 
 // The kinds of ruins, one chosen for each site by the world's seed. The
-// capital is always the temple, grown huge.
-export const RUIN_KINDS = ['temple', 'town', 'fortress'] as const;
+// capital is always the temple, grown huge. Add new ones at the end.
+export const RUIN_KINDS = ['temple', 'town', 'fortress', 'tombs'] as const;
 export type RuinKind = typeof RUIN_KINDS[number];
+const FIRST_KINDS = 3;
+// Each kind is as likely as any other. One added later takes over its share of
+// the sites and leaves the rest as they were, so games in progress keep most
+// of their ruins.
 export const ruinKind = (seed: string, id: string): RuinKind => {
-  const r = randomFrom(`${seed}:${id}:kind`)();
-  return RUIN_KINDS[Math.floor(r * RUIN_KINDS.length)];
+  let kind: RuinKind = RUIN_KINDS[Math.floor(randomFrom(`${seed}:${id}:kind`)() * FIRST_KINDS)];
+  RUIN_KINDS.forEach((added, i) => {
+    if (i >= FIRST_KINDS && randomFrom(`${seed}:${id}:kind:${added}`)() < 1 / (i + 1)) kind = added;
+  });
+  return kind;
 };
 
 // The random numbers a site is laid out with, the same every time.
@@ -21,6 +28,7 @@ export const townFacing = (rand: () => number) => rand() * Math.PI * 2;
 
 export const TOWN_WALL = 43;     // metres from the middle of a town to its wall, and the gate
 export const FORT_WALL = 30;     // and of a fortress
+export const TOMBS_GATE = 36;    // and to the gate at the end of the tombs' lane
 // Kinds with a gate, which a road runs out from, and how far it is from the middle.
-export const GATE: Partial<Record<RuinKind, number>> = { town: TOWN_WALL, fortress: FORT_WALL };
-export const GROUND = { temple: 11, town: 10, fortress: 9, capital: 25 }; // tiles from the middle that each covers
+export const GATE: Partial<Record<RuinKind, number>> = { town: TOWN_WALL, fortress: FORT_WALL, tombs: TOMBS_GATE };
+export const GROUND = { temple: 11, town: 10, fortress: 9, tombs: 9, capital: 25 }; // tiles from the middle that each covers

@@ -220,6 +220,7 @@ export class Grass {
     private terrain: Terrain,
     private groundColor: (s: TerrainSample) => THREE.Color,
     private growth: (x: number, y: number, height: number) => number,
+    private raised: (x: number, y: number) => number = () => 0, // by how many metres, as on a burial mound
   ) {}
 
   get planted() { return this.cells.size; }
@@ -314,14 +315,14 @@ export class Grass {
       const dx = fu + fv < 1 ? b.height - a.height : a.height - b.height, dz = fu + fv < 1 ? c.height - a.height : a.height - c.height;
       normal.set(-dx * vs / (MESH_CELL * m), 1, -dz * vs / (MESH_CELL * m)).normalize();
       if (normal.y < 0.74 + big * 0.1) continue;
-      const growth = this.growth(x, y, s.height * vs);
+      const soil = s.height * vs + this.raised(x, y), growth = this.growth(x, y, soil);
       if (shade > growth) continue;
 
       const { matrices, tints } = planted.get(id) ?? { matrices: [], tints: [] };
       planted.set(id, { matrices, tints });
       const lush = 1 + 0.3 * noise(x / 6 - 30, y / 6 + 12);
       const scale = (0.7 + big * 0.6) * lush * (0.55 + 0.45 * growth); // low among the cobbles
-      at.set((x - x0) * m, s.height * vs, (y - y0) * m);
+      at.set((x - x0) * m, soil, (y - y0) * m);
       reach = Math.max(reach, at.distanceTo(middle));
       tilt.setFromUnitVectors(up, normal);
       matrix.compose(at, tilt.multiply(spin.setFromAxisAngle(up, turn)), size.set(scale, scale * (0.85 + shade * 0.3), scale));

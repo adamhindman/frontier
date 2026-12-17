@@ -93,7 +93,11 @@ scene.add(world);
 const terrain = createTerrain(seed);
 const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
 const solids  = new Solids();
-const ruins   = new RuinSites(seed, solids);
+const ruins   = new RuinSites(seed, solids, {
+  material: createGroundMaterial(), color: (x, z) => ground.groundColor(terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile)),
+});
+// How far a burial mound raises the ground at a spot in tiles, in metres.
+const raisedAt = (x: number, y: number) => ruins.raised(x * settings.metresPerTile, y * settings.metresPerTile);
 const trees   = new Trees(terrain, world.scale, (x, y) =>
   ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y) || roads.clears(x, y));
 const env     = new Environment(scene);
@@ -133,7 +137,7 @@ const { roads } = journey;
 const roadModels = new RoadModels(terrain, roads);
 scene.add(roadModels.group);
 const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
-  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : roads.growth(x, y));
+  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : roads.growth(x, y), raisedAt);
 scene.add(grass.group);
 solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
 const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, radius) => {
@@ -305,7 +309,7 @@ function floorHeight(x: number, y: number) {
   }
   const eye = s.wet > 0
     ? Math.max(s.height * settings.verticalScale + EYE_HEIGHT, s.waterLevel * settings.verticalScale + SWIM_EYE)
-    : s.height * settings.verticalScale + EYE_HEIGHT - (terrain.biomeOf(s) === 'snow' ? SNOW_SINK : 0);
+    : s.height * settings.verticalScale + raisedAt(x, y) + EYE_HEIGHT -(terrain.biomeOf(s) === 'snow' ? SNOW_SINK : 0);
   // Standing on stonework, if there's any underfoot within a step's reach.
   const stone = solids.floorAt(x * settings.metresPerTile, y * settings.metresPerTile, player.feet);
   return { s, eye: stone === null ? eye : Math.max(eye, stone + EYE_HEIGHT) };
@@ -327,7 +331,7 @@ function leavePrint(ground: Ground) {
   const m = settings.metresPerTile, vs = settings.verticalScale;
   const side = Math.floor(gait.stepsTaken) % 2 ? 1 : -1;
   const x = player.x * m + Math.cos(yaw) * 0.11 * side, z = player.y * m - Math.sin(yaw) * 0.11 * side;
-  const h = (dx: number, dz: number) => terrain.sample((x + dx) / m, (z + dz) / m).height * vs;
+  const h = (dx: number, dz: number) => terrain.sample((x + dx) / m, (z + dz) / m).height * vs + ruins.raised(x + dx, z + dz);
   const normal = new THREE.Vector3(h(-0.3, 0) - h(0.3, 0), 0.6, h(0, -0.3) - h(0, 0.3)).normalize();
   footprints.add(new THREE.Vector3(x, h(0, 0), z), yaw, normal, kind, clock);
 }
@@ -420,7 +424,7 @@ function act(code: string) {
   if (code === 'KeyC') {
     const reach = FIRE_DISTANCE / settings.metresPerTile;
     const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
-    refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null
+    refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null || raisedAt(fx, fy) > 0.1
       ? 'There’s something in the way. Build your fire on open ground.'
       : expedition.startCampfire(x, y, fx, fy);
   }
@@ -430,7 +434,7 @@ function act(code: string) {
     const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
     const option = expedition.canoeOption(x, y);
     refusal = (option === 'build' || option === 'set_down') &&
-      (terrain.sample(fx, fy).wet > 0 || solids.floorAt(fx * m, fy * m, Infinity) !== null)
+      (terrain.sample(fx, fy).wet > 0 || solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1)
       ? 'There’s no room for it here. Find open, dry ground.'
       : expedition.startCanoe(x, y, fx, fy, yaw + Math.PI / 2);
   }
