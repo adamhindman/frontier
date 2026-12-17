@@ -9,17 +9,9 @@ import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
+import { TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
-
-// The kinds of ruins, one chosen for each site by the world's seed. The
-// capital is always the temple, grown huge.
-export const RUIN_KINDS = ['temple', 'town'] as const;
-export type RuinKind = typeof RUIN_KINDS[number];
-export const ruinKind = (seed: string, id: string): RuinKind => {
-  const r = randomFrom(`${seed}:${id}:kind`)();
-  return RUIN_KINDS[Math.floor(r * RUIN_KINDS.length)];
-};
 
 interface Site {
   mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number;
@@ -219,8 +211,8 @@ function templeLayout(cx: number, cz: number, isCapital: boolean, rand: () => nu
 // gate.
 function townLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
   const { blocks, spots, between, column, gateway, run, rubble, drum } = stonework(rand, ground);
-  const facing = between(0, Math.PI * 2);
-  const at = (x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
+  const facing = townFacing(rand);
+  const at =(x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
   // A wall in local coordinates.
   const side = (x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing?: number) =>
     run(...at(x0, z0), ...at(x1, z1), thick, low, high, missing);
@@ -294,7 +286,7 @@ function townLayout(cx: number, cz: number, rand: () => number, ground: Ground):
   }
 
   // The town wall, mostly fallen, and its gate on the main street.
-  const R = N * STEP + 3;
+  const R = TOWN_WALL;
   side(-R, -R, R, -R, 1.4, 0.4, 4, 0.45);
   side(-R, -R, -R, R, 1.4, 0.4, 4, 0.45);
   side(R, -R, R, R, 1.4, 0.4, 4, 0.45);
@@ -375,7 +367,7 @@ export class RuinSites {
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
     for (const { id, tile, isCapital, carvings = 0, artifact = null, kind = ruinKind(this.seed, id) } of specs) {
       if (this.sites.has(id)) continue;
-      const rand = randomFrom(`${this.seed}:${id}`);
+      const rand = siteRandom(this.seed, id);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
       const { blocks, spots, entrance } = layOut(kind, x, z, isCapital, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);

@@ -7,8 +7,9 @@ import type { Terrain } from './terrain';
 
 export interface NaturalStop {
   id: string;
-  natural: 'peak' | 'lake';
-  x: number; y: number;  // tiles: the summit, or the middle of the lake
+  natural: 'peak' | 'lake' | 'bridge'; // a bridge, from roadStops.ts, is there already just the same
+  x: number; y: number;  // tiles: the summit, or the middle of the lake or bridge
+  crossing?: string;     // a bridge's crossing, as roadWater.ts has it
   words: string;         // how the directions describe it
   height: number;        // metres above the ground or water there, for sight lines
   reach: number;         // tiles from x, y within which you're at it: on the summit, or on the lake's shore

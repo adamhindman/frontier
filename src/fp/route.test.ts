@@ -68,10 +68,11 @@ describe('directions', () => {
 });
 
 describe('natural stops', () => {
-  const natural = legs.flatMap(({ world, route }) => route.stops.filter(isNatural).map(stop => ({ world, stop })));
+  // Bridges are tested with the rest of what the roads offer, in roadStops.test.ts.
+  const natural = legs.flatMap(({ world, route }) => route.stops.filter(isNatural).filter(s => s.natural !== 'bridge').map(stop => ({ world, stop })));
 
   it('are some of the stops, where the land has peaks and lakes', () => {
-    expect(natural.length).toBeGreaterThanOrEqual(legs.flatMap(l => l.route.stops).length * 0.05);
+    expect(natural.length).toBeGreaterThanOrEqual(legs.flatMap(l => l.route.stops).length * 0.035);
     expect(natural.some(n => n.stop.natural === 'peak')).toBe(true);
   });
 

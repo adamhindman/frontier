@@ -9,11 +9,13 @@ import {
   CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, randomRuinName, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
-import { describe, kindOf, randomFrom, type Landmark } from './landmarks';
-import { isNatural } from './features';
+import { Scatter, clearing, describe, kindOf, randomFrom, type Landmark } from './landmarks';
+import { isNatural, type NaturalStop } from './features';
+import { GROUND, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { Roads, type Disc } from './roads';
 import { currentAt } from './current';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route, type Stop } from './route';
-import type { Terrain } from './terrain';
+import { METRES_PER_TILE, type Terrain } from './terrain';
 
 /** The colours pins take in turn: red, green, blue, purple. */
 export const PIN_COLORS = ['#ff5544', '#4fe36b', '#4f9dff', '#b46bff'];
@@ -59,7 +61,7 @@ export interface Place extends MapPin {
 export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]; stops?: { seen: string[]; marked: string[] } }
 
 // A stop on the way that you know of from the directions.
-export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: 'peak' | 'lake'; leg: number; stage: number }
+export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: NaturalStop['natural']; leg: number; stage: number }
 
 // Directions to the next place. Title and wording use the names you've given.
 // Directions from ruins are pieced together from carvings found there: `found`
@@ -85,6 +87,7 @@ export const UNREAD = '[Part of the inscription you haven’t found yet.]';
 export class Journey {
   readonly capital: Tile;
   readonly places: Place[];
+  readonly roads: Roads; // the old roads: round the ruins and landmarks, with one from each town's gate
   private ruins: Tile[];
   private quests = new QuestManager({ onComplete: q => { this.completed = q; } });
   private completed: Quest | null = null;
@@ -100,6 +103,7 @@ export class Journey {
     private seed: string,
     readonly start: Tile,
     save?: JourneySave,
+    private kind?: RuinKind, // makes every ruins this kind, for testing
   ) {
     this.places = save?.places ?? [];
     this.places.filter(p => p.id.startsWith('pin_')).forEach((p, i) => {
@@ -120,7 +124,8 @@ export class Journey {
       seed, lastRuins: plan.sites[RUINS_IN_CHAIN - 1], headingDeg: plan.headingDeg, legMiles: CAPITAL_LEG_MILES,
       isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
     }).site;
-    this.read = new Set(save?.read ?? []);
+    this.roads = this.layRoads();
+    this.read= new Set(save?.read ?? []);
     this.seen = new Set(save?.stops?.seen ?? []);
     this.marked = new Set(save?.stops?.marked ?? []);
     if (save) {
@@ -152,6 +157,23 @@ export class Journey {
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
   get capitalUnlocked() { return this.namedRuins >= RUINS_IN_CHAIN; }
 
+  kindOf(ruinsId: string): RuinKind { return this.kind ?? ruinKind(this.seed, ruinsId); }
+
+  // The ruins stand first, then the roads are laid round them and round
+  // whatever is scattered about, and the directions come last.
+  private layRoads(): Roads {
+    const sites = this.ruins.map((t, i) => ({ id: `ruins_${i}`, x: t.tileX, y: t.tileY, r: GROUND[this.kindOf(`ruins_${i}`)] }));
+    const discs: Disc[] = [...sites, { x: this.capital.tileX, y: this.capital.tileY, r: GROUND.capital }];
+    const scatter = new Scatter(this.terrain, this.seed, this.reserved), MOST = 12;
+    return new Roads(this.terrain, this.seed, {
+      towns: sites.filter(s => this.kindOf(s.id) === 'town')
+        .map(({ id, x, y }) => ({ id, x, y, facing: townFacing(siteRandom(this.seed, id)), gate: TOWN_WALL / METRES_PER_TILE })),
+      obstacles: (x, y, r) => [
+        ...discs, ...scatter.near(x, y, r + MOST).map(l => ({ x: l.x, y: l.y, r: clearing(l.kind) - 1 })),
+      ].filter(d => Math.hypot(d.x - x, d.y - y) < d.r + r),
+    });
+  }
+
   // The way to each ruin in turn and then the capital. Null where the land
   // can't be described. Worked out together, so no two legs' features clash.
   get routes(): (Route | null)[] {
@@ -161,6 +183,7 @@ export class Journey {
       const route = planRoute(this.terrain, this.seed, {
         id: `leg${i}`, start: stops[i], goal, taken, avoid: stops.filter((_, k) => k !== i && k !== i + 1),
         goalName: goal === this.capital ? 'The capital' : undefined,
+        roads: this.roads, startTown: `ruins_${i - 1}`, goalTown: `ruins_${i}`,
       });
       if (route) taken.push(...route.landmarks);
       return route;

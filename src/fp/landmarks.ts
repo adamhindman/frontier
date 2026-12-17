@@ -15,6 +15,7 @@ export interface LandmarkKind {
   heights?: Record<string, number>;  // variants that differ
   variants: Record<string, string>;  // id → how directions describe it
   water?: boolean;                   // stands in water, never on land
+  road?: boolean;                    // stands only where the directions need it, by an old road
   forest?: boolean;                  // tall enough to stand in a wood
   radius?: number;                   // tiles of ground it covers, if more than a couple
   maxSlope?: number;
@@ -106,6 +107,13 @@ export const LIBRARY = {
   dodecahedron: { reach: 'near', height: 5.2, variants: {
     plain: 'a huge stone dodecahedron',
   } },
+
+  // ── By the old roads ──
+  milestone: { reach: 'mid', height: 9, heights: { pair: 7, snapped: 5 }, road: true, variants: {
+    ball:    'a tall milestone topped with a stone ball',
+    pair:    'two tall milestones side by side',
+    snapped: 'a thick milestone with its top snapped off',
+  } },
 } as const satisfies Record<string, LandmarkKind>;
 
 export type KindId = keyof typeof LIBRARY;
@@ -119,10 +127,11 @@ export interface Landmark {
   variant: string;
   x: number; y: number; // tiles
   rot: number;
+  place?: string;       // what it stands at, added to how it's described
 }
 
-type Look = Pick<Landmark, 'kind' | 'variant'>;
-export const describe = (l: Look) => kindOf(l.kind).variants[l.variant];
+type Look = Pick<Landmark, 'kind' | 'variant' | 'place'>;
+export const describe = (l: Look) => kindOf(l.kind).variants[l.variant] + (l.place ? `, ${l.place}` : '');
 export const heightOf = (l: Look) => kindOf(l.kind).heights?.[l.variant] ?? kindOf(l.kind).height;
 
 // Radius in tiles kept free of trees, and of other features.
@@ -169,7 +178,7 @@ export function choose(
   terrain: Terrain, rand: () => number, x: number, y: number, kinds: KindId[], isFree: (kind: KindId, variant: string) => boolean, luck = rand(),
 ): Look | null {
   const s = terrain.sample(x, y), inWater = s.wet > 0, inForest = !inWater && terrain.biomeOf(s) === 'forest';
-  const able = kinds.filter(k => !!kindOf(k).water === inWater && (!inForest || kindOf(k).forest));
+  const able = kinds.filter(k => !kindOf(k).road && !!kindOf(k).water === inWater && (!inForest || kindOf(k).forest));
   if (luck > able.length / 7) return null;
   const options = able.flatMap(kind => {
     const { variants, chance = 1 } = kindOf(kind), ids = Object.keys(variants);
@@ -189,15 +198,17 @@ const CAMP_CLEARING = 6;  // tiles; a tree beside camp could hide the first land
 const KEEP_OFF = 45;      // tiles from ruins and camp
 const UNIQUE_RADIUS = 750; // no second feature matching the directions this close
 
-export class Landmarks {
+// Features scattered about the world, wherever the directions lead: where they
+// stand depends on nothing but the land and the seed, so the roads can be laid
+// round them before any directions are written.
+export class Scatter {
   private cells = new Map<string, Landmark | null>();
 
-  // placed are the features the directions rely on; avoid is ground to leave alone.
-  constructor(private terrain: Terrain, private seed: string, readonly placed: Landmark[], private avoid: Tile[], private camp: Tile) {}
+  // avoid is ground to leave alone.
+  constructor(private terrain: Terrain, private seed: string, private avoid: Tile[]) {}
 
-  // Every feature within radius tiles. Always the same for a world.
   near(x: number, y: number, radius: number): Landmark[] {
-    const found = this.placed.filter(l => distance(l, { x, y }) <= radius);
+    const found: Landmark[] = [];
     for (const grid of GRIDS) {
       for (let cy = Math.floor((y - radius) / grid.size); cy <= Math.floor((y + radius) / grid.size); cy++) {
         for (let cx = Math.floor((x - radius) / grid.size); cx <= Math.floor((x + radius) / grid.size); cx++) {
@@ -207,12 +218,6 @@ export class Landmarks {
       }
     }
     return found;
-  }
-
-  // Whether trees should be kept off this spot.
-  clears(x: number, y: number): boolean {
-    if (distance({ x, y }, { x: this.camp.tileX, y: this.camp.tileY }) < CAMP_CLEARING) return true;
-    return this.near(x, y, MAX_CLEARING + 1).some(l => distance(l, { x, y }) < clearing(l.kind));
   }
 
   private cell(grid: typeof GRIDS[number], cx: number, cy: number): Landmark | null {
@@ -229,10 +234,52 @@ export class Landmarks {
     for (let i = 0; i < 12; i++) {
       const at = { x: (cx + rand()) * grid.size, y: (cy + rand()) * grid.size }, rot = rand() * Math.PI * 2;
       if (this.avoid.some(t => distance(at, { x: t.tileX, y: t.tileY }) < KEEP_OFF)) continue;
-      const look = choose(this.terrain, rand, at.x, at.y, grid.kinds, (kind, variant) =>
-        !this.placed.some(p => p.kind === kind && p.variant === variant && distance(at, p) < UNIQUE_RADIUS), luck);
-      if (look && !this.placed.some(p => distance(at, p) < 25)) return { id, ...look, ...at, rot };
+      const look = choose(this.terrain, rand, at.x, at.y, grid.kinds, () => true, luck);
+      if (look) return { id, ...look, ...at, rot };
     }
     return null;
+  }
+}
+
+// Every feature there is: those the directions rely on, and the scattered ones
+// that can't be mistaken for them.
+export class Landmarks {
+  private scatter: Scatter;
+  private settled = new Map<string, Landmark | null>();
+
+  // placed are the features the directions rely on; avoid is ground to leave alone.
+  constructor(private terrain: Terrain, private seed: string, readonly placed: Landmark[], avoid: Tile[], private camp: Tile) {
+    this.scatter = new Scatter(terrain, seed, avoid);
+  }
+
+  // Every feature within radius tiles. Always the same for a world.
+  near(x: number, y: number, radius: number): Landmark[] {
+    const scattered = this.scatter.near(x, y, radius).map(l => this.settle(l)).filter(l => l !== null);
+    return [...this.placed.filter(l => distance(l, { x, y }) <= radius), ...scattered];
+  }
+
+  // Whether trees should be kept off this spot.
+  clears(x: number, y: number): boolean {
+    if (distance({ x, y }, { x: this.camp.tileX, y: this.camp.tileY }) < CAMP_CLEARING) return true;
+    return this.near(x, y, MAX_CLEARING + 1).some(l => distance(l, { x, y }) < clearing(l.kind));
+  }
+
+  // A scattered feature as it stands beside the placed ones: gone if too close
+  // to one, something else on the same spot if it matches one.
+  private settle(l: Landmark): Landmark | null {
+    let settled = this.settled.get(l.id);
+    if (settled !== undefined) return settled;
+    const isFree = (kind: KindId, variant: string) =>
+      !this.placed.some(p => p.kind === kind && p.variant === variant && distance(l, p) < UNIQUE_RADIUS);
+    if (this.placed.some(p => distance(l, p) < 25)) settled = null;
+    else if (isFree(l.kind, l.variant)) settled = l;
+    else {
+      const rand = randomFrom(`${this.seed}:${l.id}:instead`), { kinds } = GRIDS.find(g => l.id.startsWith(`${g.name}:`))!;
+      let look: Look | null = null;
+      for (let i = 0; i < 6 && !look; i++) look = choose(this.terrain, rand, l.x, l.y, kinds, isFree, 0);
+      settled = look && clearing(look.kind) <= clearing(l.kind) ? { ...l, ...look } : null; // no bigger, or it could stand on a road
+    }
+    this.settled.set(l.id, settled);
+    return settled;
   }
 }

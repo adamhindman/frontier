@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { crossingBlocks } from './crossings';
-import { bridgeBlocks, causewayBlocks, crossingsOn, type RoadCrossing } from './roadCrossings';
+import { bridgeBlocks, causewayBlocks } from './roadCrossings';
+import { crossingsOn, type RoadCrossing } from './roadWater';
 import { Roads } from './roads';
 import { Solids, type Block } from './solids';
 import { createTerrain, findStart, type Terrain } from './terrain';

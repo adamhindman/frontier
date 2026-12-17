@@ -10,8 +10,23 @@ import { METRES_PER_TILE, smoothstep, type Terrain } from './terrain';
 
 export interface Spot { x: number; y: number }
 
-// Where roads meet or end.
-export interface RoadEnd extends Spot { id: string }
+// Where roads meet or end. dead: whether the road gives out there, where it
+// isn't for the network to say: at a town's gate, or where a road from one ends.
+export interface RoadEnd extends Spot { id: string; dead?: boolean }
+
+// A ruined town a road leads from: facing is the way its gate looks, as a
+// block's rot (0 is south), and gate how far that is from the middle, in tiles.
+export interface Town extends Spot { id: string; facing: number; gate: number }
+
+// Ground a road goes round: a ruin, or a landmark.
+export interface Disc extends Spot { r: number }
+
+// What's there before the roads: the towns they serve, and what's in the way
+// within r tiles of a spot.
+export interface Surroundings { towns?: Town[]; obstacles?: (x: number, y: number, r: number) => Disc[] }
+
+// Where three roads or more meet: the way out along each, as a spot ARM tiles off.
+export interface Crossroads extends Spot { id: string; arms: Spot[] }
 
 // A road between two ends: its line as planned, a point every few tiles, from
 // `from` to `to`; and `line`, the same curve with a point about every tile,
@@ -36,25 +51,39 @@ const NARROWS = 12;              // tiles: the most open water a road crosses
 const PITCH = 0.2;               // a steep pitch on a road
 const MOST_PITCHES = 0.04;       // share of a road that may be steep pitches
 const SCRAMBLE = 0.4;            // a grade no road has anywhere
+// Towns stand on hills, so the roads down from them may be steeper.
+const HILL = { pitches: 0.25, scramble: 0.5 };
 const WEAR = 30;                 // tiles, about how long a well or badly kept stretch is
 const FADE = 18;                 // tiles over which a road that leads nowhere gives out
 export const WASHED = -0.05;     // terrain wetness past which floods have carried the stones off
 const INDEX_CELL = 8;           // tiles: the grid for finding the road at a spot
 const LINKS = [[1, 0], [0, 1], [1, 1], [-1, 1]]; // each pair of neighbouring regions once
+const JOIN_WITHIN = 200;         // tiles: a town's road joins the network if it comes this near
+const CLEAR_OF_GATE = 3.8;       // tiles straight out from a gate before a road may turn
+const STUB = [50, 110];          // tiles: how far a town's road runs if there's nothing for it to join
+const WELL_KEPT = 45;            // tiles from a gate over which the road goes from good to ordinary
+const ARM = 8;                   // tiles out from a crossroads, where its roads should have parted
+const BLOCKED = 30;              // times the cost of going over ground that's in the way
 
 const isSea = (terrain: Terrain, x: number, y: number) => terrain.sample(x, y).elev < 0.28;
 
 export class Roads {
+  // Crossings, by id, where a bridge stands because the directions speak of it.
+  readonly bridges = new Set<string>();
   private ends = new Map<string, RoadEnd | null>();
   private roads = new Map<string, Road | null>();
   private district: (x: number, y: number) => number;
   private wear: (x: number, y: number) => number;
   private index = new Map<string, { road: Road; i: number }[]>(); // pieces of line by the cells they're near
   private settled = new Set<string>(); // regions whose every road is planned
-  private deadEnds = new Map<string, boolean>();
+  private meetings = new Map<string, { dead: boolean; crossroads: Crossroads | null }>(); // by road end
+  private joins = new Map<string, { road: Road; along: number }>(); // where each town's road joins another, by town
+  private towns: Road[] | null = null;
   private plans = 0;                 // roads planned so far, the slow part
+  private obstacles: (x: number, y: number, r: number) => Disc[];
 
-  constructor(private terrain: Terrain, private seed: string) {
+  constructor(private terrain: Terrain, private seed: string, private around: Surroundings = {}) {
+    this.obstacles = around.obstacles ?? (() => []);
     this.wear = createNoise2D(randomFrom(`${seed}:road-wear`));
     const noise = createNoise2D(randomFrom(`${seed}:old-country`));
     this.district = (x, y) => (noise(x * DISTRICT, y * DISTRICT) + 0.5 * noise(x * DISTRICT * 2.3 + 17, y * DISTRICT * 2.3)) / 1.5;
@@ -62,6 +91,11 @@ export class Roads {
 
   // Every road with some of its line within radius tiles of (x, y).
   near(x: number, y: number, radius: number): Road[] {
+    return [...this.network(x, y, radius), ...this.townRoads.filter(r => r.points.some(p => Math.hypot(p.x - x, p.y - y) <= radius))];
+  }
+
+  // The same, leaving out the roads from towns.
+  private network(x: number, y: number, radius: number): Road[] {
     const found: Road[] = [];
     const r = Math.ceil(radius / REGION) + 1, rx0 = Math.floor(x / REGION), ry0 = Math.floor(y / REGION);
     for (let ry = ry0 - r; ry <= ry0 + r; ry++) for (let rx = rx0 - r; rx <= rx0 + r; rx++) {
@@ -91,6 +125,7 @@ export class Roads {
     // A road strays at most 30 tiles outside the two regions it joins.
     const rx = Math.floor(x / REGION), ry = Math.floor(y / REGION), key = `${rx},${ry}`;
     if (!this.settled.has(key)) {
+      void this.townRoads;
       for (let j = ry - 2; j <= ry + 2; j++) for (let i = rx - 2; i <= rx + 2; i++) for (const [dx, dy] of LINKS) this.road(i, j, i + dx, j + dy);
       this.settled.add(key);
     }
@@ -111,16 +146,52 @@ export class Roads {
   }
 
   // How much of a road is left so far along it: 0 nothing, 1 nearly every
-  // stone. Mostly little, with good stretches here and there, and nothing
-  // where it gives out at an end no other road leads from.
+  // stone. Mostly little, with good stretches here and there, above all by
+  // town gates and crossroads, and nothing where it gives out at an end no
+  // other road leads from.
   kept(road: Road, along: number): number {
     const row = randomFrom(`${this.seed}:${road.id}:wear`)() * 1000, length = road.along[road.along.length - 1];
     const n = this.wear(along / WEAR, row) * 0.75 + this.wear(along / WEAR * 3.7, row + 50) * 0.25;
     let kept = smoothstep(-0.3, 0.75, n);
+    const atLeast = (least: number, off: number, good: number, gone: number) => { kept = Math.max(kept, least * (1 - smoothstep(good, gone, off))); };
+    if (this.towns?.includes(road)) atLeast(0.75, along, 12, WELL_KEPT);
+    for (const end of [along < ARM * 3 ? road.from : null, length - along < ARM * 3 ? road.to : null]) {
+      const off = end === road.from ? along : length - along;
+      if (end && end.dead === undefined && this.meeting(end).crossroads) atLeast(0.5, off, ARM, ARM * 3);
+      if (end?.id.startsWith('join_')) atLeast(0.5, off, ARM, ARM * 3);
+    }
+    for (const join of this.joins.values()) if (join.road === road) atLeast(0.5, Math.abs(along - join.along), ARM, ARM * 3);
     if (along < FADE && this.isDeadEnd(road.from)) kept *= smoothstep(0, FADE, along);
     if (length - along < FADE && this.isDeadEnd(road.to)) kept *= smoothstep(0, FADE, length - along);
     return kept;
   }
+
+  // Where three roads or more meet within radius tiles, each with its own way out.
+  crossroads(x: number, y: number, radius: number): Crossroads[] {
+    const found = new Map<string, Crossroads>();
+    const keep = (c: Crossroads | null) => { if (c && Math.hypot(c.x - x, c.y - y) <= radius) found.set(c.id, c); };
+    for (const road of this.near(x, y, radius)) for (const end of [road.from, road.to]) if (end.dead === undefined) keep(this.meeting(end).crossroads);
+    for (const road of this.townRoads) {
+      const join = this.joins.get(road.id);
+      if (!join) continue;
+      const arms = [spotAlong(join.road, join.along - ARM), spotAlong(join.road, join.along + ARM), spotAlong(road, road.along[road.along.length - 1] - ARM)];
+      if (parted(arms).length === 3) keep({ id: road.to.id, x: road.to.x, y: road.to.y, arms });
+    }
+    return [...found.values()];
+  }
+
+  // Where a road gives out, within radius tiles, and that road.
+  deadEnds(x: number, y: number, radius: number): { end: RoadEnd; road: Road }[] {
+    return this.near(x, y, radius).flatMap(road => [road.from, road.to].filter(end => Math.hypot(end.x - x, end.y - y) <= radius && this.isDeadEnd(end)).map(end => ({ end, road })));
+  }
+
+  // Whether a road runs within r tiles of a spot.
+  passes(x: number, y: number, r: number): boolean {
+    return this.near(x, y, r + GRID * 2).some(road => road.line.some(p => Math.hypot(p.x - x, p.y - y) < r));
+  }
+
+  // The road from a town's gate, if it has one.
+  townRoad(id: string): Road | null { return this.townRoads.find(r => r.id === `road_town_${id}`) ?? null; }
 
   // How much is left of the road underfoot, 0 if you're not on one.
   underfoot(x: number, y: number): number {
@@ -134,14 +205,67 @@ export class Roads {
     return this.at(x, y, HALF_WIDTH + 0.2).some(on => this.kept(on.road, on.along) > 0.15);
   }
 
-  private isDeadEnd(end: RoadEnd): boolean {
-    let dead = this.deadEnds.get(end.id);
-    if (dead === undefined) {
+  private isDeadEnd(end: RoadEnd): boolean { return end.dead ?? this.meeting(end).dead; }
+
+  // What comes together at an end of the network.
+  private meeting(end: RoadEnd) {
+    let meeting = this.meetings.get(end.id);
+    if (!meeting) {
       const rx = Math.floor(end.x / REGION), ry = Math.floor(end.y / REGION);
-      const roads = LINKS.flatMap(([dx, dy]) => [this.road(rx, ry, rx + dx, ry + dy), this.road(rx - dx, ry - dy, rx, ry)]);
-      this.deadEnds.set(end.id, dead = roads.filter(Boolean).length < 2);
+      const roads = LINKS.flatMap(([dx, dy]) => [this.road(rx, ry, rx + dx, ry + dy), this.road(rx - dx, ry - dy, rx, ry)]).filter(r => r !== null);
+      const arms = parted(roads.map(r => spotAlong(r, r.from.id === end.id ? ARM : r.along[r.along.length - 1] - ARM)));
+      this.meetings.set(end.id, meeting = { dead: roads.length < 2, crossroads: arms.length > 2 ? { id: end.id, x: end.x, y: end.y, arms } : null });
     }
-    return dead;
+    return meeting;
+  }
+
+  // The roads from towns' gates, all planned together the first time any road
+  // is asked for, so it makes no difference what was looked at first.
+  private get townRoads(): Road[] {
+    if (!this.towns) {
+      this.towns = [];
+      const towns: Road[] = [];
+      for (const town of this.around.towns ?? []) { const road = this.fromGate(town); if (road) towns.push(road); }
+      this.towns.push(...towns);
+    }
+    return this.towns;
+  }
+
+  // A road from the middle of a town out of its gate, to the nearest other road
+  // or, with none about, off into the country until it gives out.
+  private fromGate(town: Town): Road | null {
+    const out = (d: number) => ({ x: town.x + Math.sin(town.facing) * d, y: town.y + Math.cos(town.facing) * d });
+    const id = `road_town_${town.id}`, start = out(town.gate + CLEAR_OF_GATE), from = { id: `gate_${town.id}`, ...out(0.4), dead: false };
+    const build = (to: RoadEnd): Road | null => {
+      const way = plan(this.terrain, start, to, this.obstacles, HILL);
+      if (!way) return null;
+      const points = [{ x: from.x, y: from.y }, out(town.gate), ...way], road = { id, from, to, points, ...curve(points) };
+      this.addToIndex(road);
+      return road;
+    };
+    // The nearest spot on each road near enough, clear of its ends and of water.
+    const joins = this.network(start.x, start.y, JOIN_WITHIN).map(road => {
+      const length = road.along[road.along.length - 1];
+      let best = { road, along: 0, x: 0, y: 0, d: Infinity };
+      road.line.forEach((p, i) => {
+        const d = Math.hypot(p.x - start.x, p.y - start.y), along = road.along[i];
+        if (d < best.d && along > FADE * 1.5 && length - along > FADE * 1.5 && this.terrain.sample(p.x, p.y).wet < -0.2) best = { road, along, x: p.x, y: p.y, d };
+      });
+      return best;
+    }).filter(j => j.d <= JOIN_WITHIN && j.d > ARM * 2).sort((a, b) => a.d - b.d);
+    for (const { road, along, x, y } of joins.slice(0, 4)) {
+      const built = build({ id: `join_${town.id}`, x, y, dead: false });
+      if (built) { this.joins.set(id, { road, along }); return built; }
+    }
+    const rand = randomFrom(`${this.seed}:${id}`);
+    const TRIES = 60; // farther round, and not so far, the longer nothing will do
+    for (let i = 0; i < TRIES; i++) {
+      const a = town.facing + (rand() - 0.5) * (1 + i / 8), d = (STUB[0] + rand() * (STUB[1] - STUB[0])) * (1 - i / TRIES / 2);
+      const x = start.x + Math.sin(a) * d, y = start.y + Math.cos(a) * d;
+      const built = this.isGoodGround(x, y) && build({ id: `stub_${town.id}`, x, y, dead: true });
+      if (built) return built;
+    }
+    return null;
   }
 
   // How much a region is old country: 0 none, 1 thick with roads.
@@ -168,7 +292,7 @@ export class Roads {
   // Dry, not too steep, below the mountains.
   private isGoodGround(x: number, y: number): boolean {
     const t = this.terrain, s = t.sample(x, y);
-    if (s.wet > -0.02 || isSea(t, x, y)) return false;
+    if (s.wet > -0.02 || isSea(t, x, y) || this.obstacles(x, y, GRID).length) return false;
     const grade = Math.max(...[[3, 0], [0, 3], [-3, 0], [0, -3]].map(([dx, dy]) =>
       Math.abs(t.sample(x + dx, y + dy).height - s.height) / (3 * METRES_PER_TILE)));
     return grade < STEEP * 1.5 && s.elev < 0.7;
@@ -183,7 +307,7 @@ export class Roads {
     const chance = ax !== bx && ay !== by ? DIAGONAL_CHANCE : LINK_CHANCE;
     if (from && to && randomFrom(`${this.seed}:${id}`)() < chance) {
       this.plans++;
-      const points = plan(this.terrain, from, to);
+      const points = plan(this.terrain, from, to, this.obstacles);
       if (points) this.addToIndex(road = { id, from, to, points, ...curve(points) });
     }
     this.roads.set(id, road);
@@ -203,6 +327,9 @@ export class Roads {
     }
   }
 }
+
+// Of spots out along several roads, those not on top of one already counted.
+const parted = (arms: Spot[]) => arms.filter((a, i) => !arms.slice(0, i).some(b => Math.hypot(a.x - b.x, a.y - b.y) < ARM / 2));
 
 // A smooth curve through points (Catmull-Rom), a point about every tile, and
 // how far along each is.
@@ -241,8 +368,9 @@ export function spotAlong(road: Road, along: number): Spot & { dx: number; dy: n
 
 // The easiest way from a to b on a grid: least effort, counting slopes,
 // rivers and still water. Smoothed so it doesn't zigzag. Null if there's no
-// way short of swimming the sea.
-export function plan(terrain: Terrain, a: Spot, b: Spot): Spot[] | null {
+// way short of swimming the sea, or of going over something in the way.
+export function plan(terrain: Terrain, a: Spot, b: Spot, obstacles: (x: number, y: number, r: number) => Disc[] = () => [],
+  steepest = { pitches: MOST_PITCHES, scramble: SCRAMBLE }): Spot[] | null {
   const x0 = Math.min(a.x, b.x) - WINDOW, y0 = Math.min(a.y, b.y) - WINDOW;
   const w = Math.ceil((Math.max(a.x, b.x) + WINDOW - x0) / GRID) + 1, h = Math.ceil((Math.max(a.y, b.y) + WINDOW - y0) / GRID) + 1;
   const n = w * h, at = (i: number) => ({ x: x0 + (i % w) * GRID, y: y0 + Math.floor(i / w) * GRID });
@@ -254,6 +382,16 @@ export function plan(terrain: Terrain, a: Spot, b: Spot): Spot[] | null {
     if (s.wet > 0 || isSea(terrain, x, y)) {
       const f = terrain.flow(x, y);
       water[i] = f.x || f.y ? 1 : 2;
+    }
+  }
+  // Ground that's in the way, with room for the line to be smoothed.
+  const discs = obstacles((a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(w, h) * GRID / 2), blocked = new Uint8Array(n);
+  for (const { x, y, r } of discs) {
+    const reach = r + GRID * 0.6;
+    for (let iy = Math.max(0, Math.ceil((y - reach - y0) / GRID)); iy < h && y0 + iy * GRID <= y + reach; iy++) {
+      for (let ix = Math.max(0, Math.ceil((x - reach - x0) / GRID)); ix < w && x0 + ix * GRID <= x + reach; ix++) {
+        if (Math.hypot(x0 + ix * GRID - x, y0 + iy * GRID - y) < reach) blocked[iy * w + ix] = 1;
+      }
     }
   }
   const cell = (p: Spot) => Math.round((p.y - y0) / GRID) * w + Math.round((p.x - x0) / GRID);
@@ -274,6 +412,7 @@ export function plan(terrain: Terrain, a: Spot, b: Spot): Spot[] | null {
       const grade = Math.abs(height[j] - height[i]) / (d * METRES_PER_TILE);
       let step = d * (1 + (grade / STEEP) ** 2);
       if (grade > CLIFF) step *= 20;
+      if (blocked[j]) step *= BLOCKED;
       if (water[j] === 2) step *= STILL_WATER;
       else if (water[j] === 1) step += water[i] === 1 ? d * 2 : FORD; // into a river, and on through it
       const c = cost[i] + step;
@@ -299,15 +438,16 @@ export function plan(terrain: Terrain, a: Spot, b: Spot): Spot[] | null {
   line[0] = { x: a.x, y: a.y };
   line[line.length - 1] = { x: b.x, y: b.y };
   const road = smooth(line);
+  if (road.some(p => discs.some(d => Math.hypot(p.x - d.x, p.y - d.y) < d.r))) return null;
   // Nobody built a road where every way is a scramble.
   let pitches = 0;
   for (let k = 1; k < road.length; k++) {
     const p = road[k - 1], q = road[k];
     const grade = Math.abs(terrain.sample(q.x, q.y).height - terrain.sample(p.x, p.y).height) / (Math.hypot(q.x - p.x, q.y - p.y) * METRES_PER_TILE);
-    if (grade > SCRAMBLE) return null;
+    if (grade > steepest.scramble) return null;
     if (grade > PITCH) pitches++;
   }
-  return pitches > road.length * MOST_PITCHES ? null : road;
+  return pitches > road.length * steepest.pitches ? null : road;
 }
 
 // Eases the corners of a grid path: each point drawn towards its neighbours,

@@ -26,9 +26,10 @@ import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
-import { RuinSites, type RuinKind } from './ruinSites';
+import { RUIN_KINDS } from './ruinKinds';
+import { RuinSites } from './ruinSites';
 import { Crossings } from './crossings';
-import { Roads, spotAlong } from './roads';
+import { spotAlong } from './roads';
 import { RoadModels } from './roadModels';
 import { RoadCrossings } from './roadCrossings';
 import { BOW, MIDDLE, Paddling, STERN } from './paddling';
@@ -89,9 +90,6 @@ const terrain = createTerrain(seed);
 const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
 const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids);
-const roads   = new Roads(terrain, seed);
-const roadModels = new RoadModels(terrain, roads);
-scene.add(roadModels.group);
 const trees   = new Trees(terrain, world.scale, (x, y) =>
   ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y) || roads.clears(x, y));
 const env     = new Environment(scene);
@@ -125,7 +123,11 @@ if (params.has('canoe')) expedition.stats.canoes = 1;
 // Position is continuous tile space (y = south).
 const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
 const journey = new Journey(
-  terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey);
+  terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey,
+  RUIN_KINDS.find(k => k === params.get('ruin')));
+const { roads } = journey;
+const roadModels = new RoadModels(terrain, roads);
+scene.add(roadModels.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
@@ -473,10 +475,11 @@ const isWater = (x: number, y: number) => terrain.sample(x, y).wet > 0;
 function stopUnder(sx: number, sy: number) {
   const stop = player.fly ? null : journey.stopAt(player.x, player.y, isWater);
   if (!stop) return null;
-  if (!stop.natural) {
+  if (!stop.natural || stop.natural === 'bridge') {
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
     ray.far = STOP_REACH;
+    if (stop.natural) return roadCrossings.isUnder(ray) ? stop : null;
     return landmarkModels.pick(ray)?.id === stop.id ? stop : null;
   }
   const hit = groundUnder(sx, sy);
@@ -492,7 +495,7 @@ function noticeStops(now: number) {
   const stop = journey.stopAt(player.x, player.y, isWater);
   if (stop && journey.see(stop.id)) {
     hud.say(`You’ve come to ${stop.name}, ${stop.words}. You sketch it on your map.`);
-    hud.say(stop.natural ? `Click the ${stop.natural === 'lake' ? 'water' : 'ground'} to mark how far you’ve come.` : 'Click it to mark how far you’ve come.');
+    hud.say(stop.natural && stop.natural !== 'bridge' ? `Click the ${stop.natural === 'lake' ? 'water' : 'ground'} to mark how far you’ve come.` : 'Click it to mark how far you’ve come.');
     persist();
   }
 }
@@ -782,8 +785,7 @@ const waterOrGround = (x: number, z: number) => {
   return (wet > 0 ? waterLevel : height) * settings.verticalScale;
 };
 function buildRuins() {
-  const kind = params.get('ruin') as RuinKind | null;
-  ruins.sync(journey.sites.map(s => ({ ...s, artifact: journey.artifactIn(s.id)?.id ?? null, ...kind ? { kind } : {} })), settings.metresPerTile, groundAt);
+  ruins.sync(journey.sites.map(s => ({ ...s, artifact: journey.artifactIn(s.id)?.id ?? null, kind: journey.kindOf(s.id) })),settings.metresPerTile, groundAt);
 }
 
 const groundPoint = (x: number, y: number) => new THREE.Vector3(

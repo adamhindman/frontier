@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { RUIN_KINDS, RuinSites, ruinKind } from './ruinSites';
+import { RUIN_KINDS, ruinKind } from './ruinKinds';
+import { RuinSites } from './ruinSites';
 import { Solids } from './solids';
 
 // Walks from outside a site towards its centre the way the player does.

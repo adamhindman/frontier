@@ -228,6 +228,20 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 1.7, 0.6, 5);
     },
   },
+  milestone: {
+    ball(b) {
+      milestone(b, 7);
+      b.drum(0, 6.9, 0, 1, 1, 0.4, STONE, 12);
+      b.add(new THREE.SphereGeometry(0.95, 10, 8).translate(0, 8.1, 0), STONE, 0.1);
+    },
+    pair(b) { milestone(b, 7, -1.7); milestone(b, 6.3, 1.7); },
+    snapped(b) {
+      b.box(0, -2, 0, 3.4, 2.8, 3.4, STONE).drum(0, 0.8, 0, 1.25, 1.2, 3.6, PALE, 12);
+      b.rock(0.1, 4.2, 0, 1.15, 0.8, 1.1, PALE, 0.3);
+      b.posed([3.4, 0.9, 1.6], [0, 0.6, -1.5], () => { b.drum(0, -1.6, 0, 1.15, 1.05, 3.2, PALE, 12); });
+      b.wall(0, 0, 3.4, 3.4, 0.8).wall(0, 0, 2.4, 2.4, 4.6);
+    },
+  },
   holed_stone: {
     ring(b) {
       b.add(new THREE.TorusGeometry(1.25, 0.62, 6, 16).scale(1, 1, 0.65).translate(0, 1.5, 0), '#8b8b86', 0.14);
@@ -368,6 +382,13 @@ function aqueduct(b: Builder, piers: number[], spans: [number, number][]) {
     }
     b.solid.push({ x: (from + to) / 2, z: 0, w: to - from, d: 3, y0: TOP - 0.7, y1: TOP + 0.2 });
   }
+}
+
+// A round Roman milestone on a square foot, its face cut with lines of writing.
+function milestone(b: Builder, top: number, x = 0) {
+  b.box(x, -2, 0, 2.4, 2.7, 2.4, STONE).drum(x, 0.7, 0, 0.8, 0.72, top - 0.7, PALE, 12);
+  for (let row = 0; row < 5; row++) b.box(x, 1.7 + row * 0.42, 0.74, 0.8 - (row % 2) * 0.2, 0.18, 0.1, CUT, false);
+  b.wall(x, 0, 2.4, 2.4, 0.7).wall(x, 0, 1.5, 1.5, top);
 }
 
 function obeliskBase(b: Builder) { b.box(0, -4, 0, 6, 4.5, 6, STONE).box(0, 0.5, 0, 4.4, 0.7, 4.4, STONE); }
