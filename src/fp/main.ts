@@ -17,7 +17,7 @@ import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
-import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
+import { createTerrain, drawnHeight, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
 import { Grass, grassTuning } from './grass';
@@ -26,6 +26,9 @@ import { Environment, createGroundMaterial, createWaterMaterial, currentUniform 
 import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
+import { CampModel } from './campModel';
+import { findCampSpot, spotOn } from './campSite';
+import { Repose } from './repose';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
@@ -114,7 +117,8 @@ expedition.treesNear = (x, y) => settings.trees ? trees.countNear(x, y, CANOE_TR
 if (params.has('hour')) expedition.hour = num('hour', 9);
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();
-scene.add(fires.group);
+const campModel = new CampModel();
+scene.add(fires.group, campModel.group);
 const lantern = new THREE.PointLight('#ff6a48', 0, 45, 1.4);
 scene.add(lantern);
 
@@ -145,7 +149,8 @@ const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, ra
     spots.some(c => Math.hypot(c.x - x, c.y - y) < radius + reach / m);
   return !ruins.covers(x * m, y * m) && !landmarks.clears(x, y) && !roads.clears(x, y) && !trees.blocks(x, y, radius * m, m)
     && solids.floorAt(x * m, y * m, Infinity) === null
-    && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5);
+    && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5)
+    && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
 });
 scene.add(debris.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
@@ -397,6 +402,8 @@ addEventListener('keydown', e => {
     else setPaused(!paused);
   }
   if (isPaused()) return;
+  // Trying to walk gets you up.
+  if (!e.repeat && isResting() && WALK_KEYS.has(e.code)) expedition.cancelAction();
   if (!e.repeat) act(e.code);
   keys.add(e.code);
 });
@@ -420,14 +427,8 @@ function act(code: string) {
   if (expedition.action?.id === id) { expedition.cancelAction(); return; }
   const { x, y } = player;
   let refusal: string | null = null;
-  if (code === 'KeyR') refusal = expedition.startRest(x, y);
-  if (code === 'KeyC') {
-    const reach = FIRE_DISTANCE / settings.metresPerTile;
-    const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, m = settings.metresPerTile;
-    refusal = solids.floorAt(fx * m, fy * m, Infinity) !== null || solids.floorAt(x * m, y * m, player.feet) !== null || raisedAt(fx, fy) > 0.1
-      ? 'There’s something in the way. Build your fire on open ground.'
-      : expedition.startCampfire(x, y, fx, fy);
-  }
+  if (code === 'KeyR') refusal = turnIn();
+  if (code === 'KeyC') refusal = makeCamp();
   if (code === 'KeyB') {
     // Built, or set down, just ahead and lying across your way, so you stand at its side.
     const reach = CANOE_DISTANCE / settings.metresPerTile;
@@ -481,6 +482,86 @@ function ruinThingAt(sx: number, sy: number) {
   ray.far = REACH;
   const hit = ruins.pick(ray);
   return hit && hit.distance <= REACH ? hit : null;
+}
+
+// --- Camp ---
+const drawn = drawnHeight(terrain);
+const drawnAt = (x: number, z: number) => drawn(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
+
+// Makes camp just ahead: a fire if there's wood, with your bedroll and pack
+// on clear ground round it. Returns why not, or null.
+function makeCamp(): string | null {
+  const { x, y } = player, m = settings.metresPerTile, reach = FIRE_DISTANCE / m;
+  const refusal = expedition.campRefusal(x, y);
+  if (refusal) return refusal;
+  const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, hasFire = expedition.hasFirewood(x, y);
+  if (solids.floorAt(x * m, y * m, player.feet) !== null
+    || (hasFire && (solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1))) {
+    return 'There’s something in the way. Make camp on open ground.';
+  }
+  const taken = [
+    ...[...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
+    ...expedition.canoes.flatMap(c => [-1.8, -0.9, 0, 0.9, 1.8].map(along => ({ ...spotOn(c.x * m, c.y * m, c.heading, 0, along), r: 0.9 }))),
+  ];
+  const spot = findCampSpot({ x: fx * m, z: fy * m }, { x: x * m, z: y * m }, hasFire, {
+    height: drawnAt,
+    isClear: (px, pz) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
+      && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r),
+  });
+  if (!spot) return 'There’s no room here to lay out your bedroll. Find flatter, more open ground.';
+  const said = expedition.startCamp(x, y, fx, fy, {
+    x: spot.x / m, y: spot.z / m, heading: spot.heading, packX: spot.packX / m, packY: spot.packZ / m, packFacing: spot.packFacing,
+  });
+  if (!said) debris.relay(spot.x / m, spot.z / m, 2 / m); // nothing lies under your bed
+  return said;
+}
+
+// Resting. In camp you lie down in your bedroll and your eyes close; elsewhere
+// they just close. You get up from the bed, so that's where you stand.
+const LYING = { eye: 0.42, pitch: 0.62, fromMiddle: 0.72 }; // metres above the bed, radians up, metres towards its head
+const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const repose = new Repose();
+const cameFrom = new THREE.Vector3(); // from the bedside to where your eyes were when you turned in, in metres
+let bed: { eye: THREE.Vector3; yaw: number } | null = null; // where you lie, until you're up again
+const asleepEl = document.getElementById('asleep')!;
+const isResting = () => expedition.action?.id === 'rest';
+
+function turnIn(): string | null {
+  const { camp } = expedition, m = settings.metresPerTile;
+  if (!camp || !expedition.isInCamp(player.x, player.y)) {
+    const refusal = expedition.startRest(player.x, player.y);
+    if (!refusal) { repose.start(false); velocity.x = velocity.y = 0; }
+    return refusal;
+  }
+  const refusal = expedition.startRest(camp.x, camp.y);
+  if (refusal) return refusal;
+  cameFrom.set(player.x * m, player.eye, player.y * m);
+  player.x = camp.x; player.y = camp.y;
+  player.eye = floorHeight(player.x, player.y).eye;
+  cameFrom.sub(new THREE.Vector3(player.x * m, player.eye, player.y * m));
+  velocity.x = velocity.y = 0;
+  const head = spotOn(camp.x * m, camp.y * m, camp.heading, 0, LYING.fromMiddle);
+  bed = { eye: new THREE.Vector3(head.x, drawnAt(head.x, head.z) + LYING.eye, head.z), yaw: camp.heading + Math.PI };
+  repose.start(true);
+  return null;
+}
+
+// Moves the camera between standing and lying, and shuts your eyes.
+function settle(dt: number) {
+  const resting = isResting();
+  repose.update(dt, resting, held('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown') > 0);
+  asleepEl.hidden = repose.lids === 0;
+  asleepEl.style.setProperty('--open', String(1 - repose.lids));
+  if (!bed) return;
+  // With your eyes shut you turn, so as to get up facing the way you lay.
+  if (resting && repose.lids === 1) { yaw = bed.yaw; pitch = 0; }
+  const { down, away } = repose;
+  camera.position.addScaledVector(cameFrom, away).lerp(bed.eye, down);
+  const turned = Math.atan2(Math.sin(bed.yaw - yaw), Math.cos(bed.yaw - yaw));
+  camera.rotation.y += turned * down;
+  // You look to where you're lying down on the way, and up at the sky once there.
+  camera.rotation.x += (LYING.pitch - camera.rotation.x) * down - 0.5 * Math.sin(Math.PI * down) * (resting ? 1 : 0.4);
+  if (!resting && down === 0 && away === 0) bed = null;
 }
 
 // --- Campfires ---
@@ -727,6 +808,7 @@ const DRAG_LOOK = 0.004, FREE_LOOK = 0.0022; // radians per pixel
 const TURN_SPEED = 1.9;                       // radians per second, arrow keys
 
 function look(e: MouseEvent, sensitivity: number) {
+  if (isResting()) return;
   sensitivity *= camera.fov / settings.fov; // steadier through the spyglass
   yaw  -= e.movementX * sensitivity;
   pitch = THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
@@ -769,7 +851,7 @@ const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.f
 const reticle = document.getElementById('reticle')!;
 let aimedAt = 0;
 function updateReticle(now: number) {
-  reticle.hidden = !isCaptured() || isPaused() || isSurveying(); // the spyglass has crosshairs of its own
+  reticle.hidden = !isCaptured() || isPaused() || isResting() || isSurveying(); // the spyglass has crosshairs of its own
   if (reticle.hidden || now - aimedAt < 100) return;
   aimedAt = now;
   reticle.classList.toggle('on', isClickable(innerWidth / 2, innerHeight / 2));
@@ -790,7 +872,7 @@ view.addEventListener('pointerup', e => {
   const locked = isCaptured();
   // A click rather than a drag.
   const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
-  if (!still || e.button !== 0 || isPaused()) return;
+  if (!still || e.button !== 0 || isPaused() || isResting()) return;
   if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   const id = pinAt(sx, sy);
@@ -883,8 +965,10 @@ const groundPoint = (x: number, y: number) => new THREE.Vector3(
 const held = (...codes: string[]) => (codes.some(c => keys.has(c)) ? 1 : 0);
 
 function move(dt: number) {
-  const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
-  const strafe  = held('KeyD') - held('KeyA');
+  // A key still held from before you lay down doesn't move you.
+  const still = isResting();
+  const forward = still ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
+  const strafe  = still ? 0 : held('KeyD') - held('KeyA');
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
   const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0 && !onStone(player.x, player.y);
@@ -918,7 +1002,7 @@ function move(dt: number) {
     velocity.x = paddler.vx; velocity.y = paddler.vy;
   } else {
     paddler.afloat = false;
-    yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
+    if (!still) yaw += (held('ArrowLeft') - held('ArrowRight')) * TURN_SPEED * dt;
   }
   paddleEffort = paddling && paddler.stroking ? 1 : 0;
 
@@ -1004,7 +1088,8 @@ function move(dt: number) {
     player.feet = floor - EYE_HEIGHT;
     player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
     const tilesMoved = Math.hypot(player.x - from.x, player.y - from.y);
-    expedition.update(dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
+    // No time passes while you're still lying down to sleep.
+    expedition.update(repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
     reached.said.forEach(hud.say);
     if (reached.arrived) reachQuestPlace(reached.arrived);
@@ -1043,12 +1128,17 @@ function updateDebug() {
     `seed ${seed} · ${Math.round(fps)} fps · ${renderer.info.render.triangles.toLocaleString()} triangles`;
 }
 
-// Grass around you, flattened underfoot, and none through campfires or canoes.
+// Grass around you, flattened underfoot, and none through your camp, campfires or canoes.
 function updateGrass(wind: number, budgetMs: number) {
   const m = settings.metresPerTile;
   const bare = [...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 0.7 }));
   for (const c of expedition.canoes) for (const along of [-1.8, -0.9, 0, 0.9, 1.8]) {
     bare.push({ x: c.x * m - Math.sin(c.heading) * along, z: c.y * m - Math.cos(c.heading) * along, r: 0.6 });
+  }
+  const { camp } = expedition;
+  if (camp) {
+    for (const along of [-0.8, -0.27, 0.27, 0.8]) bare.push({ ...spotOn(camp.x * m, camp.y * m, camp.heading, 0, along), r: 0.45 });
+    bare.push({ x: camp.packX * m, z: camp.packY * m, r: 0.3 });
   }
   grass.update(player.x, player.y, m, settings.verticalScale, budgetMs,
     new THREE.Vector3(player.x * m, player.eye - EYE_HEIGHT, player.y * m), bare, Math.min(1, 0.15 + wind));
@@ -1085,9 +1175,10 @@ function tick(now: number) {
   camera.position.z -= Math.sin(yaw) * step.right;
   camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
+  settle(dt);
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
+    const mode = player.fly || bed || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());
@@ -1138,6 +1229,7 @@ function tick(now: number) {
   windedEl.style.opacity = String(Math.min(1, Math.max(0, winded - 0.25) * 1.4) * (0.75 + 0.25 * heave));
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
   fires.update(expedition.fires, expedition.ashes, clock, camera.position, groundPoint);
+  campModel.update(expedition.camp, settings.metresPerTile, drawnAt);
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());
   renderer.render(scene, camera);

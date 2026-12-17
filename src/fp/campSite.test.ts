@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest';
+import { BED, findCampSpot, spotOn, type CampGround, type CampSpot } from './campSite';
+
+const FIRE = { x: 100, z: 50 };
+const you = (a: number) => ({ x: FIRE.x + Math.cos(a) * 2.2, z: FIRE.z + Math.sin(a) * 2.2 });
+const flat: CampGround = { isClear: () => true, height: () => 5 };
+
+// Points all over the bed.
+const overBed = (s: CampSpot) => [-0.5, -0.25, 0, 0.25, 0.5].flatMap(u => [-0.5, 0, 0.5].map(v => spotOn(s.x, s.z, s.heading, v * BED.width, u * BED.length)));
+const toFire = (p: { x: number; z: number }) => Math.hypot(p.x - FIRE.x, p.z - FIRE.z);
+
+describe('findCampSpot', () => {
+  it('lays the bed by the fire, clear of it, of you and of the pack, whichever way you face', () => {
+    for (let a = 0; a < 6.28; a += 0.3) {
+      const s = findCampSpot(FIRE, you(a), true, flat)!, pack = { x: s.packX, z: s.packZ };
+      for (const p of overBed(s)) {
+        expect(toFire(p)).toBeGreaterThan(1.1);
+        expect(toFire(p)).toBeLessThan(3);
+        expect(Math.hypot(p.x - you(a).x, p.z - you(a).z)).toBeGreaterThan(0.45);
+        expect(Math.hypot(p.x - pack.x, p.z - pack.z)).toBeGreaterThan(0.35);
+      }
+      expect(toFire(pack)).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('lays the bed right before you, across your way, when there is no fire', () => {
+    const s = findCampSpot(FIRE, you(1), false, flat)!;
+    expect(toFire(s)).toBeCloseTo(0);
+    const ends = [1, -1].map(u => spotOn(s.x, s.z, s.heading, 0, u)).map(p => Math.hypot(p.x - you(1).x, p.z - you(1).z));
+    expect(ends[0]).toBeCloseTo(ends[1]);
+  });
+
+  it('keeps the bed and pack off what is in the way, and says when there is no room', () => {
+    const halfClear: CampGround = { ...flat, isClear: (x, z) => x + z * 0.5 > FIRE.x + FIRE.z * 0.5 + 0.2 };
+    const s = findCampSpot(FIRE, you(0), true, halfClear)!;
+    for (const p of [...overBed(s), { x: s.packX, z: s.packZ }]) expect(halfClear.isClear(p.x, p.z)).toBe(true);
+    expect(findCampSpot(FIRE, you(0), true, { ...flat, isClear: () => false })).toBeNull();
+  });
+
+  it('puts your head uphill, and gives up on steep ground', () => {
+    const slope = (k: number): CampGround => ({ isClear: () => true, height: x => x * k });
+    const s = findCampSpot(FIRE, you(1.5), true, slope(0.15))!;
+    const [head, foot] = [1, -1].map(u => spotOn(s.x, s.z, s.heading, 0, u).x);
+    expect(head).toBeGreaterThanOrEqual(foot - 1e-9);
+    expect(findCampSpot(FIRE, you(1.5), true, slope(0.8))).not.toBeNull();
+    expect(findCampSpot(FIRE, you(1.5), true, slope(2))).toBeNull();
+  });
+});

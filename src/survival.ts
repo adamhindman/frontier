@@ -64,13 +64,16 @@ export function restUntilDawnDays(daysTraveled: number): number {
   return days < 2 / 24 ? days + 1 : days;
 }
 
-export function createRestAction(durationDays: number, inShelter: boolean): ActiveAction {
+// How fast energy comes back, by where you lie: the bare ground or your bedroll.
+const REST_ENERGY_MULT = { ground: 1.5, bedroll: 3 };
+
+export function createRestAction(durationDays: number, where: keyof typeof REST_ENERGY_MULT): ActiveAction {
   return {
     id: 'rest',
     label: 'Resting',
     durationDays,
     progressDays: 0,
-    energyMultiplier: inShelter ? 8 : 1.5,
+    energyMultiplier: REST_ENERGY_MULT[where],
   };
 }
 
@@ -79,7 +82,7 @@ export function createRestAction(durationDays: number, inShelter: boolean): Acti
 // Build time is a base duration scaled by timber scarcity and by weather. The
 // base is about 4 real seconds at the game's 600 seconds a day; the worst case
 // is heavy rain × scarce timber (×4 × ×2.5 = 96 min, about 40 seconds).
-const CAMPFIRE_BASE_DAYS = 9.6 / 60 / 24;
+export const CAMPFIRE_BASE_DAYS = 9.6 / 60 / 24; // also the time to make camp without a fire
 // Timber availability is read straight off the biome's baseResources.timber
 // (0–9) rather than tracked timber piles — piles are for canoe/shelter material,
 // not fun to manage as a fire-starting gate. Below 1 (water/beach/desert)

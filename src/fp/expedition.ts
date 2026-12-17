@@ -7,7 +7,7 @@ import {
   createStats, updateStats, isDaylight, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
-  campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
+  CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
@@ -47,6 +47,15 @@ export interface Ashes { x: number; y: number }
 const MOST_ASHES = 100;      // the oldest are forgotten after this many
 const ON_ASHES = 0.15;       // tiles: a new fire this near old ashes is built on them
 
+// Where your bedroll and pack are laid out, in tiles. heading is the way the
+// bed's head end points, as the player's yaw. See campSite.ts.
+export interface CampLayout { x: number; y: number; heading: number; packX: number; packY: number; packFacing: number }
+export interface Camp extends CampLayout {
+  fire: { x: number; y: number } | null; // the fire it was made with, lit or not
+  made: boolean;                         // false while you're still at it
+}
+const CAMP_RADIUS = 10 / 6;  // tiles from your bed: in camp. Beyond it, you've packed up and gone.
+
 // A canoe on land: pulled up on a bank, set down, or still being built.
 export interface Canoe {
   x: number; y: number;      // tiles
@@ -60,6 +69,7 @@ export interface ExpeditionSave {
   fires: Campfire[];
   ashes?: Ashes[];           // absent in saves from before fires could be put out
   canoes?: Canoe[];
+  camp?: Camp | null;        // absent in saves from before there were camps
 }
 
 // What the canoe key would do here.
@@ -70,7 +80,8 @@ export class Expedition {
   readonly weatherSeed: number;
   fires: Campfire[];
   ashes: Ashes[];
-  canoes: Canoe[];           // on land; the one carried or paddled is stats.canoes
+  camp: Camp | null;         // one at a time: you have one pack
+  canoes: Canoe[];          // on land; the one carried or paddled is stats.canoes
   weatherOverride: WeatherEvent | null = null;
 
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
@@ -92,6 +103,7 @@ export class Expedition {
     this.stats = { ...fresh, activeAction: null };
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
     this.ashes = save?.ashes ?? [];
+    this.camp = save?.camp ?? null;
     this.canoes = save?.canoes ?? [];
     this.stats.canoes = Math.min(1, this.stats.canoes);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
@@ -105,6 +117,7 @@ export class Expedition {
       fires: this.fires.filter(f => f.litDays !== null),
       ashes: this.ashes,
       canoes: this.canoes,
+      camp: this.camp?.made ? this.camp : null,
     };
   }
 
@@ -152,16 +165,22 @@ export class Expedition {
 
   // ── Actions. Each returns a message to show, or null. ──
 
-  // Why you can't rest or build a fire here, or null if you can.
+  // Why you can't rest or make camp here, or null if you can.
   restRefusal(x: number, y: number): string | null {
     return this.campBlocked(x, y, 'rest') ?? this.tooColdToSleep(x, y);
   }
 
-  fireRefusal(x: number, y: number): string | null {
-    const blocked = this.campBlocked(x, y, 'build a fire');
-    if (blocked) return blocked;
+  campRefusal(x: number, y: number): string | null { return this.campBlocked(x, y, 'camp'); }
+
+  // Whether there's wood here for a fire. Without it, you camp without one.
+  hasFirewood(x: number, y: number): boolean {
     const { biome, weather } = this.conditions(x, y);
-    return campfireBuildDays(biome, weather) === null ? 'There’s nothing to burn here.' : null;
+    return campfireBuildDays(biome, weather) !== null;
+  }
+
+  // Whether you're in your camp, so you'd rest in your bedroll.
+  isInCamp(x: number, y: number): boolean {
+    return !!this.camp?.made && Math.hypot(this.camp.x - x, this.camp.y - y) <= CAMP_RADIUS;
   }
 
   startRest(x: number, y: number): string | null {
@@ -169,25 +188,36 @@ export class Expedition {
     if (refusal) return refusal;
     // After dark, sleep until morning. By day, take a two-hour break.
     const night = !isDaylight(this.stats.daysTraveled);
-    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, false));
+    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, this.isInCamp(x, y) ? 'bedroll' : 'ground'));
     return null;
   }
 
-  // (fx, fy) is where the fire goes; (x, y) is where the player stands.
-  startCampfire(x: number, y: number, fx: number, fy: number): string | null {
-    const refusal = this.fireRefusal(x, y);
+  // Makes camp, with a fire if there's wood. (fx, fy) is where the fire goes;
+  // (x, y) is where the player stands. Any camp you had is packed up first.
+  startCamp(x: number, y: number, fx: number, fy: number, layout: CampLayout): string | null {
+    const refusal = this.campRefusal(x, y);
     if (refusal) return refusal;
-    if (this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
     const { biome, weather } = this.conditions(x, y);
-    const days = campfireBuildDays(biome, weather)!; // fireRefusal() ruled out null
-    this.begin(x, y, { id: 'build_campfire', label: 'Building campfire', durationDays: days, progressDays: 0 });
+    const fireDays = campfireBuildDays(biome, weather);
+    if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
+    this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
+    this.camp = { ...layout, fire: fireDays === null ? null : { x: fx, y: fy }, made: false };
+    if (fireDays === null) return null;
     this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24 });
     this.ashes = this.ashes.filter(a => Math.hypot(a.x - fx, a.y - fy) > ON_ASHES);
     return null;
   }
 
-  // Puts out a lit fire, leaving its ashes. False if it wasn't lit.
+  // Puts out a lit fire, leaving its ashes, and packs up the camp made round
+  // it. False if it wasn't lit.
   douse(fire: Campfire): boolean {
+    if (!this.goOut(fire)) return false;
+    const own = this.camp?.fire;
+    if (own && own.x === fire.x && own.y === fire.y) this.camp = null;
+    return true;
+  }
+
+  private goOut(fire: Campfire): boolean {
     if (fire.litDays === null || !this.fires.includes(fire)) return false;
     this.fires = this.fires.filter(f => f !== fire);
     this.ashes = [...this.ashes, { x: fire.x, y: fire.y }].slice(-MOST_ASHES);
@@ -284,6 +314,7 @@ export class Expedition {
     this.building = null;
     this.stats.activeAction = null;
     this.fires = this.fires.filter(f => f.litDays !== null);
+    if (!this.camp?.made) this.camp = null;
   }
 
   private begin(x: number, y: number, action: NonNullable<PlayerStats['activeAction']>) {
@@ -315,6 +346,8 @@ export class Expedition {
     // Walking off abandons whatever you were doing.
     if (stats.activeAction && Math.hypot(x - this.actionOrigin.x, y - this.actionOrigin.y) > 0.25) this.cancelAction();
 
+    if (this.camp?.made && !this.isInCamp(x, y)) this.camp = null;
+
     if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
       this.cancelAction();
       messages.push('Too cold to sleep. You wake up freezing.');
@@ -338,8 +371,8 @@ export class Expedition {
 
     const days = stats.daysTraveled - startDays;
     for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
-    // Fires burn out quietly.
-    for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.douse(f);
+    // Fires burn out quietly, and the camp stays.
+    for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.goOut(f);
 
     if (before && !stats.activeAction && !this.dead) {
       if (before.id === 'build_canoe' && this.building) {
@@ -350,9 +383,8 @@ export class Expedition {
         this.building = null;
       } else if (before.id === 'build_campfire') {
         for (const f of this.fires) f.litDays ??= 0;
-        messages.push('The fire catches.');
-      } else if (before.id === 'rest') {
-        messages.push('You wake rested.');
+        if (this.camp) this.camp.made = true;
+        if (!this.camp?.fire) messages.push('There’s nothing here to burn for a fire.');
       }
     }
     return messages;

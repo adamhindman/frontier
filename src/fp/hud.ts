@@ -64,7 +64,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.title = refusal ?? '';
     };
   };
-  const campfire = button('C', 'build_campfire');
+  const camp = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
@@ -183,7 +183,6 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         (progress.querySelector('i') as HTMLElement).hidden = !finite;
         if (finite) progress.querySelector('b')!.style.width = `${100 * action.progressDays / action.durationDays}%`;
       }
-      $('asleep').style.opacity = action?.id === 'rest' ? '1' : '0';
 
       $('spyglass').hidden = s.surveying === null;
       $('target').textContent = s.surveying ?? '';
@@ -197,7 +196,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       warmth(stats.warmth / 100, getWarmthLabel(stats.warmth) + (stats.wetPenalty > 0 ? ', wet' : ''));
 
       const grounded = s.flying ? 'Land first (F).' : null;
-      campfire('Campfire', grounded ?? expedition.fireRefusal(s.x, s.y));
+      camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
       rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
 
       survey('Survey', grounded ?? expedition.surveyRefusal());

@@ -20,6 +20,10 @@ const peak   = find(s => s.elev > 0.8);
 const river  = find(s => s.wet > 0.5);
 const forest = find((s, b) => b === 'forest' && s.wet < -3 && s.elev < 0.6);
 
+// Makes camp with the bed and pack a little way off.
+const camp = (e: Expedition, at: { x: number; y: number }, fx = at.x + 0.4) =>
+  e.startCamp(at.x, at.y, fx, at.y, { x: at.x + 0.4, y: at.y + 0.3, heading: 0, packX: at.x + 0.6, packY: at.y + 0.3, packFacing: 0 });
+
 function create(hour = 10) {
   const e = new Expedition(terrain, undefined);
   e.weatherOverride = event('clear');
@@ -44,9 +48,9 @@ describe('Expedition', () => {
     const e = create(20);
     e.stats.warmth = 30;
     const fire = { x: plains.x + 0.4, y: plains.y };
-    expect(e.startCampfire(plains.x, plains.y, fire.x, fire.y)).toBeNull();
+    expect(camp(e, plains)).toBeNull();
     expect(e.isByFire(plains.x, plains.y)).toBe(false);
-    expect(run(e, plains, 120, () => !e.action)).toContain('The fire catches.');
+    expect(run(e, plains, 120, () => !e.action)).toEqual([]); // you can see it for yourself
     expect(e.isByFire(plains.x, plains.y)).toBe(true);
     run(e, plains, 0.1);
     expect(e.stats.warmth).toBeGreaterThanOrEqual(81);
@@ -54,11 +58,65 @@ describe('Expedition', () => {
     expect(run(e, plains, 0.1)).not.toContain('A campfire has burned out.');
     expect(e.fires).toHaveLength(0);
     expect(e.ashes).toEqual([fire]);
+    expect(e.isInCamp(plains.x, plains.y)).toBe(true); // the bed is still there
+  });
+
+  it('packs up camp when its own fire is put out', () => {
+    const e = create();
+    camp(e, plains);
+    expect(e.isInCamp(plains.x, plains.y)).toBe(false); // not made yet
+    run(e, plains, 120, () => !e.action);
+    const other = { x: plains.x - 0.5, y: plains.y, litDays: 0, burnDays: 1 };
+    e.fires.push(other);
+    e.douse(other);
+    expect(e.isInCamp(plains.x, plains.y)).toBe(true);
+    e.douse(e.fires[0]);
+    expect(e.camp).toBeNull();
+  });
+
+  it('packs up camp when you walk away, and leaves the fire burning', () => {
+    const e = create();
+    camp(e, plains);
+    run(e, plains, 120, () => !e.action);
+    e.update(0.05, plains.x + 1.5, plains.y, 0.1);
+    expect(e.camp).not.toBeNull();
+    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    expect(e.camp).toBeNull();
+    expect(e.fires).toHaveLength(1);
+  });
+
+  it('makes camp without a fire where there is nothing to burn', () => {
+    const e = create();
+    expect(e.hasFirewood(desert.x, desert.y)).toBe(false);
+    expect(camp(e, desert)).toBeNull();
+    expect(run(e, desert, 10).join()).toMatch(/nothing here to burn/);
+    expect(e.isInCamp(desert.x, desert.y)).toBe(true);
+    expect(e.fires).toHaveLength(0);
+  });
+
+  it('rests you better in your bedroll than on the ground', () => {
+    const gain = (camped: boolean) => {
+      const e = create();
+      if (camped) { camp(e, plains); run(e, plains, 120, () => !e.action); }
+      e.stats.energy = 10;
+      e.startRest(plains.x, plains.y);
+      run(e, plains, 60, () => !e.action);
+      return e.stats.energy - 10;
+    };
+    expect(gain(true)).toBeGreaterThan(gain(false) * 1.5);
+  });
+
+  it('keeps your camp through a save, but not one half made', () => {
+    const e = create(), reload = () => new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
+    camp(e, plains);
+    expect(reload().camp).toBeNull();
+    run(e, plains, 120, () => !e.action);
+    expect(reload().camp).toEqual(e.camp);
   });
 
   it('can be put out, which leaves cold ashes until a fire is built on them again', () => {
     const e = create();
-    e.startCampfire(plains.x, plains.y, plains.x + 0.4, plains.y);
+    camp(e, plains);
     expect(e.douse(e.fires[0])).toBe(false); // not lit yet
     run(e, plains, 120, () => !e.action);
     const fire = e.fires[0];
@@ -69,13 +127,13 @@ describe('Expedition', () => {
     expect(e.ashes).toEqual([{ x: fire.x, y: fire.y }]);
     const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
     expect(loaded.ashes).toEqual(e.ashes);
-    loaded.startCampfire(plains.x, plains.y, plains.x + 0.4, plains.y);
+    camp(loaded, plains);
     expect(loaded.ashes).toHaveLength(0);
   });
 
   it('builds a fire in about four seconds, given good wood and fair weather', () => {
     const e = create(10);
-    e.startCampfire(forest.x, forest.y, forest.x + 0.4, forest.y);
+    camp(e, forest);
     let seconds = 0;
     while (e.action && seconds < 60) { e.update(0.05, forest.x, forest.y, 0); seconds += 0.05; }
     expect(seconds).toBeGreaterThan(3.5);
@@ -84,15 +142,17 @@ describe('Expedition', () => {
 
   it('abandons an unfinished fire when you walk off', () => {
     const e = create();
-    e.startCampfire(plains.x, plains.y, plains.x, plains.y);
+    camp(e, plains);
     e.update(0.05, plains.x + 1, plains.y, 1);
     expect(e.action).toBeNull();
+    expect(e.camp).toBeNull();
     expect(e.fires).toHaveLength(0);
   });
 
   it('refuses camps in impossible places', () => {
     const e = create();
-    expect(e.startCampfire(desert.x, desert.y, desert.x, desert.y)).toMatch(/nothing to burn/);
+    expect(camp(e, peak)).toMatch(/treeline/);
+    expect(camp(e, river)).toMatch(/water/);
     expect(e.startRest(peak.x, peak.y)).toMatch(/treeline/);
     expect(e.startRest(river.x, river.y)).toMatch(/water/);
     expect(e.action).toBeNull();

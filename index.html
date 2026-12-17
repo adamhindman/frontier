@@ -17,7 +17,8 @@
       #pointers { position: fixed; inset: 0; pointer-events: none; }
       #pointers div { position: absolute; width: 0; height: 0; border-style: solid; border-color: #f3d27acc transparent transparent; filter: drop-shadow(0 1px 2px #000a); }
       #winded { background: radial-gradient(ellipse at center, transparent 30%, rgba(8, 5, 3, 0.55) 65%, rgba(8, 5, 3, 0.95) 100%); opacity: 0; }
-      #asleep { background: radial-gradient(#0003, #000c); opacity: 0; transition: opacity 0.6s; }
+      /* Your eyelids. --open goes from 1 to 0 as they close; main.ts sets it. */
+      #asleep { background: radial-gradient(ellipse calc(75vw + 60vw * var(--open)) calc(1px + 135vh * var(--open)) at 50% 54%, transparent 55%, #060302 100%), rgb(6 3 2 / calc(1 - 8 * var(--open))); }
       #hud { position: fixed; inset: 16px; pointer-events: none; text-shadow: 0 1px 3px #000c; }
       #top { position: absolute; top: 0; left: 0; }
       #clock { font-size: 17px; }
@@ -100,7 +101,7 @@
   <body>
     <div id="edges"></div>
     <div id="winded"></div>
-    <div id="asleep"></div>
+    <div id="asleep" hidden></div>
     <div id="labels"></div>
     <div id="spyglass" hidden>
       <div id="target"></div>
@@ -142,7 +143,7 @@
       <p>WASD to walk · Shift to run · Move the mouse or use ← → to look around</p>
       <p>Click what the dot in the middle is on, when it opens into a ring · Esc to pause and get the cursor back</p>
       <p>K to look by dragging instead, with the cursor always showing</p>
-      <p>C to build a fire · R to rest, or sleep after dark · B to build, carry or set down a canoe</p>
+      <p>C to make camp (put out the fire or walk off to pack up) · R to rest, or sleep after dark · B to build, carry or set down a canoe</p>
       <p>V to survey with your spyglass · N for your compass, T to reset its distance counter · Q for your journal · M for your map</p>
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>

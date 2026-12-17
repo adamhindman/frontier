@@ -181,6 +181,15 @@ export class Debris {
     }
   }
 
+  // Lays out afresh what's within a radius of a spot, in tiles, when something
+  // has been put down there that it should keep clear of.
+  relay(x: number, y: number, radius: number) {
+    for (const [key, cell] of this.cells) {
+      const [cx, cy] = key.split(',').map(Number);
+      if (x + radius > cx * CELL && x - radius < (cx + 1) * CELL && y + radius > cy * CELL && y - radius < (cy + 1) * CELL) this.remove(key, cell);
+    }
+  }
+
   clear() { for (const [key, cell] of this.cells) this.remove(key, cell); }
 
   private remove(key: string, cell: Cell) {
