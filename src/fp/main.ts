@@ -177,7 +177,7 @@ function takeBearings(where: string, at: string | null) {
   const lines = bearings(player.x, player.y, places, at);
   if (!lines.length) return;
   const day = Math.floor(expedition.stats.daysTraveled) + 1;
-  if (sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`)) hud.say('You take your bearings. They’re under your map (M).');
+  sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`);
 }
 
 // From high ground you judge roughly where the ruins you're looking for lie,
