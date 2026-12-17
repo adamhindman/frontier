@@ -132,8 +132,6 @@ export function updateStats(
       const totalDays = stats.activeAction.durationDays;
       const realSecs = Math.max(Math.min(totalDays, 5), 1) * 1.5;
       gameDays = (delta * totalDays) / realSecs;
-    } else if (stats.activeAction?.id === 'build_canoe') {
-      gameDays *= 4;
     }
 
     // Wet condition: gained from heavy rain/thunderstorm exposure while

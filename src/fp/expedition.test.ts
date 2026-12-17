@@ -268,13 +268,16 @@ describe('Expedition', () => {
   });
 
   describe('canoes', () => {
-    it('builds one in the woods over most of a day', () => {
+    it('builds one in the woods over most of a day, which goes by in seconds', () => {
       const e = create(8);
       expect(e.canoeOption(forest.x, forest.y)).toBe('build');
       expect(e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0)).toBeNull();
-      const messages = run(e, forest, SECONDS_PER_DAY, () => !e.action);
+      let seconds = 0;
+      const messages = run(e, forest, SECONDS_PER_DAY, () => { seconds += 0.05; return !e.action; });
       expect(messages).toContain('The canoe is finished. Press B to carry it.');
-      expect(e.hour).toBeGreaterThan(15);
+      expect(e.hour).toBeCloseTo(16, 0);
+      expect(seconds).toBeGreaterThan(8);
+      expect(seconds).toBeLessThan(12);
       expect(e.canoes).toHaveLength(1);
       expect(e.canoeOption(forest.x, forest.y)).toBe('carry');
     });
@@ -298,7 +301,7 @@ describe('Expedition', () => {
     it('keeps the work done when stopped, and carries on from there', () => {
       const e = create(8);
       e.startCanoe(forest.x, forest.y, forest.x, forest.y, 0);
-      run(e, forest, 10);
+      run(e, forest, 4);
       e.cancelAction();
       const built = e.canoes[0].built;
       expect(built).toBeGreaterThan(0.05);

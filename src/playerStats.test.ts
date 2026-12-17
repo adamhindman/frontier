@@ -61,12 +61,12 @@ describe('updateStats movement', () => {
 describe('updateStats build action', () => {
   const building = (durationDays: number) => ({ id: 'build_canoe', label: 'Building canoe', durationDays, progressDays: 0 });
 
-  it('advances progressDays while building, four times as fast as the clock', () => {
+  it('advances progressDays while building, as the clock goes', () => {
     const stats = createStats();
     stats.daysTraveled = 12 / 24;
     stats.activeAction = building(1);
     updateStats(stats, SECONDS_PER_DAY / 24, 0, plainsBiome);
-    expect(stats.activeAction?.progressDays).toBeCloseTo(4 / 24, 4);
+    expect(stats.activeAction?.progressDays).toBeCloseTo(1 / 24, 4);
   });
 
   it('nulls the action when progressDays reaches durationDays', () => {

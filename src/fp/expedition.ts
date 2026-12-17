@@ -21,6 +21,8 @@ export const SECONDS_PER_DAY = 600;
 // The shared rest rule sleeps a night away in about two real seconds. Stretch
 // that so the sky turning overhead is worth watching.
 const REST_PACE = 0.35;
+// Building a canoe is a day's work, but you watch it go by like a rest.
+const CANOE_SECONDS = 10; // real seconds for a whole canoe
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const RUN_SPEED  = 1.9;
@@ -393,8 +395,11 @@ export class Expedition {
     const before = stats.activeAction;
     const startDays = stats.daysTraveled;
     // updateStats() converts real time using its own day length, except while
-    // resting, when it sets its own pace.
-    const ruleDelta = before?.id === 'rest' ? dt * REST_PACE : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
+    // resting, when it sets its own pace, and building a canoe, when the day
+    // speeds by.
+    const ruleDelta = before?.id === 'rest' ? dt * REST_PACE
+      : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
+      : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     updateStats(
       stats, ruleDelta, tilesMoved, biome, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe,
