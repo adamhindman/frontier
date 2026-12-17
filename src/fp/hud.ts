@@ -134,6 +134,10 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
+  // A notice gets out of the way of the journal or map when you open one, and
+  // comes back if you close it in time. A new one shows over either.
+  function setNoticeAside(aside: boolean) { $('notice').style.visibility = aside ? 'hidden' : ''; }
+
   return {
     say(text: string) {
       const el = document.createElement('div');
@@ -153,6 +157,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
       const { paddingLeft, paddingRight } = getComputedStyle(el);
       el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + 1}px`;
+      setNoticeAside(false);
       el.getAnimations().forEach(a => a.cancel());
       el.animate([
         { opacity: 0 },
@@ -220,10 +225,12 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     // The journal and the map take turns: opening one closes the other.
     toggleJournal() {
       $('journal').hidden = !$('journal').hidden;
+      setNoticeAside(!$('journal').hidden);
       if (!$('journal').hidden) $('map-panel').hidden = true;
     },
     toggleMap() {
       $('map-panel').hidden = !$('map-panel').hidden;
+      setNoticeAside(!$('map-panel').hidden);
       if ($('map-panel').hidden) return;
       $('journal').hidden = true;
       map.centre();

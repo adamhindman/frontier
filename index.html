@@ -7,7 +7,9 @@
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       [hidden] { display: none !important; }
-      body { overflow: hidden; background: #000; font: 14px/1.5 ui-monospace, Menlo, monospace; color: #fff; }
+      body { overflow: hidden; background: #000; font: 500 17px/1.4 Alegreya, Georgia, serif; font-variant-numeric: lining-nums; color: #fff; }
+      /* Titles, in the letters of Roman inscriptions. See src/fp/fonts.ts. */
+      h1, h2, .letter summary, #clock { font-family: Cinzel, Alegreya, Georgia, serif; font-weight: 600; letter-spacing: 0.03em; }
       canvas { display: block; cursor: grab; touch-action: none; }
       canvas.dragging { cursor: grabbing; }
       canvas.over-pin { cursor: pointer; }
@@ -33,22 +35,22 @@
       #hud button.unavailable { color: #fff7; }
       #menu { position: absolute; top: 0; right: 0; display: flex; gap: 8px; }
       #journal { position: absolute; top: 56px; right: 0; width: 400px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
-      #journal h2 { font-size: 13px; font-weight: 400; color: #ffd98a; }
+      #journal h2 { font-size: 15px; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
       #places { display: grid; gap: 8px; }
       #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
       #map:active { cursor: grabbing; }
-      #bearings-section summary { font-size: 13px; color: #ffd98a; cursor: pointer; }
-      #bearings { margin-top: 8px; display: grid; gap: 6px; font: italic 14px/1.45 Georgia, serif; color: #f1e8d4; }
+      #bearings-section summary { font-size: 16px; color: #ffd98a; cursor: pointer; }
+      #bearings { margin-top: 8px; display: grid; gap: 6px; font-style: italic; font-weight: 400; color: #f1e8d4; }
       #letters { display: grid; gap: 8px; }
-      .letter { padding: 12px 16px; background: #e9dcc0; color: #3a2c1c; font: 15px/1.5 Georgia, serif; text-shadow: none; border-radius: 3px; }
+      .letter { padding: 12px 16px; background: #e9dcc0; color: #3a2c1c; font-size: 18px; font-weight: 400; text-shadow: none; border-radius: 3px; }
       .letter p { margin-top: 10px; }
-      .letter summary { cursor: pointer; font-style: italic; }
+      .letter summary { cursor: pointer; font-size: 15px; }
       .letter .unread { color: #8a7a60; font-style: italic; }
       .letter .struck { text-decoration: line-through; text-decoration-thickness: 1px; opacity: 0.6; }
-      .letter .carvings { font-size: 13px; color: #6b5a40; }
+      .letter .carvings { font-size: 16px; color: #6b5a40; }
       .letter:not([open]) { opacity: 0.8; }
       #compass { position: absolute; left: 50%; bottom: -8px; width: 210px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; }
       #compass svg { width: 100%; filter: drop-shadow(0 3px 8px #000a); }
@@ -58,7 +60,7 @@
       #compass line { stroke: #3a2c1c; stroke-width: 1.5; }
       #compass path { fill: #6b5f50; }
       #compass path.needle { fill: #b3261e; }
-      #compass text { font: 600 20px Georgia, serif; fill: #3a2c1c; text-anchor: middle; }
+      #compass text { font: 600 20px Cinzel, Georgia, serif; fill: #3a2c1c; text-anchor: middle; }
       #compass text.minor { font-size: 12px; }
       #compass text.north { fill: #b3261e; }
       #compass .sight { fill: #ffd98a; stroke: #3a2c1c; stroke-width: 1; }
@@ -72,13 +74,14 @@
       #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
       #centre { position: absolute; bottom: max(18%, 264px); left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
-      #messages { display: grid; gap: 4px; font-size: 16px; }
+      #messages { display: grid; gap: 4px; font-size: 20px; }
       #action { display: grid; gap: 6px; min-width: 260px; }
-      #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(600px, 92vw); padding: 12px 20px 14px; border-radius: 12px; background: #000a; text-align: center; opacity: 0; }
-      #notice h2 { font-size: 18px; font-weight: 600; }
-      #notice p { margin-top: 4px; text-wrap: balance; }
+      #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, 92vw); padding: 14px 24px 16px; font-size: 18px; border-radius: 12px; background: #000a; text-align: center; opacity: 0; }
+      #notice h2 { font-size: 22px; }
+      #notice p { margin-top: 6px; text-wrap: balance; }
       .cover { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #0007; }
-      .cover h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+      .cover { font-size: 18px; }
+      .cover h1 { font-size: 34px; margin-bottom: 8px; }
       #start { cursor: pointer; }
       #start:has(~ #modal:not([hidden])) { visibility: hidden; }
       #death, #modal { background: #000c; gap: 14px; }
@@ -89,7 +92,7 @@
       #modal-input { font: inherit; color: inherit; padding: 10px 14px; width: 280px; border: 1px solid #fff5; border-radius: 6px; background: #0006; }
       button { font: inherit; color: inherit; padding: 10px 28px; border: 1px solid #fff5; border-radius: 6px; background: #fff1; cursor: pointer; }
       button:hover { background: #fff3; }
-      #debug { margin-top: 24px; opacity: 0.7; white-space: pre; }
+      #debug { margin-top: 24px; opacity: 0.7; white-space: pre; font: 13px/1.5 ui-monospace, Menlo, monospace; }
     </style>
   </head>
   <body>

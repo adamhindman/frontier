@@ -127,7 +127,7 @@ export class SketchMap {
     }
 
     // A ? about where you made out ruins from high ground, until you've seen them properly.
-    ctx.font = 'bold 15px Georgia, serif';
+    ctx.font = 'bold 17px Alegreya, Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
@@ -139,7 +139,6 @@ export class SketchMap {
     ctx.textAlign = 'left';
 
     // Places you know.
-    ctx.font = 'italic 12px Georgia, serif';
     for (const p of places) {
       const [sx, sy] = toScreen(p.tileX, p.tileY);
       if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;
@@ -163,7 +162,7 @@ export class SketchMap {
       }
       if (p.id.startsWith('pin_')) continue; // pins go by colour alone
       const written = p.id === 'capital' || p.id.startsWith('ruins_');
-      this.label(p.id === 'start' ? 'where you began' : p.name, sx, sy, written ? HAND : 'italic 12px Georgia, serif');
+      this.label(p.id === 'start' ? 'where you began' : p.name, sx, sy, written ? HAND : 'italic 14px Alegreya, Georgia, serif');
     }
 
     // Stops on the way you've come up to: a diamond, filled once touched.
@@ -326,7 +325,7 @@ export class SketchMap {
     ctx.fillStyle = INK;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.5;
-    ctx.font = '12px Georgia, serif';
+    ctx.font = '14px Alegreya, Georgia, serif';
     ctx.textAlign = 'center';
     ctx.beginPath();
     ctx.moveTo(width - 18, 30); ctx.lineTo(width - 18, 12);

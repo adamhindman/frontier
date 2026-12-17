@@ -11,6 +11,7 @@
 // near=bridge, causeway or stones starts before the nearest of those on a road.
 // To see every landmark, open landmarks.html.
 
+import './fonts';
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
