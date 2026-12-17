@@ -53,6 +53,7 @@ describe('Expedition', () => {
     e.fires[0].burnDays = 0;
     expect(run(e, plains, 0.1)).not.toContain('A campfire has burned out.');
     expect(e.fires).toHaveLength(0);
+    expect(e.ashes).toEqual([fire]);
   });
 
   it('can be put out, which leaves cold ashes until a fire is built on them again', () => {

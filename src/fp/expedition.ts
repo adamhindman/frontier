@@ -42,7 +42,7 @@ export interface Campfire {
   burnDays: number;
 }
 
-// What's left of a campfire you put out: cold, charred wood. In tiles.
+// What's left of a campfire put out or burned out: cold, charred wood. In tiles.
 export interface Ashes { x: number; y: number }
 const MOST_ASHES = 100;      // the oldest are forgotten after this many
 const ON_ASHES = 0.15;       // tiles: a new fire this near old ashes is built on them
@@ -339,7 +339,7 @@ export class Expedition {
     const days = stats.daysTraveled - startDays;
     for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
     // Fires burn out quietly.
-    this.fires = this.fires.filter(f => f.litDays === null || f.litDays < f.burnDays);
+    for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.douse(f);
 
     if (before && !stats.activeAction && !this.dead) {
       if (before.id === 'build_canoe' && this.building) {
