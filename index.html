@@ -142,7 +142,7 @@
       <div id="notice" role="status"></div>
     </div>
     <div id="start" class="cover">
-      <h1>Click to explore</h1>
+      <h1>Loading…</h1>
       <p>WASD to walk · Shift to run · Move the mouse or use ← → to look around</p>
       <p>Click what the dot in the middle is on, when it opens into a ring · Esc to pause and get the cursor back</p>
       <p>K to look by dragging instead, with the cursor always showing</p>
@@ -151,6 +151,10 @@
       <p>P to pause and use the tuning panel · F to fly (Space up, C down)</p>
       <div id="debug"></div>
     </div>
+    <script>
+      // A click before the game has loaded counts: main.ts looks for this when it's ready.
+      document.getElementById('start').addEventListener('click', e => { e.currentTarget.dataset.clicked = ''; }, { once: true });
+    </script>
     <div id="death" class="cover" hidden>
       <h1>You have perished.</h1>
       <p id="epitaph"></p>

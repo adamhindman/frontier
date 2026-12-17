@@ -811,7 +811,8 @@ function setPaused(on: boolean) {
   keys.clear();
   persist();
 }
-overlay.addEventListener('click', () => {
+overlay.addEventListener('click', begin);
+function begin() {
   setPaused(false);
   if (!save && !introShown) {
     introShown = true;
@@ -821,7 +822,7 @@ overlay.addEventListener('click', () => {
       'It’s only a rough guide: expect to search. Head out by compass (N), climb to high ground and look around with your spyglass (V). The compass also counts the miles you walk; press T at each landmark to start again from zero.',
     ]);
   }
-});
+}
 let introShown = false;
 
 // --- New game ---
@@ -857,6 +858,7 @@ function look(e: MouseEvent, sensitivity: number) {
 }
 let freeMouse = !view.requestPointerLock || matchMedia('(pointer: coarse)').matches; // dragging, by choice or for want of a mouse
 let freedAt = -Infinity; // when Esc last took the mouse back
+let capturePending = false;
 const isCaptured = () => document.pointerLockElement === view;
 const wantsCapture = () => !freeMouse && !isPaused() && !hud.isPanelOpen();
 
@@ -864,8 +866,12 @@ const wantsCapture = () => !freeMouse && !isPaused() && !hud.isPanelOpen();
 // from a key or click: browsers won't capture the mouse otherwise.
 function syncMouse(clicked = false) {
   if (!wantsCapture()) { if (document.pointerLockElement) document.exitPointerLock(); return; }
-  if (isCaptured()) return;
-  const capture = async () => { if (wantsCapture() && !isCaptured()) await view.requestPointerLock(); };
+  if (isCaptured() || capturePending) return; // asking twice can make the browser let go again, which reads as Esc
+  const capture = async () => {
+    if (!wantsCapture() || isCaptured()) return;
+    capturePending = true;
+    try { await view.requestPointerLock(); } finally { capturePending = false; }
+  };
   // Browsers refuse for about a second after Esc, so try once more after that.
   capture().catch(() => setTimeout(() => capture().catch(() => {
     if (!clicked) { hud.say('Click to look around.'); return; }
@@ -901,7 +907,7 @@ function updateReticle(now: number) {
 
 let capturing = false; // this press is only to capture the mouse
 view.addEventListener('pointerdown', e => {
-  capturing = wantsCapture() && !isCaptured();
+  capturing = wantsCapture() && (!isCaptured() || capturePending);
   if (capturing) { syncMouse(true); return; }
   if (isCaptured()) return;
   view.setPointerCapture(e.pointerId);
@@ -1373,3 +1379,5 @@ trees.update(player.x, player.y, Infinity);
 debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, Infinity);
 updateGrass(0, Infinity);
 requestAnimationFrame(tick);
+overlay.querySelector('h1')!.textContent = 'Click to explore';
+if ('clicked' in overlay.dataset && !autorun) begin(); // you clicked while it was still loading
