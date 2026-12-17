@@ -56,8 +56,8 @@ export interface Place extends MapPin {
   label?: string;  // what you call it once you've seen it, if something about it stands out
 }
 
-// Stops you've come up to (seen: marked on the map) and touched (marked: the
-// directions to them struck through), by id.
+// Stops you've come up to (seen: sketched on the map, the directions to them
+// struck through) and touched (marked: filled in on the map), by id.
 export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]; stops?: { seen: string[]; marked: string[] } }
 
 // A stop on the way that you know of from the directions.
@@ -66,8 +66,8 @@ export interface KnownStop { id: string; name: string; words: string; x: number;
 // Directions to the next place. Title and wording use the names you've given.
 // Directions from ruins are pieced together from carvings found there: `found`
 // of `total`, with a gap in `text` for each one not yet read.
-// `struck`: how many stages from the start you've followed, to the last stop
-// you've touched.
+// `struck`: how many stages from the start are behind you: all those up to the
+// furthest stop on your map, whether or not you came by the ones before it.
 export interface Letter { title: string; text: string[]; isDone: boolean; struck: number; carvings?: { found: number; total: number; at: string } }
 
 // What reaching a place on the quest comes to.
@@ -219,7 +219,7 @@ export class Journey {
     const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
     const title = isDone ? `To ${to.name}` : isCapital ? 'To the capital' : leg ? 'To the next ruins' : 'To the first ruins';
     const stops = this.routes[leg]?.stops ?? [];
-    const struck = isDone ? this.stages(leg).length : stops.reduce((n, s, k) => this.marked.has(s.id) ? k + 1 : n, 0);
+    const struck = isDone ? this.stages(leg).length : stops.reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
     if (!leg) return { title, text: this.stages(0), isDone, struck };
     const at = `ruins_${leg - 1}`, total = this.carvings(at);
     return {
@@ -281,14 +281,15 @@ export class Journey {
     return null;
   }
 
-  // Notes that you've come up to a stop: true the first time.
+  // Notes that you've come up to a stop, which strikes out the directions that
+  // far: true the first time.
   see(id: string): boolean {
     if (this.seen.has(id)) return false;
     this.seen.add(id);
     return true;
   }
 
-  // Touches a stop: the directions to it are struck through. True the first time.
+  // Touches a stop, filling it in on the map. True the first time.
   mark(id: string): boolean {
     this.seen.add(id);
     if (this.marked.has(id)) return false;

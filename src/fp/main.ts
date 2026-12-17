@@ -521,15 +521,14 @@ function noticeStops(now: number) {
   stopsCheckedAt = now;
   const stop = journey.stopAt(player.x, player.y, isWater);
   if (stop && journey.see(stop.id)) {
-    hud.say(`You’ve come to ${stop.name}, ${stop.words}. You sketch it on your map.`);
-    hud.say(stop.natural && stop.natural !== 'bridge' ? `Click the ${stop.natural === 'lake' ? 'water' : 'ground'} to mark how far you’ve come.` : 'Click it to mark how far you’ve come.');
+    hud.say(`You’ve come to ${stop.name}, ${stop.words}. You sketch it on your map and strike out the directions this far.`);
     persist();
   }
 }
 
 function touchStop(stop: { id: string; name: string }) {
   if (!journey.mark(stop.id)) { hud.say(`You’ve marked ${stop.name} already.`); return; }
-  hud.say(`You mark ${stop.name} on your map and strike out the directions this far.`);
+  hud.say(`You mark ${stop.name} on your map.`);
   persist();
 }
 

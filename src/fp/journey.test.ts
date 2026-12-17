@@ -213,7 +213,7 @@ describe('Journey', () => {
       expect(journey.knownStops.filter(s => s.leg === 1).map(s => s.stage)).toEqual(journey.routes[1]!.stops.length ? [0] : []);
     });
 
-    it('finds the stop you stand at, and strikes out the directions up to the last one touched', () => {
+    it('finds the stop you stand at, and strikes out the directions up to the furthest one on your map', () => {
       const { journey } = create();
       const stops = journey.knownStops.filter(s => s.leg === 0);
       const last = stops[stops.length - 1], water = () => true;
@@ -223,12 +223,13 @@ describe('Journey', () => {
       expect(journey.see(last.id)).toBe(true);
       expect(journey.see(last.id)).toBe(false);
       expect(journey.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, false]]);
-      expect(journey.letters[0].struck).toBe(0);
+      expect(journey.letters[0].struck).toBe(last.stage + 1); // those before it too, though you never saw them
       expect(journey.mark(last.id)).toBe(true);
       expect(journey.mark(last.id)).toBe(false);
-      expect(journey.letters[0].struck).toBe(last.stage + 1);
       const loaded = create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
       expect(loaded.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, true]]);
+      expect(loaded.letters[0].struck).toBe(last.stage + 1);
+      loaded.see(stops[0].id); // going back to an earlier one changes nothing
       expect(loaded.letters[0].struck).toBe(last.stage + 1);
     });
 
