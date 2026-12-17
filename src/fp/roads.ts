@@ -206,6 +206,13 @@ export class Roads {
     return this.at(x, y, HALF_WIDTH + 0.2).some(on => this.kept(on.road, on.along) > 0.15);
   }
 
+  // How much can grow at a spot, 0 to 1: less on a road the more of it is left,
+  // though grass always finds its way up between the stones here and there.
+  growth(x: number, y: number): number {
+    const on = this.at(x, y, HALF_WIDTH);
+    return on.length ? 1 - Math.min(0.88, 1.6 * Math.max(...on.map(o => this.kept(o.road, o.along)))) : 1;
+  }
+
   private isDeadEnd(end: RoadEnd): boolean { return end.dead ?? this.meeting(end).dead; }
 
   // What comes together at an end of the network.

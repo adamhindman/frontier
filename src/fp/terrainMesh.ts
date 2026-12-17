@@ -232,7 +232,8 @@ export class TerrainMesh {
     this.group.add(group);
   }
 
-  private groundColor(s: TerrainSample): THREE.Color {
+  // The ground's colour, before light and fine detail. The same object each time: copy it to keep it.
+  groundColor(s: TerrainSample): THREE.Color {
     const c = this.color;
     if (s.wet > 0) return c.copy(BED_COLOR);
     // The colour of the land a little either side, in moisture and height,

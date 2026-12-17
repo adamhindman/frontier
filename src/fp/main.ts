@@ -20,6 +20,7 @@ import type { WeatherEvent, WeatherType } from '../weather';
 import { createTerrain, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
+import { Grass, grassTuning } from './grass';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
 import { Expedition } from './expedition';
 import { WeatherFx } from './weatherFx';
@@ -73,6 +74,7 @@ const settings = {
   weather: params.get('weather') ?? 'natural',
   fov: 70,
   trees: true,
+  grass: true,
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -129,6 +131,10 @@ const journey = new Journey(
 const { roads } = journey;
 const roadModels = new RoadModels(terrain, roads);
 scene.add(roadModels.group);
+const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
+  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : roads.growth(x, y));
+scene.add(grass.group);
+solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
@@ -759,7 +765,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); grass.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -772,6 +778,9 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
   .onChange(applyWeatherSetting);
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
+gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
+gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
+gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
 const woods = gui.addFolder('Woods').close();
 const regrow = () => trees.clear();
 woods.add(treeTuning, 'standSize', 5, 400, 5).name('stand size (tiles)').onFinishChange(regrow);
@@ -977,6 +986,17 @@ function updateDebug() {
     `seed ${seed} · ${Math.round(fps)} fps · ${renderer.info.render.triangles.toLocaleString()} triangles`;
 }
 
+// Grass around you, flattened underfoot, and none through campfires or canoes.
+function updateGrass(wind: number, budgetMs: number) {
+  const m = settings.metresPerTile;
+  const bare = [...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 0.7 }));
+  for (const c of expedition.canoes) for (const along of [-1.8, -0.9, 0, 0.9, 1.8]) {
+    bare.push({ x: c.x * m - Math.sin(c.heading) * along, z: c.y * m - Math.cos(c.heading) * along, r: 0.6 });
+  }
+  grass.update(player.x, player.y, m, settings.verticalScale, budgetMs,
+    new THREE.Vector3(player.x * m, player.eye - EYE_HEIGHT, player.y * m), bare, Math.min(1, 0.15 + wind));
+}
+
 let last = performance.now(), clock = 0, surveyedAt = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);
@@ -1038,13 +1058,15 @@ function tick(now: number) {
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
   if (now - heardAt > 250) { heardAt = now; listen(); }
   const i = weather.intensity;
+  const wind = ({ overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i } as Record<string, number>)[weather.type] ?? 0;
+  if (settings.grass) updateGrass(wind, 3);
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
   sound.update(dt, {
     ...heard,
     paused: isPaused() || dead,
     altitude: here.height * settings.verticalScale + (player.fly ? player.eye - floorHeight(player.x, player.y).eye : 0),
-    wind: { overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i }[weather.type as string] ?? 0,
+    wind,
     rain: weather.type === 'rain' ? i / 3 : weather.type === 'thunderstorm' ? Math.min(1, i / 3 + 0.2) : 0,
     storm: weather.type === 'thunderstorm',
     flash: weatherFx.sky.flash,
@@ -1095,4 +1117,5 @@ player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.me
 player.eye = floorHeight(player.x, player.y).eye + num('fly', 0);
 ground.update(player.x, player.y, Infinity);
 trees.update(player.x, player.y, Infinity);
+updateGrass(0, Infinity);
 requestAnimationFrame(tick);

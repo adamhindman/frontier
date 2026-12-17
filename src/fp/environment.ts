@@ -77,6 +77,48 @@ export function createModelMaterial(skylight = 1, isLandmark = false): THREE.Mat
   return mat;
 }
 
+// Grass and other small plants (grass.ts), drawn as instances. They shrink away
+// to nothing towards uReach metres, some sooner than others, and wherever
+// something lies on the ground (uBare: x, z and radius); bow in the wind, in
+// gusts you can see cross a meadow; and lean away from your feet.
+export const MOST_BARE = 12;
+export const plantUniforms = {
+  uReach: { value: 55 },
+  uWind:  { value: 0.15 },
+  uFeet:  { value: new THREE.Vector3() },
+  uBare:  { value: Array.from({ length: MOST_BARE }, () => new THREE.Vector3()) },
+};
+export function createPlantMaterial(): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  mat.onBeforeCompile = shader => {
+    addHorizonFog(shader);
+    Object.assign(shader.uniforms, plantUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float uTime, uReach, uWind; uniform vec3 uFeet, uBare[${MOST_BARE}];`)
+      .replace('#include <project_vertex>', `
+        vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float edge = uReach * mix(0.4, 1.0, fract(float(gl_InstanceID) * 0.61803));
+        float grown = 1.0 - smoothstep(edge * 0.8, edge, distance(root.xz, cameraPosition.xz));
+        for (int i = 0; i < ${MOST_BARE}; i++) if (uBare[i].z > 0.0) grown *= smoothstep(uBare[i].z, uBare[i].z + 0.3, distance(root.xz, uBare[i].xy));
+        vec4 standing = modelMatrix * instanceMatrix * vec4(transformed * grown, 1.0);
+        float bend = max(0.0, standing.y - root.y);
+        float gust = 0.5 + 0.5 * sin(uTime * 1.6 - dot(root.xz, vec2(0.21, 0.09)) + 1.5 * sin(dot(root.xz, vec2(-0.05, 0.11))));
+        float flutter = sin(uTime * 5.0 + root.x * 3.1 + root.z * 4.7);
+        standing.xz += vec2(0.85, 0.35) * bend * (uWind * (0.3 + gust) + flutter * (0.03 + uWind * 0.08));
+        vec2 aside = root.xz - uFeet.xz;
+        float trodden = (1.0 - smoothstep(0.15, 0.65, length(aside))) * step(abs(root.y - uFeet.y), 1.0) * bend;
+        standing.xz += normalize(aside + 0.001) * trodden * 0.8;
+        standing.y -= trodden * 0.6;
+        vec4 mvPosition = viewMatrix * standing;
+        gl_Position = projectionMatrix * mvPosition;`);
+    // Both sides of a leaf are lit from above, like the ground.
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  return mat;
+}
+
 const BILLBOARD_FOG = /* glsl */`
   uniform float uFogDensity; varying float vDepth;
   float fogged() { return 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth); }`;

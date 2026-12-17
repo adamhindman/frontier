@@ -28,9 +28,13 @@ function over(b: Block, x: number, z: number, margin: number): boolean {
 
 export class Solids {
   private entries = new Map<string, Entry>();
+  /** Told of anything new: where it is and how far it spreads. */
+  onAdd: (x: number, z: number, radius: number) => void = () => {};
 
   add(id: string, x: number, z: number, blocks: Block[]) {
-    this.entries.set(id, { blocks, x, z, radius: Math.max(0, ...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d))) });
+    const radius = Math.max(0, ...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d)));
+    this.entries.set(id, { blocks, x, z, radius });
+    this.onAdd(x, z, radius);
   }
   remove(id: string) { this.entries.delete(id); }
 
@@ -47,6 +51,12 @@ export class Solids {
     for (const b of this.near(x, z)) {
       if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
     }
+    return false;
+  }
+
+  // Whether something stands on the ground here, or so low over it that nothing would grow.
+  covers(x: number, z: number, ground: number): boolean {
+    for (const b of this.near(x, z)) if (b.y1 > ground && b.y0 < ground + 0.6 && over(b, x, z, 0.08)) return true;
     return false;
   }
 
