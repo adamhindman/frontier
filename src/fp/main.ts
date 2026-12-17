@@ -30,6 +30,7 @@ import { CampModel } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
+import { Climb } from './climb';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival, type Place } from './journey';
 import { randomRuinName } from '../ruins';
@@ -1005,11 +1006,27 @@ const groundPoint = (x: number, y: number) => new THREE.Vector3(
 // --- Loop ---
 const held = (...codes: string[]) => (codes.some(c => keys.has(c)) ? 1 : 0);
 
+let climb: Climb | null = null; // out of the water onto stonework, while it lasts
+let justClimbed = false; // till you let go of the keys that brought you, or you'd walk straight off the far side
+
+// Starts you climbing, if you're in the water heading for stones you can climb.
+function climbOut(heading: { x: number; y: number }) {
+  const m = settings.metresPerTile, vs = settings.verticalScale, s = terrain.sample(player.x, player.y);
+  const speed = Math.hypot(heading.x, heading.y);
+  if (!speed || player.fly || s.wet <= 0 || onStone(player.x, player.y)) return;
+  const spot = solids.ledge(player.x * m, player.y * m, heading.x / speed, heading.y / speed, player.feet, s.waterLevel * vs);
+  if (!spot) return;
+  climb = new Climb({ x: player.x, y: player.y, eye: player.eye }, { x: spot.x / m, y: spot.z / m, eye: spot.top + EYE_HEIGHT });
+  velocity.x = velocity.y = drift.x = drift.y = 0;
+  sound.stroke(); // the splash
+}
+
 function move(dt: number) {
   // A key still held from before you lay down or went under doesn't move you.
-  const still = isHelpless();
-  const forward = still ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
-  const strafe  = still ? 0 : held('KeyD') - held('KeyA');
+  const still = isHelpless() || climb !== null;
+  if (!climb && !held('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'KeyD')) justClimbed = false;
+  const forward = still || justClimbed ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
+  const strafe  = still || justClimbed ? 0 : held('KeyD') - held('KeyA');
   const from = { x: player.x, y: player.y };
   let rise = 0, running = false;
   const paddling = !player.fly && expedition.hasCanoe && terrain.sample(player.x, player.y).wet > 0 && !onStone(player.x, player.y);
@@ -1088,12 +1105,13 @@ function move(dt: number) {
     else { v.x = 0; v.y = 0; }
   };
   if (!paddling) go(velocity); // the canoe has moved you already
+  if (!paddling && !climb) climbOut(want);
   const own = Math.hypot(player.x - from.x, player.y - from.y); // tiles, by your own effort or the canoe's way
 
   // Out of your depth, the current takes you with it. Not while you're busy.
   {
     const m = settings.metresPerTile, here = terrain.sample(player.x, player.y);
-    const onFoot = !paddling && !player.fly && here.wet > 0 && !expedition.action && !onStone(player.x, player.y);
+    const onFoot = !paddling && !player.fly && here.wet > 0 && !expedition.action && !climb && !onStone(player.x, player.y);
     const lost = onFoot ? footingLost((here.waterLevel - here.height) * settings.verticalScale) : 0;
     const c = lost ? currentAt(terrain, player.x, player.y, settings.walkSpeed, m, settings.verticalScale) : { x: 0, y: 0 };
     const catching = 1 - Math.exp(-dt * 3);
@@ -1111,6 +1129,14 @@ function move(dt: number) {
       }), 0, 1);
       if (struggle >= 1) goUnder();
     }
+  }
+
+  if (climb) {
+    const at = climb.update(dt);
+    player.x = at.x; player.y = at.y; player.eye = at.eye;
+    player.feet = at.eye - EYE_HEIGHT;
+    struggle *= Math.exp(-dt * 5); // out of the river's grip
+    if (climb.done) { climb = null; justClimbed = true; sound.footstep('stone', 1); }
   }
 
   if (paddling) {
@@ -1149,8 +1175,10 @@ function move(dt: number) {
     player.eye = Math.max(player.eye, floor);
     player.feet = player.eye - EYE_HEIGHT;
   } else {
-    player.feet = floor - EYE_HEIGHT;
-    player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
+    if (!climb) {
+      player.feet = floor - EYE_HEIGHT;
+      player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
+    }
     const tilesMoved = own; // being carried along doesn't tire you
     // No time passes while you're still lying down to sleep, or out cold: sweepUnder() sees to that.
     expedition.update(swept || repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
@@ -1240,6 +1268,7 @@ function tick(now: number) {
   camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
   settle(dt);
+  if (climb) { camera.rotation.x -= climb.stoop * 0.35; camera.rotation.z += climb.stoop * 0.07; }
   {
     // Struggling, you bob lower and lower, till the water closes over you.
     const sinking = swept ? (swept.ashore ? 0 : 0.6 + repose.lids) : struggle ** 1.5 * (0.4 + 0.35 * Math.sin(clock * 2.6));
@@ -1250,7 +1279,7 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || swept || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
+    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());

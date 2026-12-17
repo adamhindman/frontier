@@ -6,9 +6,9 @@ const fit: Swim = { current: 1, lost: 1, energy: 100, warmth: 90, storm: false }
 const secondsToGoUnder = (s: Partial<Swim>) => { const rate = struggling({ ...fit, ...s }); return rate > 0 ? 1 / rate : Infinity; };
 
 describe('struggling', () => {
-  it('takes about 20 seconds in water at walking speed, and 8 in the worst rapids', () => {
-    expect(secondsToGoUnder({})).toBeCloseTo(22, 0);
-    expect(secondsToGoUnder({ current: 1.65 })).toBeCloseTo(7.7, 0);
+  it('takes about 7 seconds in water at walking speed, and 2.5 in the worst rapids', () => {
+    expect(secondsToGoUnder({})).toBeCloseTo(7.3, 0);
+    expect(secondsToGoUnder({ current: 1.65 })).toBeCloseTo(2.6, 0);
   });
 
   it('never happens in lakes and level rivers, however weak you are', () => {
@@ -18,7 +18,7 @@ describe('struggling', () => {
   it('comes sooner when you are tired, cold or in a storm', () => {
     for (const worse of [{ energy: 5 }, { warmth: 15 }, { storm: true }]) expect(secondsToGoUnder(worse)).toBeLessThan(secondsToGoUnder({}) * 0.75);
     expect(secondsToGoUnder({ current: 0.6 })).toBe(Infinity);
-    expect(secondsToGoUnder({ current: 0.6, energy: 5 })).toBeLessThan(60);
+    expect(secondsToGoUnder({ current: 0.6, energy: 5 })).toBeLessThan(20);
   });
 
   it('eases off in calm water, and faster with your feet on the ground', () => {

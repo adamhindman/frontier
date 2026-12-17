@@ -172,7 +172,7 @@ export class Crossings {
         mesh = meshOf(stones, randomFrom(crossing.id), this.material);
         this.group.add(mesh);
         const mx = (crossing.a.x + crossing.b.x) / 2 * metresPerTile, mz = (crossing.a.y + crossing.b.y) / 2 * metresPerTile;
-        this.solids.add(crossing.id, mx, mz, solid);
+        this.solids.add(crossing.id, mx, mz, solid, stones);
       }
       this.cells.set(`${cx},${cy}`, { crossing, mesh });
     }

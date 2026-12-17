@@ -159,7 +159,7 @@ export class RoadCrossings {
         : (blocks => ({ solid: blocks, stones: blocks }))(c.kind === 'bridge' ? bridgeBlocks(c, metresPerTile, surface, ground).blocks : causewayBlocks(c, metresPerTile, surface, ground));
       const mesh = meshOf(stones, randomFrom(`${c.id}:look`), this.material);
       this.group.add(mesh);
-      this.solids.add(c.id, (c.a.x + c.b.x) / 2 * metresPerTile, (c.a.y + c.b.y) / 2 * metresPerTile, solid);
+      this.solids.add(c.id, (c.a.x + c.b.x) / 2 * metresPerTile, (c.a.y + c.b.y) / 2 * metresPerTile, solid, c.kind === 'stones' ? stones : []);
       this.built.set(c.id, { crossing: c, mesh });
     }
   }

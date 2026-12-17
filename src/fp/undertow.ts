@@ -15,7 +15,7 @@ export interface Swim {
 
 const SAFE = 0.65;        // walking speeds: a current you can swim in for ever, when fit
 const SAFE_WEAK = 0.45;   // and when you're worn out or frozen. Level rivers, at 0.22, are always safe.
-const BUILD = 0.13;       // per second, for each walking speed over that: about 20 s at walking speed, 8 s in the worst rapids
+const BUILD = 0.39;       // per second, for each walking speed over that: about 7 s at walking speed, 2.5 s in the worst rapids
 const EASE = 0.07, EASE_ASHORE = 0.3; // per second
 
 // How fast your struggle changes, per second.
