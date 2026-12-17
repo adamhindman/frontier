@@ -192,9 +192,29 @@ describe('Expedition', () => {
 
   it('wades slower the deeper the water', () => {
     expect(wadingPace(0.1)).toBeGreaterThan(wadingPace(0.6));
-    expect(wadingPace(0.6)).toBeGreaterThan(wadingPace(1.5));
     expect(wadingPace(0)).toBeLessThan(1);
-    expect(wadingPace(5)).toBeGreaterThan(0);
+    expect(wadingPace(5)).toBe(0.5);
+  });
+
+  it('crosses a river at half walking pace, whatever the slope of its bed', () => {
+    const e = create(), deep = find(s => s.wet > 0.5 && s.waterLevel - s.height > 1);
+    const walk = e.travel(plains.x, plains.y, 0, false).speed;
+    for (const rise of [-1, 0, 1]) expect(e.travel(deep.x, deep.y, rise, false).speed).toBeCloseTo(walk / 2);
+  });
+
+  it('chills you for hours after a swim, until a fire dries you', () => {
+    const warmthAfter = (swim: boolean, fire = false) => {
+      const e = create(10);
+      if (swim) run(e, river, 10); else run(e, plains, 10);
+      e.stats.warmth = 80;
+      if (fire) e.fires.push({ ...plains, litDays: 0, burnDays: 1 });
+      run(e, plains, SECONDS_PER_DAY * 3 / 24);
+      return { warmth: e.stats.warmth, wet: e.stats.wetPenalty };
+    };
+    const dry = warmthAfter(false), wet = warmthAfter(true), dried = warmthAfter(true, true);
+    expect(dry.warmth - wet.warmth).toBeGreaterThan(5);
+    expect(wet.wet).toBeGreaterThan(5);
+    expect(dried.wet).toBe(0);
   });
 
   it('only runs while there is energy', () => {

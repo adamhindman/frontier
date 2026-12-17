@@ -25,7 +25,7 @@ export interface PlayerStats {
   artifacts: string[];   // ids of ruin artifacts found (see artifacts.ts); one per ruin, no duplicates
   worklightLantern: number; // 1 when owned; lets you survey at night
   worklightOn: boolean;     // the lantern is lit
-  wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10, or 20 in a blizzard)
+  wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard)
   wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
 }
 
@@ -92,9 +92,10 @@ const WARMTH_HEALTH_DRAIN_PER_DAY = 400;
 // by standing in water outside a canoe. Subtracts from perceived
 // ambient temperature (not the air itself — you just feel colder).
 const WET_WALK_EXPOSURE_HOURS = 2;
-const WET_PENALTY_DEFAULT  = 10; // °F, normal wet penalty
+const WET_PENALTY_DEFAULT  = 10; // °F, wet from rain
+const WET_PENALTY_SOAKED   = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
 const WET_PENALTY_BLIZZARD = 20; // °F, pinned while a blizzard is active and you're wet
-const WET_DRY_DECAY_PER_HOUR_F = 2.5; // dry weather: gradual, ~4 hours from 10
+const WET_DRY_DECAY_PER_HOUR_F = 2.5; // dry weather: gradual, ~4 hours from 10, ~8 from 20
 const WET_FIRE_DRY_HOURS = 1; // campfire/shelter: full dry from the worst case (20) in ~1 hour, regardless of outside weather
 
 export function updateStats(
@@ -152,7 +153,7 @@ export function updateStats(
         stats.wetHoursExposure = 0;
       }
       if (unprotectedInWater) {
-        stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_DEFAULT);
+        stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_SOAKED);
       }
       if (stats.wetPenalty > 0) {
         const isBlizzard = resolvedWeather?.type === 'blizzard';

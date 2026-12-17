@@ -30,10 +30,11 @@ const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
 const CANOE_TIMBER = 3;          // biome timber needed to build one, when trees can't be counted
 export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell for one
 
-// Your pace wading, as a share of walking on open ground: ankle-deep water
-// barely slows you; past the waist you're nearly swimming.
+// Your pace wading or swimming, as a share of walking on open ground:
+// ankle-deep water barely slows you, and from the thighs up it's half. What a
+// river really costs you is getting soaked (see wetPenalty in playerStats.ts).
 export function wadingPace(depth: number): number {
-  return Math.max(0.15, Math.min(0.85, 0.95 - depth * 0.75));
+  return Math.max(0.5, Math.min(0.85, 0.95 - depth * 0.75));
 }
 
 export interface Campfire {
@@ -151,14 +152,13 @@ export class Expedition {
   travel(x: number, y: number, rise: number, wantsToRun: boolean) {
     const { sample, biome, effects } = this.conditions(x, y);
     // Uphill is slow going. Gentle descents carry you along a little; steep
-    // ones you pick your way down.
-    const slopeMult = rise >= 0
+    // ones you pick your way down. The slope of a river's bed doesn't matter.
+    const slopeMult = sample.wet > 0 ? 1 : rise >= 0
       ? Math.max(0.15, 1 - rise * 0.9)
       : Math.max(0.3, 1 + 0.15 * Math.min(1, -rise / 0.25) - Math.max(0, -rise - 0.5) * 0.8);
     const t = getTravel(this.stats, biome, effects, { slopeMult });
     const running = wantsToRun && this.stats.energy > 0 && !t.inWater;
     let speed = t.speed * (running ? RUN_SPEED : 1);
-    // On foot in water, the deeper it is the harder you push through it.
     if (t.inWater && !t.usingCanoe) speed *= wadingPace(sample.waterLevel - sample.height) / BIOMES[biome].speedMultiplier;
     return { ...t, running, speed };
   }
