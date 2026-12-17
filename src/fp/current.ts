@@ -11,6 +11,10 @@ export const CURRENT = {
   most: 1.65,      // walking speeds at the steepest
 };
 
+// How much of the current carries you along on foot, 0 to 1, by the water's
+// depth in metres: you keep your footing to the knee, and lose it by the chest.
+export const footingLost = (depth: number) => smoothstep(0.35, 1.2, depth);
+
 // The current at (x, y) in tiles, in metres per second east and south, and
 // how rough the water is with it (0 to 1, for foam and the sound of rapids).
 export function currentAt(terrain: Terrain, x: number, y: number, walkSpeed: number, metresPerTile: number, verticalScale: number) {

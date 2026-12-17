@@ -39,7 +39,7 @@ import { spotAlong } from './roads';
 import { RoadModels } from './roadModels';
 import { RoadCrossings } from './roadCrossings';
 import { BOW, MIDDLE, Paddling, STERN } from './paddling';
-import { currentAt, CURRENT } from './current';
+import { currentAt, footingLost, CURRENT } from './current';
 import { Landmarks } from './landmarks';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
@@ -322,6 +322,7 @@ function floorHeight(x: number, y: number) {
 let paddleEffort = 0; // 0 to 1, how hard you're paddling
 const paddler = Object.assign(new Paddling(), { afloat: false });
 const velocity = { x: 0, y: 0 }; // metres per second, east and south
+const drift = { x: 0, y: 0 };    // and what a river's current adds to it when you're wading or swimming
 const gait = new Gait();
 const body = new Body();
 scene.add(body.group);
@@ -1033,20 +1034,33 @@ function move(dt: number) {
     velocity.x += (want.x - velocity.x) * ease;
     velocity.y += (want.y - velocity.y) * ease;
   }
-  if (paddling) {
-    // Moved already, by the canoe.
-  } else if (Math.hypot(velocity.x, velocity.y) > 0.01) {
-    const stepX = velocity.x * dt / settings.metresPerTile, stepY = velocity.y * dt / settings.metresPerTile;
-    const blocked = (x: number, y: number) => !player.fly && !paddling &&
+  // Moves you at v, sliding along whatever's in the way.
+  const go = (v: { x: number; y: number }) => {
+    if (Math.hypot(v.x, v.y) <= 0.01) { v.x = 0; v.y = 0; return; }
+    const stepX = v.x * dt / settings.metresPerTile, stepY = v.y * dt / settings.metresPerTile;
+    const blocked = (x: number, y: number) => !player.fly &&
       (solids.blocked(x * settings.metresPerTile, y * settings.metresPerTile, player.feet) ||
        (settings.trees && trees.blocks(x, y, BODY_RADIUS, settings.metresPerTile)));
     // Slide along walls by trying each axis alone. Never trap someone already inside one.
     if (!blocked(player.x + stepX, player.y + stepY) || blocked(player.x, player.y)) { player.x += stepX; player.y += stepY; }
-    else if (!blocked(player.x + stepX, player.y)) { player.x += stepX; velocity.y = 0; }
-    else if (!blocked(player.x, player.y + stepY)) { player.y += stepY; velocity.x = 0; }
-    else { velocity.x = 0; velocity.y = 0; }
-  } else {
-    velocity.x = 0; velocity.y = 0;
+    else if (!blocked(player.x + stepX, player.y)) { player.x += stepX; v.y = 0; }
+    else if (!blocked(player.x, player.y + stepY)) { player.y += stepY; v.x = 0; }
+    else { v.x = 0; v.y = 0; }
+  };
+  if (!paddling) go(velocity); // the canoe has moved you already
+  const own = Math.hypot(player.x - from.x, player.y - from.y); // tiles, by your own effort or the canoe's way
+
+  // Out of your depth, the current takes you with it. Not while you're busy.
+  {
+    const m = settings.metresPerTile, here = terrain.sample(player.x, player.y);
+    const onFoot = !paddling && !player.fly && here.wet > 0 && !expedition.action && !onStone(player.x, player.y);
+    const lost = onFoot ? footingLost((here.waterLevel - here.height) * settings.verticalScale) : 0;
+    const c = lost ? currentAt(terrain, player.x, player.y, settings.walkSpeed, m, settings.verticalScale) : { x: 0, y: 0 };
+    const catching = 1 - Math.exp(-dt * 3);
+    drift.x += (c.x * lost - drift.x) * catching;
+    drift.y += (c.y * lost - drift.y) * catching;
+    if (!onFoot) { drift.x = 0; drift.y = 0; }
+    go(drift);
   }
 
   if (paddling) {
@@ -1060,7 +1074,7 @@ function move(dt: number) {
   milesCounted += Math.hypot(player.x - from.x, player.y - from.y) * MILES_PER_TILE;
 
   // Your stride, on foot. Drifting with a current isn't walking.
-  const walked = paddling || player.fly ? 0 : Math.hypot(player.x - from.x, player.y - from.y) * settings.metresPerTile;
+  const walked = paddling || player.fly ? 0 : own * settings.metresPerTile;
   if (!player.fly) {
     const here = terrain.sample(player.x, player.y);
     winded = exertion(winded, dt, {
@@ -1087,7 +1101,7 @@ function move(dt: number) {
   } else {
     player.feet = floor - EYE_HEIGHT;
     player.eye += (floor - player.eye) * (1 - Math.exp(-dt * 14));
-    const tilesMoved = Math.hypot(player.x - from.x, player.y - from.y);
+    const tilesMoved = own; // being carried along doesn't tire you
     // No time passes while you're still lying down to sleep.
     expedition.update(repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
