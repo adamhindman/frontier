@@ -4,7 +4,7 @@ import { isNatural } from './features';
 import { Journey } from './journey';
 import { Landmarks, clearing, distance, type Landmark } from './landmarks';
 import { crossingsOn } from './roadWater';
-import { GROUND, TOWN_WALL } from './ruinKinds';
+import { GATE, GROUND } from './ruinKinds';
 import { COMPASS } from './route';
 import { waysOn } from './roadStops';
 import { METRES_PER_TILE, createTerrain, findStart } from './terrain';
@@ -18,7 +18,8 @@ const worlds = ['expedition-1', 'world-6', 'world-7', 'world-11', 'world-14', 'w
   const roads = [...new Set(journey.reserved.flatMap(t => journey.roads.near(t.tileX, t.tileY, 350)))];
   return { seed, terrain, journey, sites, roads, landmarks: new Landmarks(terrain, seed, placed, journey.reserved, journey.start) };
 });
-const towns = worlds.flatMap(w => w.sites.filter(s => s.id !== 'capital' && w.journey.kindOf(s.id) === 'town').map(town => ({ ...w, town, road: w.journey.roads.townRoad(town.id) })));
+// Towns and fortresses: whatever has a gate.
+const towns = worlds.flatMap(w => w.sites.filter(s => s.id !== 'capital' && GATE[w.journey.kindOf(s.id)]).map(town => ({ ...w, town, road: w.journey.roads.townRoad(town.id) })));
 const stops = worlds.flatMap(w => w.journey.routes.flatMap((r, leg) => r!.stops.map((stop, i) => ({ ...w, stop, text: r!.directions[i], next: r!.directions[i + 1], name: `${w.seed} leg ${leg} stop ${i}` }))));
 
 describe('roads from towns', () => {
@@ -28,9 +29,9 @@ describe('roads from towns', () => {
   });
 
   it('go straight out through the gate, and stay clear of the town after that', () => {
-    for (const { town, road, seed } of towns) {
+    for (const { town, road, seed, journey } of towns) {
       if (!road) continue;
-      const gate = TOWN_WALL / METRES_PER_TILE;
+      const gate = GATE[journey.kindOf(town.id)]! / METRES_PER_TILE;
       expect(distance(road.points[0], town), seed).toBeLessThan(1);
       expect(distance(road.points[1], town), seed).toBeCloseTo(gate, 3);
       road.line.forEach((p, i) => { if (road.along[i] > gate + 5) expect(distance(p, town), `${seed} ${town.id}`).toBeGreaterThan(gate + 1.5); });

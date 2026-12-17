@@ -9,7 +9,7 @@ import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
-import { TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { FORT_WALL, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
@@ -161,7 +161,8 @@ function stonework(rand: () => number, ground: Ground) {
 }
 
 function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
-  return kind === 'town' && !isCapital ? townLayout(cx, cz, rand, ground) : templeLayout(cx, cz, isCapital, rand, ground);
+  if (isCapital || kind === 'temple') return templeLayout(cx, cz, isCapital, rand, ground);
+  return { town: townLayout, fortress: fortressLayout }[kind](cx, cz, rand, ground);
 }
 
 // A stepped pyramid with a processional way, a tower, columns and walls
@@ -300,6 +301,179 @@ function townLayout(cx: number, cz: number, rand: () => number, ground: Ground):
     const a = between(0, Math.PI * 2), r = R * Math.sqrt(between(0.1, 1.6));
     rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 3), 2);
   }
+  return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: gx, z: gz } };
+}
+
+// A fortress: a thick curtain wall you can walk along the top of, a tower at
+// each corner (one of them down), a gatehouse, a breach in the back wall, and
+// inside a tall keep, barracks along both sides, a shrine and a well. Stairs
+// go up to the wall on either side of the yard, so the breach cuts off no
+// part of it. Local +z is towards the gate.
+function fortressLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  const { blocks, spots, between, column, run, rubble } = stonework(rand, ground);
+  const facing = townFacing(rand);
+  const at = (x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
+  const level = (x: number, z: number) => ground(...at(x, z));
+  // The highest ground under a square.
+  const highest = (x: number, z: number, half: number) =>
+    Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(j => level(x + i * half, z + j * half))));
+  const put = (x: number, z: number, w: number, d: number, y0: number, y1: number, round = false): Block => {
+    const [wx, wz] = at(x, z), b = { x: wx, z: wz, rot: facing, w, d, y0, y1, round };
+    blocks.push(b);
+    return b;
+  };
+  const side = (x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing?: number) =>
+    run(...at(x0, z0), ...at(x1, z1), thick, low, high, missing);
+  // Spots on the faces of a block that look towards (x, z).
+  const spotsTowards = (b: Block, base: number, x: number, z: number) => {
+    const [px, pz] = at(x, z);
+    spots.push(...faceSpots(b, base, true).filter(s => (px - s.x) * Math.sin(s.facing) + (pz - s.z) * Math.cos(s.facing) > 0.5));
+  };
+
+  const W = FORT_WALL, THICK = 3, WALK = 6.5, TOWER = 9, PIECE = 2;
+  const breachSide = rand() < 0.5 ? -1 : 1, breach = breachSide * between(5, 13);
+
+  // Corner towers: solid as high as the wall, with a roofless room on top that
+  // the wall-walk passes through.
+  const cornerTop = (sx: number, sz: number) => highest(sx * W, sz * W, TOWER / 2) + WALK;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * W, z = sz * W, third = TOWER / 3;
+    if (sz < 0 && sx === breachSide) { // fallen: a stump in a heap of its own stones
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const px = x + i * third, pz = z + j * third, base = level(px, pz);
+        put(px, pz, third, third, base - 5, base + between(0.8, 4.5));
+      }
+      for (let i = 0; i < 5; i++) rubble(...at(x + between(-8, 8), z + between(-8, 8)), 9, 3);
+      continue;
+    }
+    const top = cornerTop(sx, sz), left = between(3, 9), n = 5, w = TOWER / n;
+    spotsTowards(put(x, z, TOWER, TOWER, level(x, z) - 6, top), level(x - sx * TOWER / 2, z - sz * TOWER / 2), 0, 0);
+    const high = between(0, Math.PI * 2); // the side that's kept most
+    for (let k = 0; k < 4; k++) for (let i = 0; i < n; i++) {
+      const along = (i - 2) * w, out = TOWER / 2 - 0.5;
+      const [ox, oz] = [[along, out], [along, -out], [out, along], [-out, along]][k];
+      const isDoor = i === 2 && (k < 2 ? Math.sign(oz) === -sz : Math.sign(ox) === -sx);
+      if (isDoor) continue;
+      const h = left * (0.65 + 0.35 * Math.cos(Math.atan2(ox, oz) - high)) * between(0.8, 1.1);
+      spotsTowards(put(x + ox, z + oz, k < 2 ? w + 0.02 : 1, k < 2 ? 1 : w + 0.02, top - 0.1, top + h), top, x, z);
+    }
+  }
+
+  // The curtain wall between two corners. Its top climbs evenly from one tower
+  // to the other, over any hump between them, never by more than a step.
+  function curtain(ax: number, az: number, bx: number, bz: number): (along: number) => number {
+    const length = 2 * W - TOWER, n = Math.ceil(length / PIECE), across = az === bz; // runs along x
+    const from = cornerTop(ax, az), to = cornerTop(bx, bz);
+    const place = (i: number) => -length / 2 + (i + 0.5) * length / n;
+    const spot = (s: number) => across ? [s, az * W] as const : [ax * W, s] as const;
+    const tops = Array.from({ length: n }, (_, i) =>
+      Math.max(from + (to - from) * (i + 0.5) / n, level(...spot(place(i))) + 4));
+    for (let i = 1; i < n; i++) tops[i] = Math.max(tops[i], tops[i - 1] - 0.5);
+    for (let i = n - 2; i >= 0; i--) tops[i] = Math.max(tops[i], tops[i + 1] - 0.5);
+    for (let i = 0; i < n; i++) {
+      const s = place(i), [x, z] = spot(s), base = level(x, z), w = length / n + 0.02;
+      if (across && az > 0 && Math.abs(s) < 8) continue; // the gatehouse
+      let top = tops[i];
+      if (across && az < 0) {
+        const off = Math.abs(s - breach);
+        if (off < 3.5) { rubble(...at(x, z), 7, 3.5); continue; }
+        if (off < 7.5) top = base + (off - 3) * between(0.7, 1.4);
+      }
+      spotsTowards(put(x, z, across ? w : THICK, across ? THICK : w, base - 4, top), base, 0, 0);
+      // What's left of the battlements, along the outer edge.
+      if (top === tops[i] && rand() < 0.6) {
+        const out = THICK / 2 - 0.3;
+        put(across ? x : x + ax * out, across ? z + az * out : z, across ? 1.2 : 0.6, across ? 0.6 : 1.2, top - 0.1, top + between(0.4, 1.3));
+      }
+    }
+    return s => tops[Math.max(0, Math.min(n - 1, Math.floor((s + length / 2) / length * n)))];
+  }
+  curtain(-1, 1, 1, 1);
+  curtain(-1, -1, 1, -1);
+  for (const sx of [-1, 1]) {
+    const topAt = curtain(sx, -1, sx, 1);
+    // Stairs up to it, along its inner face, down towards the gate.
+    const x = sx * (W - THICK / 2 - 0.9), z0 = between(-6, 6), top = topAt(z0);
+    for (let i = 0; i < 30; i++) {
+      const z = z0 + i * TREAD_DEPTH, y = top - i * TREAD_RISE, base = level(x, z);
+      if (y <= base) break;
+      put(x, z, 1.8, TREAD_DEPTH + 0.02, base - 2, y);
+    }
+  }
+
+  // The gatehouse: two towers with the way in between them, and the room over it.
+  const gateBase = highest(0, W, 4), gateTop = gateBase + WALK + 3;
+  for (const s of [-1, 1]) {
+    const x = s * 5.4, base = level(x, W);
+    spotsTowards(put(x, W, 6, 7, base - 5, gateTop + between(-1, 1)), level(s * 2.4, W), 0, W);
+    for (let i = 0; i < 3; i++) put(x + (i - 1) * 2.2, W + 3, 1.2, 0.8, gateTop - 2, gateTop + between(1, 2.6));
+  }
+  put(0, W, 5, 4.5, gateBase + 4.4, gateBase + WALK + between(0, 2));
+
+  // The keep: four high walls round a room, highest at one corner, with stairs
+  // up to what's left of the upper floor, which looks out over the back wall.
+  {
+    const kz = -14, HALF = 6.5, T = 1.5, n = 7, w = 2 * HALF / n;
+    const datum = highest(0, kz, HALF), floor = datum + 5.5, tall = [rand() < 0.5 ? -1 : 1, rand() < 0.5 ? -1 : 1];
+    for (let k = 0; k < 4; k++) for (let i = 0; i < n; i++) {
+      const along = (i - 3) * w, out = HALF - T / 2;
+      const [x, z] = [[along, out], [along, -out], [out, along], [-out, along]][k];
+      const nearTall = 1 - Math.hypot(x - tall[0] * HALF, z - tall[1] * HALF) / (HALF * 2.9);
+      let top = datum + 7.5 + 11 * nearTall * between(0.85, 1.1);
+      if (k === 1 && Math.abs(i - 3) < 2) top = floor + between(0.5, 1); // the view out
+      const base = level(x, kz + z), bw = k < 2 ? w + 0.02 : T, bd = k < 2 ? T : w + 0.02;
+      const isDoor = k === 0 && i === 3;
+      const b = put(x, kz + z, bw, bd, isDoor ? datum + 3 : base - 4, top);
+      if (isDoor) continue;
+      spotsTowards(b, base, 0, kz);
+      if (k === 0) spotsTowards(b, base, x, W);
+      if (z < -2) spotsTowards(b, floor, 0, kz);
+    }
+    const IN = HALF - T;
+    put(0, kz - IN + 1.5, IN * 2, 3, floor - 0.5, floor);
+    for (const x of [-1.6, 1.6]) put(x, kz - IN + 2.5, 0.9, 0.9, level(x, kz - IN + 2.5) - 2, floor - 0.4, true);
+    // The stairs go down the side where the ground is higher, then, if they
+    // must, turn along the front wall as far as the door.
+    const sx = level(-IN, kz + 2) > level(IN, kz + 2) ? -1 : 1, FLIGHT = 9;
+    let y = floor - TREAD_RISE;
+    for (let i = 0; i < FLIGHT + 5; i++, y -= TREAD_RISE) {
+      const turned = i - FLIGHT; // 0 is the square where they turn
+      const x = sx * (turned > 0 ? IN - 1.8 - (turned - 0.5) * TREAD_DEPTH : IN - 0.9);
+      const z = kz + (turned >= 0 ? IN - 0.8 : -IN + 3 + (i + 0.5) * TREAD_DEPTH), base = level(x, z);
+      if (y <= base) break;
+      put(x, z, turned > 0 ? TREAD_DEPTH + 0.02 : 1.8, turned >= 0 ? 1.6 : TREAD_DEPTH + 0.02, base - 2, y);
+    }
+    rubble(...at(-sx * 2, kz + 1), 7, 2);
+    rubble(...at(-tall[0] * 8, kz - tall[1] * 8), 12, 3.5);
+  }
+
+  // Barracks: a row of rooms down either side of the yard, doors to the middle.
+  for (const sx of [-1, 1]) {
+    const inner = sx * 14, outer = sx * 20.5, ROOM = 7, z0 = -17.5, kept = between(0.8, 3);
+    for (let i = 0; i < 5; i++) {
+      const a = z0 + i * ROOM, b = a + ROOM, mid = (a + b) / 2;
+      side(outer, a, outer, b, 0.7, 0.3, kept + 0.6, 0.2);
+      side(inner, a, inner, mid - 0.8, 0.7, 0.2, kept, 0.25);
+      side(inner, mid + 0.8, inner, b, 0.7, 0.2, kept, 0.25);
+      side(inner, a, outer, a, 0.6, 0.2, kept, 0.3);
+      if (rand() < 0.6) rubble(...at((inner + outer) / 2, mid), 5, 2.5);
+    }
+    side(inner, z0 + 5 * ROOM, outer, z0 + 5 * ROOM, 0.6, 0.2, kept, 0.3);
+  }
+
+  // A shrine by the gate, to one side of the way in, and a well to the other.
+  const hand = rand() < 0.5 ? -1 : 1, sz = 18;
+  const altar = put(hand * 8.5, sz, 1.6, 1.1, level(hand * 8.5, sz) - 1, level(hand * 8.5, sz) + 1);
+  spots.push({ x: altar.x, z: altar.z, y: altar.y1 + 0.01, facing, flat: true });
+  for (const dx of [-2.2, 2.2]) column(...at(hand * 8.5 + dx, sz + 0.5));
+  put(-hand * 7, 9, 2, 2, level(-hand * 7, 9) - 1, level(-hand * 7, 9) + 0.8, true);
+
+  // Stones strewn about, inside and out.
+  for (let i = 0; i < 34; i++) {
+    const a = between(0, Math.PI * 2), r = W * Math.sqrt(between(0.1, 3));
+    rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 3), 2);
+  }
+  const [gx, gz] = at(0, W + 4);
   return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: gx, z: gz } };
 }
 

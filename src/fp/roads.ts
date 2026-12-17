@@ -15,8 +15,9 @@ export interface Spot { x: number; y: number }
 export interface RoadEnd extends Spot { id: string; dead?: boolean }
 
 // A ruined town a road leads from: facing is the way its gate looks, as a
-// block's rot (0 is south), and gate how far that is from the middle, in tiles.
-export interface Town extends Spot { id: string; facing: number; gate: number }
+// block's rot (0 is south), gate how far that is from the middle, in tiles, and
+// ground how far out the ruins reach, which its road leaves before it may turn.
+export interface Town extends Spot { id: string; facing: number; gate: number; ground: number }
 
 // Ground a road goes round: a ruin, or a landmark.
 export interface Disc extends Spot { r: number }
@@ -235,7 +236,7 @@ export class Roads {
   // or, with none about, off into the country until it gives out.
   private fromGate(town: Town): Road | null {
     const out = (d: number) => ({ x: town.x + Math.sin(town.facing) * d, y: town.y + Math.cos(town.facing) * d });
-    const id = `road_town_${town.id}`, start = out(town.gate + CLEAR_OF_GATE), from = { id: `gate_${town.id}`, ...out(0.4), dead: false };
+    const id = `road_town_${town.id}`, start = out(Math.max(town.gate + CLEAR_OF_GATE, town.ground + 0.95)), from = { id: `gate_${town.id}`, ...out(0.4), dead: false };
     const build = (to: RoadEnd): Road | null => {
       const way = plan(this.terrain, start, to, this.obstacles, HILL);
       if (!way) return null;

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { RUIN_KINDS, ruinKind } from './ruinKinds';
+import { RUIN_KINDS, ruinKind, siteRandom } from './ruinKinds';
 import { RuinSites } from './ruinSites';
-import { Solids } from './solids';
+import { Solids, turn, type Block } from './solids';
 
 // Walks from outside a site towards its centre the way the player does.
 function approach(sites: Solids, angle: number, groundAt: number, from = 60) {
@@ -78,6 +78,72 @@ describe('RuinSites', () => {
     }
     expect(nearest).toBeLessThan(6);
   });
+
+  // Everywhere you could walk to from outside, climbing steps and dropping off
+  // ledges: for each half-metre square, the heights your feet could be at.
+  function explore(blocks: Block[], ground: (x: number, z: number) => number) {
+    const STEP = 0.5, R = 56, n = (2 * R) / STEP, CELL = 4;
+    // The blocks near each small square, so as not to look through them all every step.
+    const cells = new Map<string, Solids>();
+    const near = (x: number, z: number) => {
+      const i = Math.floor(x / CELL), j = Math.floor(z / CELL), key = `${i},${j}`;
+      let s = cells.get(key);
+      if (!s) {
+        const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL;
+        s = new Solids();
+        s.add(key, cx, cz, blocks.filter(b => Math.hypot(b.x - cx, b.z - cz) < CELL + (b.w + b.d) / 2));
+        cells.set(key, s);
+      }
+      return s;
+    };
+    const seen = new Map<number, number[]>(), queue: [number, number][] = [[0, ground(-R, -R)]];
+    seen.set(0, [queue[0][1]]);
+    while (queue.length) {
+      const [c, feet] = queue.pop()!, i = c % n, j = Math.floor(c / n);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj, k = b * n + a;
+        if (a < 0 || b < 0 || a >= n || b >= n) continue;
+        // In short paces, so as to climb one stair at a time.
+        let next: number | null = feet;
+        for (const t of [0.25, 0.5, 0.75, 1]) {
+          const x = (i + di * t) * STEP - R, z = (j + dj * t) * STEP - R;
+          const solids = near(x, z);
+          if (solids.blocked(x, z, next)) { next = null; break; }
+          next = Math.max(ground(x, z), solids.floorAt(x, z, next) ?? -Infinity);
+        }
+        if (next === null) continue;
+        const height = next, known = seen.get(k) ?? [];
+        if (known.some(h => Math.abs(h - height) < 0.3)) continue;
+        seen.set(k, [...known, height]);
+        queue.push([k, height]);
+      }
+    }
+    return (x: number, z: number) => seen.get(Math.round((z + R) / STEP) * n + Math.round((x + R) / STEP)) ?? [];
+  }
+
+  const grounds = { level: () => 10, sloping: (x: number, z: number) => 30 + x * 0.12 - z * 0.08 };
+  it.each((['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd'].map(seed => [seed, g] as const)))(
+    'lets you walk to every carving in a fortress, round its walls and up its keep (seed %s, %s ground)', (seed, name) => {
+      const ground = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
+      let blocks: Block[] = [];
+      solids.add = (_id, _x, _z, all) => { blocks = all; };
+      sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 12, kind: 'fortress' }], 6, ground);
+      const heights = explore(blocks, ground);
+      for (const p of sites.carvingsOf('ruins_0')) {
+        const out = new THREE.Vector3(0, 0, 1).applyQuaternion(p.quaternion), flat = out.y > 0.9;
+        const reached = [0, 1, 2, 3, 4, 5, 6, 7].some(i => {
+          const d = 1.2, x = p.position.x + (flat ? Math.cos(i) * 1.6 : out.x * d + Math.cos(i) * 0.4), z = p.position.z + (flat ? Math.sin(i) * 1.6 : out.z * d + Math.sin(i) * 0.4);
+          return heights(x, z).some(h => Math.abs(p.position.y - h - 1.2) < 0.9);
+        });
+        expect(reached, `stage ${p.userData.stage} at ${p.position.toArray().map(v => v.toFixed(1))}`).toBe(true);
+      }
+      // High places: the corner rooms that still stand, and the keep's upper floor.
+      const facing = siteRandom(seed, 'ruins_0')() * Math.PI * 2;
+      const up = (x: number, z: number, above: number) => { const [wx, wz] = turn(x, z, facing); return heights(wx, wz).some(h => h > ground(wx, wz) + above); };
+      expect([[-30, -30], [30, -30], [-30, 30], [30, 30]].filter(([x, z]) => up(x, z, 5)).length).toBeGreaterThanOrEqual(3);
+      expect(up(0, -17.5, 4)).toBe(true);
+      expect(up(0, 5, -1)).toBe(true); // the yard
+    });
 
   it('builds each kind of ruins somewhere', () => {
     const kinds = new Set(Array.from({ length: 40 }, (_, i) => ruinKind(`world-${i}`, 'ruins_0')));

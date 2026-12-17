@@ -11,7 +11,7 @@ import {
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
 import { Scatter, clearing, describe, kindOf, randomFrom, type Landmark } from './landmarks';
 import { isNatural, type NaturalStop } from './features';
-import { GROUND, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { GATE, GROUND, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 import { Roads, type Disc } from './roads';
 import { currentAt } from './current';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route, type Stop } from './route';
@@ -166,8 +166,10 @@ export class Journey {
     const discs: Disc[] = [...sites, { x: this.capital.tileX, y: this.capital.tileY, r: GROUND.capital }];
     const scatter = new Scatter(this.terrain, this.seed, this.reserved), MOST = 12;
     return new Roads(this.terrain, this.seed, {
-      towns: sites.filter(s => this.kindOf(s.id) === 'town')
-        .map(({ id, x, y }) => ({ id, x, y, facing: townFacing(siteRandom(this.seed, id)), gate: TOWN_WALL / METRES_PER_TILE })),
+      towns: sites.flatMap(({ id, x, y, r }) => {
+        const gate = GATE[this.kindOf(id)];
+        return gate ? [{ id, x, y, facing: townFacing(siteRandom(this.seed, id)), gate: gate / METRES_PER_TILE, ground: r }] : [];
+      }),
       obstacles: (x, y, r) => [
         ...discs, ...scatter.near(x, y, r + MOST).map(l => ({ x: l.x, y: l.y, r: clearing(l.kind) - 1 })),
       ].filter(d => Math.hypot(d.x - x, d.y - y) < d.r + r),

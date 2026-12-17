@@ -20,6 +20,8 @@ export const turn = (x: number, z: number, rot: number) =>
 
 // Whether a point is over a block, grown by margin.
 function over(b: Block, x: number, z: number, margin: number): boolean {
+  const far = (b.w + b.d) / 2 + margin * 2; // beyond this, whichever way it's turned
+  if (Math.abs(x - b.x) > far || Math.abs(z - b.z) > far) return false;
   const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
   return Math.abs(lx) <= b.w / 2 + margin && Math.abs(lz) <= b.d / 2 + margin;
 }
