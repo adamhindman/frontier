@@ -12,6 +12,15 @@ import { glyphTexture } from './glyphs';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
+// The kinds of ruins, one chosen for each site by the world's seed. The
+// capital is always the temple, grown huge.
+export const RUIN_KINDS = ['temple', 'town'] as const;
+export type RuinKind = typeof RUIN_KINDS[number];
+export const ruinKind = (seed: string, id: string): RuinKind => {
+  const r = randomFrom(`${seed}:${id}:kind`)();
+  return RUIN_KINDS[Math.floor(r * RUIN_KINDS.length)];
+};
+
 interface Site {
   mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number;
   carvings: THREE.Mesh[];          // userData.stage: which stage of directions each gives
@@ -20,7 +29,7 @@ interface Site {
 
 // carvings: how many inscriptions to hide in the site; artifact: the id of
 // one lying there, if any.
-export interface SiteSpec { id: string; tile: Tile; isCapital: boolean; carvings?: number; artifact?: string | null }
+export interface SiteSpec { id: string; tile: Tile; isCapital: boolean; carvings?: number; artifact?: string | null; kind?: RuinKind }
 type Ground = (x: number, z: number) => number; // terrain height at a world position
 
 // A place in a layout where a carving could be cut: the middle of the panel,
@@ -48,7 +57,9 @@ function faceSpots(b: Block, base: number, sides: boolean, along = 0): Spot[] {
   return out;
 }
 
-function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
+// What every kind of ruins is built from: the blocks and spots so far, and
+// the pieces to add.
+function stonework(rand: () => number, ground: Ground) {
   const blocks: Block[] = [], spots: Spot[] = [];
   const between = (a: number, b: number) => a + rand() * (b - a);
 
@@ -119,6 +130,52 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
     blocks.push({ x, z, rot, w: 5.8, d: 1.3, y0: base + h, y1: base + h + 0.9 });
   }
 
+  // A run of wall from (x0, z0) to (x1, z1), in pieces: each its own height
+  // between low and high, some fallen to nothing, with rubble at the foot of
+  // the broken ones.
+  function run(x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing = 0.15) {
+    const length = Math.hypot(x1 - x0, z1 - z0), pieces = Math.max(1, Math.round(length / 2));
+    const rot = Math.atan2(-(z1 - z0), x1 - x0); // local +x along the run, as turn() has it
+    for (let i = 0; i < pieces; i++) {
+      const t = (i + 0.5) / pieces, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+      if (rand() < missing) { rubble(x, z, 2 + rand() * 3, 1.5); continue; }
+      const base = ground(x, z), h = between(low, high);
+      blocks.push({ x, z, rot, w: length / pieces + 0.02, d: thick, y0: base - 2, y1: base + h });
+      spots.push(...faceSpots(blocks[blocks.length - 1], base, false));
+      if (h < high * 0.6 && rand() < 0.5) rubble(x, z, 1 + rand() * 3, 1.8);
+    }
+  }
+
+  // Fallen stones: small, low, at any angle, half sunk in the ground.
+  function rubble(x: number, z: number, count: number, spread: number) {
+    for (let i = 0; i < count; i++) {
+      const a = between(0, Math.PI * 2), r = spread * Math.sqrt(rand());
+      const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, base = ground(px, pz);
+      const big = rand() < 0.15;
+      blocks.push({
+        x: px, z: pz, rot: between(0, Math.PI), w: between(0.3, big ? 1.4 : 0.8), d: between(0.25, big ? 0.9 : 0.6),
+        y0: base - 0.3, y1: base + between(0.1, big ? 0.6 : 0.4),
+      });
+    }
+  }
+
+  // A column drum fallen and lying upright in the grass.
+  function drum(x: number, z: number) {
+    const base = ground(x, z), w = between(0.8, 1.1);
+    blocks.push({ x, z, rot: 0, w, d: w, y0: base - 0.3, y1: base + between(0.3, 0.7), round: true });
+  }
+
+  return { blocks, spots, between, pyramid, tower, column, wall, gateway, run, rubble, drum };
+}
+
+function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
+  return kind === 'town' && !isCapital ? townLayout(cx, cz, rand, ground) : templeLayout(cx, cz, isCapital, rand, ground);
+}
+
+// A stepped pyramid with a processional way, a tower, columns and walls
+// about it. The capital is one of these, grown huge.
+function templeLayout(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
+  const { blocks, spots, between, pyramid, tower, column, wall, gateway } = stonework(rand, ground);
   const facing = between(0, Math.PI * 2);
   const scale = isCapital ? 4.5 : 1;
   const heart = isCapital ? { tiers: 8, h: 3, top: 6, inset: 3.6 } : { tiers: 4 + Math.floor(rand() * 2), h: 2.5, top: 4, inset: 3 };
@@ -153,6 +210,105 @@ function layOut(cx: number, cz: number, isCapital: boolean, rand: () => number, 
   const [gx, gz] = turn(0, clear + (isCapital ? 75 : 25), facing);
   gateway(cx + gx, cz + gz, facing);
   return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: cx + gx, z: cz + gz } };
+}
+
+
+// A walled town: houses along a grid of streets, a forum with a colonnade,
+// statue and well, a long hall behind it, and stones everywhere. Rows of
+// lots, square to the way in, each a house or a gap; local +z is towards the
+// gate.
+function townLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  const { blocks, spots, between, column, gateway, run, rubble, drum } = stonework(rand, ground);
+  const facing = between(0, Math.PI * 2);
+  const at = (x: number, z: number) => { const [wx, wz] = turn(x, z, facing); return [cx + wx, cz + wz] as const; };
+  // A wall in local coordinates.
+  const side = (x0: number, z0: number, x1: number, z1: number, thick: number, low: number, high: number, missing?: number) =>
+    run(...at(x0, z0), ...at(x1, z1), thick, low, high, missing);
+
+  // A house: four walls, a door on the street side, maybe a room divided off.
+  // How much is left of it varies house to house.
+  function house(x: number, z: number, w: number, d: number, door: 'n' | 's' | 'e' | 'w') {
+    const kept = rand(), low = 0.2, high = 0.7 + kept * 3, missing = 0.35 - kept * 0.25, t = 0.6;
+    const x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
+    // Each wall, with a gap for the door in the middle of its own side.
+    const wallWithDoor = (ax: number, az: number, bx: number, bz: number, hasDoor: boolean) => {
+      if (!hasDoor) { side(ax, az, bx, bz, t, low, high, missing); return; }
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+      side(ax, az, mx - ux * 0.7, mz - uz * 0.7, t, low, high, missing);
+      side(mx + ux * 0.7, mz + uz * 0.7, bx, bz, t, low, high, missing);
+    };
+    wallWithDoor(x0, z1, x1, z1, door === 's');
+    wallWithDoor(x0, z0, x1, z0, door === 'n');
+    wallWithDoor(x0, z0, x0, z1, door === 'w');
+    wallWithDoor(x1, z0, x1, z1, door === 'e');
+    if (w > 6.5 && rand() < 0.6) { const px = x + between(-1, 1); wallWithDoor(px, z0, px, z1, true); }
+    rubble(...at(x, z), Math.round(3 + (1 - kept) * 8), Math.min(w, d) / 2);
+  }
+
+  // Lots: a grid of blocks of houses with streets between, 2 lots to a block.
+  const LOT = 8, BLOCK = 2 * LOT, STREET = 4, STEP = BLOCK + STREET, N = 2; // blocks each side of the main street
+  const forum = { x0: -STEP / 2 - LOT, x1: STEP / 2 + LOT, z0: -STEP - LOT, z1: -STREET / 2 };
+  for (let bi = -N; bi < N; bi++) for (let bj = -N; bj < N; bj++) {
+    // Blocks centred either side of the main street (x = 0) and the cross street (z = 0).
+    const bx = (bi + 0.5) * STEP, bz = (bj + 0.5) * STEP;
+    const edge = Math.max(Math.abs(bi + 0.5), Math.abs(bj + 0.5)) > 1;
+    if (edge && rand() < 0.2) { rubble(...at(bx, bz), 6, BLOCK / 2); continue; } // gone back to grass
+    for (const lx of [-1, 1]) for (const lz of [-1, 1]) {
+      const x = bx + lx * LOT / 2, z = bz + lz * LOT / 2;
+      if (x > forum.x0 && x < forum.x1 && z > forum.z0 - LOT && z < forum.z1 + 1) continue; // the forum and hall
+      if (rand() < 0.2) { rubble(...at(x, z), 4, 3); continue; }
+      const w = between(5, LOT - 1), d = between(5, LOT - 1);
+      // Doors face the nearer street.
+      const toX = Math.abs(x - Math.round(x / STEP) * STEP), toZ = Math.abs(z - Math.round(z / STEP) * STEP);
+      const door = toX < toZ ? (x > Math.round(x / STEP) * STEP ? 'w' : 'e') : (z > Math.round(z / STEP) * STEP ? 'n' : 's');
+      house(x + lx * (LOT - w) / 2 * rand(), z + lz * (LOT - d) / 2 * rand(), w, d, door);
+    }
+  }
+
+  // The forum: an open square, colonnaded on three sides, with a statue's
+  // plinth and a well.
+  const fz = (forum.z0 + forum.z1) / 2;
+  for (let x = forum.x0 + 1.5; x <= forum.x1 - 1.5; x += 3.2) {
+    if (rand() < 0.7) column(...at(x, forum.z0 + 1.5)); else drum(...at(x + between(-1.5, 1.5), forum.z0 + between(1, 4)));
+  }
+  for (const sx of [forum.x0 + 1.5, forum.x1 - 1.5]) for (let z = forum.z0 + 4.7; z < forum.z1 - 1; z += 3.2) {
+    if (rand() < 0.6) column(...at(sx, z)); else drum(...at(sx + between(-2, 2), z));
+  }
+  {
+    const [px, pz] = at(between(-3, 3), fz), base = ground(px, pz);
+    blocks.push({ x: px, z: pz, rot: facing, w: 1.5, d: 1.5, y0: base - 1, y1: base + between(2.2, 2.6) });
+    spots.push(...faceSpots(blocks[blocks.length - 1], base, true));
+    const [wx, wz] = at(between(5, 9) * (rand() < 0.5 ? -1 : 1), fz + between(-2, 2));
+    blocks.push({ x: wx, z: wz, rot: 0, w: 1.9, d: 1.9, y0: ground(wx, wz) - 1, y1: ground(wx, wz) + 0.8, round: true });
+  }
+  // The hall behind it: long, its walls the tallest left in the town, and two
+  // rows of columns inside.
+  const hall = { x0: forum.x0 + 2, x1: forum.x1 - 2, z0: forum.z0 - 13, z1: forum.z0 - 1 };
+  side(hall.x0, hall.z0, hall.x1, hall.z0, 1, 1.5, 6, 0.1);
+  side(hall.x0, hall.z0, hall.x0, hall.z1, 1, 1, 5, 0.2);
+  side(hall.x1, hall.z0, hall.x1, hall.z1, 1, 1, 5, 0.2);
+  side(hall.x0, hall.z1, -2, hall.z1, 1, 0.5, 4, 0.3);
+  side(2, hall.z1, hall.x1, hall.z1, 1, 0.5, 4, 0.3);
+  for (const z of [hall.z0 + 4, hall.z1 - 4]) for (let x = hall.x0 + 4; x < hall.x1 - 2; x += 4) {
+    if (rand() < 0.65) column(...at(x, z)); else drum(...at(x + between(-1, 1), z + between(-1, 1)));
+  }
+
+  // The town wall, mostly fallen, and its gate on the main street.
+  const R = N * STEP + 3;
+  side(-R, -R, R, -R, 1.4, 0.4, 4, 0.45);
+  side(-R, -R, -R, R, 1.4, 0.4, 4, 0.45);
+  side(R, -R, R, R, 1.4, 0.4, 4, 0.45);
+  side(-R, R, -3.2, R, 1.4, 0.4, 4, 0.45);
+  side(3.2, R, R, R, 1.4, 0.4, 4, 0.45);
+  const [gx, gz] = at(0, R);
+  gateway(gx, gz, facing);
+
+  // Stones strewn about, thinning out beyond the walls.
+  for (let i = 0; i < 40; i++) {
+    const a = between(0, Math.PI * 2), r = R * Math.sqrt(between(0.1, 1.6));
+    rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 3), 2);
+  }
+  return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: gx, z: gz } };
 }
 
 // Whether a spot can be seen and read: nothing in front of the panel, and
@@ -217,11 +373,11 @@ export class RuinSites {
 
   // Builds any sites that don't exist yet.
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
-    for (const { id, tile, isCapital, carvings = 0, artifact = null } of specs) {
+    for (const { id, tile, isCapital, carvings = 0, artifact = null, kind = ruinKind(this.seed, id) } of specs) {
       if (this.sites.has(id)) continue;
       const rand = randomFrom(`${this.seed}:${id}`);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
-      const { blocks, spots, entrance } = layOut(x, z, isCapital, rand, ground);
+      const { blocks, spots, entrance } = layOut(kind, x, z, isCapital, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);
       this.group.add(mesh);
       this.solids.add(id, x, z, blocks);

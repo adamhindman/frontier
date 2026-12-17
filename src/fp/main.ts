@@ -5,7 +5,8 @@
 // per tile), vs (vertical scale), run (start unpaused, ignoring any save), near
 // (a site or feature id such as ruins_0, capital, leg0_mark0: start beside it;
 // ruins_0:1 in front of that ruins' carving 1, ruins_0:artifact by its artifact),
-// away (metres) and canoe (start carrying one). To see every landmark, open
+// away (metres), canoe (start carrying one) and ruin (a kind, such as town:
+// every ruins built as that). To see every landmark, open
 // landmarks.html.
 
 import * as THREE from 'three';
@@ -23,7 +24,7 @@ import { CampfireSprites } from './campfires';
 import { createHud, type Label } from './hud';
 import { Journey, type Arrival } from './journey';
 import { randomRuinName } from '../ruins';
-import { RuinSites } from './ruinSites';
+import { RuinSites, type RuinKind } from './ruinSites';
 import { Crossings } from './crossings';
 import { Paddling } from './paddling';
 import { currentAt, CURRENT } from './current';
@@ -699,7 +700,8 @@ const waterOrGround = (x: number, z: number) => {
   return (wet > 0 ? waterLevel : height) * settings.verticalScale;
 };
 function buildRuins() {
-  ruins.sync(journey.sites.map(s => ({ ...s, artifact: journey.artifactIn(s.id)?.id ?? null })), settings.metresPerTile, groundAt);
+  const kind = params.get('ruin') as RuinKind | null;
+  ruins.sync(journey.sites.map(s => ({ ...s, artifact: journey.artifactIn(s.id)?.id ?? null, ...kind ? { kind } : {} })), settings.metresPerTile, groundAt);
 }
 
 const groundPoint = (x: number, y: number) => new THREE.Vector3(
