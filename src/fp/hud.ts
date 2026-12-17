@@ -11,6 +11,7 @@ import { type SketchMap } from './mapView';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
+const NOTICE = { fadeIn: 0.25, stay: 5, fadeOut: 2 }; // seconds
 const CANOE_LABELS: Record<CanoeOption, string> = {
   build: 'Build canoe', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
 };
@@ -140,6 +141,20 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('messages').append(el);
       messages.push({ el, until: performance.now() + MESSAGE_SECONDS * 1000 });
       if (messages.length > 4) messages.shift()!.el.remove();
+    },
+
+    // Something bigger, in a box at the top of the screen that comes and goes
+    // by itself while you carry on.
+    announce(title: string, lines: string[]) {
+      const el = $('notice'), { fadeIn, stay, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
+      el.replaceChildren(...[title, ...lines].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'h2'), { textContent: t })));
+      el.getAnimations().forEach(a => a.cancel());
+      el.animate([
+        { opacity: 0 },
+        { opacity: 1, offset: fadeIn / total },
+        { opacity: 1, offset: (fadeIn + stay) / total },
+        { opacity: 0 },
+      ], total * 1000);
     },
 
     update(now: number, s: HudState) {

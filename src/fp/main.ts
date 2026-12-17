@@ -439,18 +439,15 @@ function toggleLantern() {
 }
 
 // --- Reaching places on the quest ---
-async function reachQuestPlace(at: Arrival) {
+function reachQuestPlace(at: Arrival) {
   const { stats } = expedition;
   const left = at.isCapital ? 0 : journey.carvings(journey.places.find(p => p.name === at.name)!.id);
-  await ask({
-    title: at.isCapital ? 'The capital is found' : at.name,
-    text: [
-      at.isCapital ? `${at.name}, the ancient capital. Your name will be remembered with it.` : `You’ve reached the ruins of ${at.name}.`,
-      ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
-      `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
-      ...(left > 0 ? ['Carvings among the stones may tell the way on. Search the ruins for them.'] : []),
-    ],
-  });
+  hud.announce(at.isCapital ? 'The capital is found' : at.name, [
+    ...(at.isCapital ? [`${at.name}, the ancient capital.`, 'Your name will be remembered with it.'] : [`You’ve reached the ruins of ${at.name}.`]),
+    ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
+    `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
+    ...(left > 0 ? ['Carvings among the stones may tell the way on.', 'Search the ruins for them.'] : []),
+  ]);
   persist();
 }
 
@@ -942,7 +939,7 @@ function move(dt: number) {
     expedition.update(dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
     reached.said.forEach(hud.say);
-    if (reached.arrived) void reachQuestPlace(reached.arrived);
+    if (reached.arrived) reachQuestPlace(reached.arrived);
     sketch.record(player.x, player.y);
     arrive();
     noticeStops(performance.now());
