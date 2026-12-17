@@ -42,6 +42,11 @@ export interface Campfire {
   burnDays: number;
 }
 
+// What's left of a campfire you put out: cold, charred wood. In tiles.
+export interface Ashes { x: number; y: number }
+const MOST_ASHES = 100;      // the oldest are forgotten after this many
+const ON_ASHES = 0.15;       // tiles: a new fire this near old ashes is built on them
+
 // A canoe on land: pulled up on a bank, set down, or still being built.
 export interface Canoe {
   x: number; y: number;      // tiles
@@ -53,6 +58,7 @@ export interface ExpeditionSave {
   weatherSeed: number;
   stats: PlayerStats;
   fires: Campfire[];
+  ashes?: Ashes[];           // absent in saves from before fires could be put out
   canoes?: Canoe[];
 }
 
@@ -63,6 +69,7 @@ export class Expedition {
   readonly stats: PlayerStats;
   readonly weatherSeed: number;
   fires: Campfire[];
+  ashes: Ashes[];
   canoes: Canoe[];           // on land; the one carried or paddled is stats.canoes
   weatherOverride: WeatherEvent | null = null;
 
@@ -84,6 +91,7 @@ export class Expedition {
     }
     this.stats = { ...fresh, activeAction: null };
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
+    this.ashes = save?.ashes ?? [];
     this.canoes = save?.canoes ?? [];
     this.stats.canoes = Math.min(1, this.stats.canoes);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
@@ -95,6 +103,7 @@ export class Expedition {
       weatherSeed: this.weatherSeed,
       stats: { ...this.stats, activeAction: null },
       fires: this.fires.filter(f => f.litDays !== null),
+      ashes: this.ashes,
       canoes: this.canoes,
     };
   }
@@ -173,7 +182,16 @@ export class Expedition {
     const days = campfireBuildDays(biome, weather)!; // fireRefusal() ruled out null
     this.begin(x, y, { id: 'build_campfire', label: 'Building campfire', durationDays: days, progressDays: 0 });
     this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24 });
+    this.ashes = this.ashes.filter(a => Math.hypot(a.x - fx, a.y - fy) > ON_ASHES);
     return null;
+  }
+
+  // Puts out a lit fire, leaving its ashes. False if it wasn't lit.
+  douse(fire: Campfire): boolean {
+    if (fire.litDays === null || !this.fires.includes(fire)) return false;
+    this.fires = this.fires.filter(f => f !== fire);
+    this.ashes = [...this.ashes, { x: fire.x, y: fire.y }].slice(-MOST_ASHES);
+    return true;
   }
 
   // Surveying stops the clock.

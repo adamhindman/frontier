@@ -55,6 +55,23 @@ describe('Expedition', () => {
     expect(e.fires).toHaveLength(0);
   });
 
+  it('can be put out, which leaves cold ashes until a fire is built on them again', () => {
+    const e = create();
+    e.startCampfire(plains.x, plains.y, plains.x + 0.4, plains.y);
+    expect(e.douse(e.fires[0])).toBe(false); // not lit yet
+    run(e, plains, 120, () => !e.action);
+    const fire = e.fires[0];
+    expect(e.douse(fire)).toBe(true);
+    expect(e.douse(fire)).toBe(false);
+    expect(e.fires).toHaveLength(0);
+    expect(e.isByFire(plains.x, plains.y)).toBe(false);
+    expect(e.ashes).toEqual([{ x: fire.x, y: fire.y }]);
+    const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
+    expect(loaded.ashes).toEqual(e.ashes);
+    loaded.startCampfire(plains.x, plains.y, plains.x + 0.4, plains.y);
+    expect(loaded.ashes).toHaveLength(0);
+  });
+
   it('builds a fire in about four seconds, given good wood and fair weather', () => {
     const e = create(10);
     e.startCampfire(forest.x, forest.y, forest.x + 0.4, forest.y);

@@ -466,6 +466,16 @@ function ruinThingAt(sx: number, sy: number) {
   return hit && hit.distance <= REACH ? hit : null;
 }
 
+// --- Campfires ---
+// The lit campfire under the pointer (screen position), if in reach.
+function fireAt(sx: number, sy: number) {
+  if (player.fly) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+  ray.far = REACH;
+  return fires.pick(ray);
+}
+
 // --- Stops on the way ---
 const STOP_REACH = 30; // metres from your eye to a stop you can touch: a landmark, or the ground on a summit or shore
 
@@ -713,8 +723,9 @@ view.addEventListener('pointerup', e => {
   const thing = player.fly ? null : ruinThingAt(sx, sy);
   if (thing?.stage !== undefined) void readCarving(thing.ruinsId, thing.stage);
   else if (thing?.artifact) void takeArtifact(thing.ruinsId);
-  else if (!isSurveying()) {
-    const stop = stopUnder(sx, sy);
+  else {
+    const fire = fireAt(sx, sy), stop = fire ? null : stopUnder(sx, sy);
+    if (fire && expedition.douse(fire)) { sound.douse(); persist(); }
     if (stop) touchStop(stop);
   }
 });
@@ -731,7 +742,7 @@ document.addEventListener('pointermove', e => {
   // A pointer over a pin says it can be clicked.
   const overPin = e.target === view && !document.pointerLockElement && !view.classList.contains('dragging')
     && !isSurveying() && (pinAt(e.clientX, e.clientY) !== null || (!player.fly && ruinThingAt(e.clientX, e.clientY) !== null)
-      || stopUnder(e.clientX, e.clientY) !== null);
+      || fireAt(e.clientX, e.clientY) !== null || stopUnder(e.clientX, e.clientY) !== null);
   view.classList.toggle('over-pin', overPin);
 });
 
@@ -1035,7 +1046,7 @@ function tick(now: number) {
   const heave = winded > 0.2 ? Math.sin(Math.PI * sound.breath) : 0;
   windedEl.style.opacity = String(Math.min(1, Math.max(0, winded - 0.25) * 1.4) * (0.75 + 0.25 * heave));
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
-  fires.update(expedition.fires, clock, camera.position, groundPoint);
+  fires.update(expedition.fires, expedition.ashes, clock, camera.position, groundPoint);
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());
   renderer.render(scene, camera);

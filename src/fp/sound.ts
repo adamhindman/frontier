@@ -292,6 +292,16 @@ export class Sound {
     this.burst(t, 0.5, 'lowpass', 700, 0.25, { attack: 0.12, sweepTo: 250, pan: rand(-0.4, 0.4) });
   }
 
+  // A fire put out: a rush of steam dying away, with a few last spits.
+  douse() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 2.2, 'highpass', 2600, 0.16, { attack: 0.05, sweepTo: 5000 });
+    this.burst(t, 0.7, 'bandpass', 900, 0.12, { attack: 0.04, sweepTo: 400 });
+    for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
+  }
+
   // Called every frame with what's around you.
   update(dt: number, s: Surroundings) {
     const ctx = this.ctx;
