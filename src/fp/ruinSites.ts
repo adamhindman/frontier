@@ -82,9 +82,10 @@ function stonework(rand: () => number, ground: Ground) {
     }
     const c = topHalf - 1.1;
     for (const [x, z] of [[-c, -c], [c, -c], [-c, 0], [c, 0], [-c, c], [c, c]]) {
-      const standing = rand() < 0.65;
-      put(x, z, 0.9, 0.9, height, height + (standing ? 4 : between(0.6, 2.6)), true);
+      const top = rand() < 0.65 ? 4 : between(0.6, 2.6);
+      put(x, z, 0.9, 0.9, height, height + (z === -c ? 4 : top), true); // the back pair holds up the lintel
     }
+    if (c > 4) put(0, -c, 0.9, 0.9, height, height + 4, true); // and the capital's long one is held in the middle too
     put(0, -c, c * 2 + 1.2, 1.1, height + 4, height + 4.7); // lintel across the back
     put(0, -c + 1.6, 1.8, 1, height, height + 0.95);        // altar
     // Carvings: on the altar's top, and on the base's sides, either side of the stairs.
