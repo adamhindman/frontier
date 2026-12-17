@@ -23,7 +23,7 @@ import { Trees, treeTuning } from './trees';
 import { Grass, grassTuning } from './grass';
 import { Debris, debrisTuning } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
-import { Expedition } from './expedition';
+import { Expedition, type Canoe } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
 import { CampModel } from './campModel';
@@ -1028,6 +1028,42 @@ function climbOut(heading: { x: number; y: number }) {
   sound.stroke(); // the splash
 }
 
+// Walking into a finished canoe with one end in the water puts you in it,
+// facing the water, ready to paddle off. Not the one you've just stepped out
+// of, until you've walked clear of it.
+const HULL_HALF = 2.4, HULL_BEAM = 0.9; // metres from the middle: along it, and across
+const STEP_IN = 1.7; // metres from its middle line from which stepping towards it puts you in
+let landedFrom: Canoe | null = null;
+function stepAboard() {
+  if (expedition.hasCanoe || expedition.action) return;
+  const m = settings.metresPerTile;
+  for (const c of expedition.canoes) {
+    const ahead = { x: -Math.sin(c.heading), y: -Math.cos(c.heading) }; // towards the bow
+    const dx = (player.x - c.x) * m, dz = (player.y - c.y) * m;
+    const along = dx * ahead.x + dz * ahead.y, across = dx * ahead.y - dz * ahead.x;
+    const inside = Math.abs(along) < HULL_HALF && Math.abs(across) < HULL_BEAM;
+    if (c === landedFrom) { if (!inside) landedFrom = null; continue; }
+    // Beside it, stepping towards it or into the water.
+    const towards = -Math.sign(across) * (velocity.x * ahead.y - velocity.y * ahead.x) > 0.3; // m/s
+    const beside = Math.abs(along) < HULL_HALF + 0.5 && Math.abs(across) < STEP_IN;
+    if (!(inside || (beside && (towards || terrain.sample(player.x, player.y).wet > 0))) || c.built < 1) continue;
+    const at = (d: number) => ({ x: c.x + ahead.x * d / m, y: c.y + ahead.y * d / m });
+    const wetAt = (d: number) => { const p = at(d); return terrain.sample(p.x, p.y).wet; };
+    const way = wetAt(HULL_HALF) >= wetAt(-HULL_HALF) ? 1 : -1; // the end afloat
+    if (wetAt(way * HULL_HALF) <= 0) continue; // on dry ground: B picks it up
+    // You sit in the stern, pushing off a little if it's aground there.
+    let seat: { x: number; y: number } | null = null;
+    for (let d = -MIDDLE; d <= HULL_HALF + 1.5 && !seat; d += 0.25) if (wetAt(way * d) > 0.02) seat = at(way * d);
+    if (!seat || onStone(seat.x, seat.y)) continue;
+    expedition.board(c);
+    player.x = seat.x; player.y = seat.y;
+    yaw = c.heading + (way > 0 ? 0 : Math.PI);
+    velocity.x = 0; velocity.y = 0;
+    paddler.afloat = false; // launched afresh, facing the way the canoe points
+    return;
+  }
+}
+
 function move(dt: number) {
   // A key still held from before you lay down or went under doesn't move you.
   const still = isHelpless() || climb !== null;
@@ -1112,6 +1148,7 @@ function move(dt: number) {
     else { v.x = 0; v.y = 0; }
   };
   if (!paddling) go(velocity); // the canoe has moved you already
+  if (!paddling && !climb && !player.fly && (forward || strafe)) stepAboard();
   if (!paddling && !climb) climbOut(want);
   const own = Math.hypot(player.x - from.x, player.y - from.y); // tiles, by your own effort or the canoe's way
 
@@ -1150,6 +1187,7 @@ function move(dt: number) {
     if (terrain.sample(player.x, player.y).wet <= 0) {
       // Run aground: step out, and the canoe stays at the water's edge.
       const said = expedition.beach(from.x, from.y, paddler.heading);
+      landedFrom = expedition.canoes[expedition.canoes.length - 1] ?? null;
       if (said) hud.say(said);
     }
   }

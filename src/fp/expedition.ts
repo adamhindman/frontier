@@ -334,6 +334,14 @@ export class Expedition {
     return null;
   }
 
+  // Stepping into a finished canoe at the water's edge: it's yours to paddle.
+  board(canoe: Canoe) {
+    if (canoe.built < 1 || this.hasCanoe || !this.canoes.includes(canoe)) return;
+    this.cancelAction();
+    this.canoes = this.canoes.filter(c => c !== canoe);
+    this.stats.canoes = 1;
+  }
+
   // Paddling onto dry land: the canoe is pulled up where the water ends.
   beach(x: number, y: number, heading: number): string | null {
     if (!this.hasCanoe) return null;

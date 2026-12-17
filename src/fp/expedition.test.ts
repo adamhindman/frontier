@@ -368,6 +368,15 @@ describe('Expedition', () => {
       expect(boat.beach(river.x, river.y, 0)).toMatch(/bank/);
       expect(boat.hasCanoe).toBe(false);
       expect(boat.canoes).toHaveLength(1);
+      // Stepping back in.
+      boat.board(boat.canoes[0]);
+      expect(boat.hasCanoe).toBe(true);
+      expect(boat.canoes).toHaveLength(0);
+      // Not one still being built.
+      const half = { x: forest.x, y: forest.y, heading: 0, built: 0.5 }, builder = create(10);
+      builder.canoes.push(half);
+      builder.board(half);
+      expect(builder.hasCanoe).toBe(false);
 
       const wader = create(10);
       run(wader, river, 60);
