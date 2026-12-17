@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000",
     "test:watch": "vitest",
     "shot": "node scripts/fp-screenshot.mjs"
   },

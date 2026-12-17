@@ -5,7 +5,7 @@ import { randomFrom } from './landmarks';
 
 // The kinds of ruins, one chosen for each site by the world's seed. The
 // capital is always the temple, grown huge. Add new ones at the end.
-export const RUIN_KINDS = ['temple', 'town', 'fortress', 'tombs'] as const;
+export const RUIN_KINDS = ['temple', 'town', 'fortress', 'tombs', 'villa'] as const;
 export type RuinKind = typeof RUIN_KINDS[number];
 const FIRST_KINDS = 3;
 // Each kind is as likely as any other. One added later takes over its share of
@@ -29,6 +29,7 @@ export const townFacing = (rand: () => number) => rand() * Math.PI * 2;
 export const TOWN_WALL = 43;     // metres from the middle of a town to its wall, and the gate
 export const FORT_WALL = 30;     // and of a fortress
 export const TOMBS_GATE = 36;    // and to the gate at the end of the tombs' lane
+export const VILLA_GATE = 34;    // and at the end of a villa's drive
 // Kinds with a gate, which a road runs out from, and how far it is from the middle.
-export const GATE: Partial<Record<RuinKind, number>> = { town: TOWN_WALL, fortress: FORT_WALL, tombs: TOMBS_GATE };
-export const GROUND = { temple: 11, town: 10, fortress: 9, tombs: 9, capital: 25 }; // tiles from the middle that each covers
+export const GATE: Partial<Record<RuinKind, number>> = { town: TOWN_WALL, fortress: FORT_WALL, tombs: TOMBS_GATE, villa: VILLA_GATE };
+export const GROUND = { temple: 11, town: 10, fortress: 9, tombs: 9, villa: 9, capital: 25 }; // tiles from the middle that each covers

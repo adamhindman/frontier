@@ -10,6 +10,7 @@ export interface Block {
   w: number; d: number;   // footprint
   y0: number; y1: number; // bottom and top
   round?: boolean;        // a column, w across
+  tint?: string;          // drawn in this colour rather than as bare stone
   top?: 'ridge' | 'point'; // drawn narrowing to a ridge along its width, like a gabled roof, or to a point
 }
 

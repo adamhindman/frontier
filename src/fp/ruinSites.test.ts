@@ -122,11 +122,11 @@ describe('RuinSites', () => {
   }
 
   const grounds = { level: () => 10, sloping: (x: number, z: number) => 30 + x * 0.12 - z * 0.08 };
-  const walks = (['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd'].map(seed => [seed, g] as const));
+  const walks = (['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c', 'd', 's38'].map(seed => [seed, g] as const));
   // Builds a site, walks all over it, and checks every carving can be stood
   // before. up says whether you can get to a spot, in the site's own
   // coordinates, more than so far above the bare ground.
-  function walkAll(kind: 'fortress' | 'tombs', seed: string, name: keyof typeof grounds) {
+  function walkAll(kind: 'fortress' | 'tombs' | 'villa',seed: string, name: keyof typeof grounds) {
     const bare = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
     let blocks: Block[] = [];
     solids.add = (_id, _x, _z, all) => { blocks = all; };
@@ -159,6 +159,17 @@ describe('RuinSites', () => {
       expect(heights(x, z).some(y => Math.abs(y - grounds[name](x, z) - h) < 0.4), `mound at ${x}, ${z}`).toBe(true);
     }
     expect(tops).toBeGreaterThan(1);
+  });
+
+  it.each(walks)('lets you walk to every carving in a villa, round its court and rooms and up to its hall and garden pavilion (seed %s, %s ground)', (seed, name) => {
+    const { up } = walkAll('villa', seed, name);
+    expect(up(0, -10.5, -1), 'the court').toBe(true);
+    expect(up(0, -31, 0.2), 'the hall').toBe(true);
+    for (const x of [-13, 13]) for (const z of [-29, -22.5, -16, -9.5, -3]) {
+      expect([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => up(x + dx, z + dz, -1)), `the room at ${x}, ${z}`).toBe(true);
+    }
+    expect([-34.5, 34.5].some(x => up(x, -16, 1.5)), 'the garden pavilion').toBe(true);
+    expect([-27, 27].some(x => up(x, -11, -1)), 'the baths').toBe(true);
   });
 
   it.each(walks)(

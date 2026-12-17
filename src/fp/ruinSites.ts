@@ -9,7 +9,7 @@ import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
 import { glyphTexture } from './glyphs';
-import { FORT_WALL, TOMBS_GATE, TOWN_WALL, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
+import { FORT_WALL, TOMBS_GATE, TOWN_WALL, VILLA_GATE, ruinKind, siteRandom, townFacing, type RuinKind } from './ruinKinds';
 
 const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 
@@ -192,7 +192,7 @@ function squared(cx: number, cz: number, facing: number, ground: Ground, { block
 
 function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
   if (isCapital || kind === 'temple') return templeLayout(cx, cz, isCapital, rand, ground);
-  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout }[kind](cx, cz, rand, ground);
+  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout, villa: villaLayout }[kind](cx, cz, rand, ground);
 }
 
 // A stepped pyramid with a processional way, a tower, columns and walls
@@ -407,7 +407,8 @@ function fortressLayout(cx: number, cz: number, rand: () => number, ground: Grou
   for (const sx of [-1, 1]) {
     const topAt = curtain(sx, -1, sx, 1);
     // Stairs up to it, along its inner face, down towards the gate.
-    const x = sx * (W - THICK / 2 - 0.9), z0 = between(-6, 6), top = topAt(z0);
+    const x = sx * (W - THICK / 2 - 0.9), z0 = between(-6, 6), top = topAt(z0), LANDING = 1.6;
+    put(x, z0 - (TREAD_DEPTH + LANDING) / 2, 1.8, LANDING + 0.02, level(x, z0 - LANDING / 2) - 2, top); // room to turn onto the wall
     for (let i = 0; i < 30; i++) {
       const z = z0 + i * TREAD_DEPTH, y = top - i * TREAD_RISE, base = level(x, z);
       if (y <= base) break;
@@ -488,7 +489,7 @@ function fortressLayout(cx: number, cz: number, rand: () => number, ground: Grou
     rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 3), 2);
   }
   const [gx, gz] = at(0, W + 4);
-  return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: gx, z: gz } };
+  return { blocks, spots: spots.filter(s => isOpen(s, blocks) && hasRoom(s, blocks)), entrance: { x: gx, z: gz } };
 }
 
 // A burial ground: small tombs of several sorts down both sides of a lane, a
@@ -658,12 +659,248 @@ function tombsLayout(cx: number, cz: number, rand: () => number, ground: Ground)
     const a = between(0, Math.PI * 2), r = TOMBS_GATE * Math.sqrt(between(0.1, 1.6));
     rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 2), 2);
   }
-  // On the low side of a tomb on a slope, a carving would be over your head.
-  const inReach = (s: Spot) => [0.8, 1.2].every(d => {
-    const x = s.x + Math.sin(s.facing) * d, z = s.z + Math.cos(s.facing) * d;
-    return s.y - ground(x, z) - Math.max(0, ...mounds.map(m => moundHeight(m, x, z))) < 1.95;
+  return { blocks, mounds, spots: spots.filter((s, i) => (i < raised || inReach(s, ground, mounds)) && isOpen(s, blocks)), entrance: { x: gx, z: gz } };
+}
+
+// Whether a carving can be read standing on the ground. On the low side of
+// something built level on a slope, it would be over your head.
+const inReach = (s: Spot, ground: Ground, mounds: Mound[] = []) => [0.8, 1.2].every(d => {
+  const x = s.x + Math.sin(s.facing) * d, z = s.z + Math.cos(s.facing) * d;
+  return s.y - ground(x, z) - Math.max(0, ...mounds.map(m => moundHeight(m, x, z))) < 1.95;
+});
+
+// Whether there's room for someone to stand before a carving.
+const hasRoom = (s: Spot, blocks: Block[]) => s.flat || [0.8, 1.2].every(d => {
+  const x = s.x + Math.sin(s.facing) * d, z = s.z + Math.cos(s.facing) * d;
+  return !blocks.some(b => {
+    if (b.y1 < s.y - PANEL_HEIGHT + 0.45 || b.y0 > s.y + 0.4) return false;
+    const [lx, lz] = turn(x - b.x, z - b.z, -b.rot);
+    return Math.abs(lx) <= b.w / 2 + 0.35 && Math.abs(lz) <= b.d / 2 + 0.35;
   });
-  return { blocks, mounds, spots: spots.filter((s, i) => (i < raised || inReach(s)) && isOpen(s, blocks)), entrance: { x: gx, z: gz } };
+});
+
+const TILE = '#94634c', BRICK = '#86644f', POOL = '#46564d';
+
+// A country house. Rooms stand round a colonnaded court with a pool; at the
+// back is a raised dining hall, rounded at its far end, with a mosaic floor,
+// and at each corner a square pavilion, some with their tiled roofs on. To one
+// side is a walled garden, with a pavilion to climb to, and to the other a
+// bathhouse and a store of great jars. Local +z is towards the gate.
+function villaLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  const kit = stonework(rand, ground), { blocks, spots, between, rubble, gateway } = kit;
+  const facing = townFacing(rand);
+  const { at, level, highest, put, side, spotsTowards } = squared(cx, cz, facing, ground, kit);
+  const colored = (b: Block, tint: string, top?: Block['top']) => { b.tint = tint; if (top) b.top = top; return b; };
+  // A straight wall with doorways at the given distances along it.
+  const wall = (x0: number, z0: number, x1: number, z1: number, doors: number[], low: number, high: number, missing = 0.15, thick = 0.6) => {
+    const length = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / length, uz = (z1 - z0) / length, DOOR = 0.8;
+    let from = 0;
+    for (const door of [...doors, length + DOOR]) {
+      const to = door - DOOR;
+      if (to - from > 0.3) side(x0 + ux * from, z0 + uz * from, x0 + ux * to, z0 + uz * to, thick, low, high, missing);
+      from = door + DOOR;
+    }
+  };
+  // Roof tiles come down in a heap.
+  const tiles = (x: number, z: number, count: number, spread: number) => {
+    const n = blocks.length;
+    rubble(...at(x, z), count, spread);
+    for (const b of blocks.slice(n)) if (rand() < 0.8) b.tint = TILE;
+  };
+  // Steps down from the edge of a raised floor until they meet the ground: n
+  // is how far out from (x, z), in the direction (dx, dz).
+  const steps = (x: number, z: number, dx: number, dz: number, width: number, floor: number) => {
+    for (let i = 1; i < 20; i++) {
+      const d = (i - 0.5) * TREAD_DEPTH, sx = x + dx * d, sz = z + dz * d, y = floor - i * TREAD_RISE, base = level(sx, sz);
+      if (y <= base) break;
+      put(sx, sz, dx ? TREAD_DEPTH + 0.02 : width, dx ? width : TREAD_DEPTH + 0.02, base - 2, y);
+    }
+  };
+
+  const H = -16, OUT = 16, IN = 10, COLONNADE = 7, kept = between(1.8, 3.6); // the house's middle, and half its size, its court's, and the colonnade's
+
+  // The dining hall first: its carvings are read from its own raised floor.
+  {
+    const back = H - OUT, front = H - IN, R = 5, n = 7;
+    const floor = Math.max(highest(0, (back + front) / 2, R), highest(0, back - 2, 3)) + 0.3, deep = level(0, back) - 5;
+    put(0, (back + front) / 2, R * 2, front - back, deep, floor);
+    put(0, back, R * 2, R * 2, deep, floor, true);
+    steps(0, front, 0, 1, 6, floor);
+    const broken = between(0, Math.PI), wallOf = (b: Block) => spotsTowards(b, floor, 0, back + 1.5);
+    for (let k = 0; k < n; k++) {
+      const a = Math.PI / 2 + (k + 0.5) * Math.PI / n, r = R - 0.35;
+      wallOf(put(Math.sin(a) * r, back + Math.cos(a) * r, 2 * R * Math.tan(Math.PI / n / 2) + 0.04, 0.7, deep, floor + 5.8 - 3.5 * Math.abs(Math.sin((a - broken) / 2)) * between(0.6, 1), false, a));
+    }
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) wallOf(put(s * (R - 0.35), back + 1 + i * 2, 0.7, 2.02, deep, floor + between(2.2, 5.5)));
+      put(s * 2.4, front - 0.6, 0.8, 0.8, floor - 0.1, floor + 4, true);
+    }
+    if (rand() < 0.6) put(0, front - 0.6, 6, 0.9, floor + 4, floor + 4.6);
+    // The mosaic: rings about a star, inside a dark border, with pieces gone.
+    const S = 0.46, middle = back + 0.6, EDGE = 9;
+    for (let x = -EDGE; x <= EDGE; x++) for (let z = -12; z <= 12; z++) {
+      const px = x * S, pz = middle + z * S;
+      if (Math.abs(px) > 4.3 || pz > front - 1.2 || (pz < back && Math.hypot(px, pz - back) > 4)) continue;
+      if (rand() < 0.14) continue;
+      const r = Math.hypot(x, z), star = Math.abs(x) === Math.abs(z) || x === 0 || z === 0;
+      const PALE = '#b5ab94', RED = '#84574a', DARK = '#565b5c', GOLD = '#a68a55';
+      const tint = Math.abs(x) === EDGE ? DARK : r < 1.2 ? GOLD : r < 4.5 ? (star ? RED : PALE)
+        : r < 5.6 ? DARK : r < 7.4 ? (Math.round(Math.atan2(x, z) * 16 / Math.PI) % 2 ? RED : PALE) : r < 8.4 ? GOLD : (x + z) % 2 ? PALE : DARK;
+      colored(put(px, pz, S - 0.02, S - 0.02, floor - 0.1, floor + 0.02), tint);
+    }
+  }
+  const raised = spots.length;
+
+  // Corner pavilions: square rooms, entered from the rooms beside them.
+  const surely = Math.floor(rand() * 4);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz], corner) => {
+    const x = sx * 13, z = H + sz * 13, HALF = 3, T = 0.6, floor = highest(x, z, HALF), whole = corner === surely || rand() < 0.35;
+    for (let k = 0; k < 4; k++) for (const i of [-1, 0, 1]) {
+      const along = i * 1.9, out = HALF - T / 2, w = i ? 2.22 : 1.62;
+      const [ox, oz] = [[along, out], [along, -out], [out, along], [-out, along]][k];
+      const isDoor = i === 0 && k < 2 && Math.sign(oz) === -sz;
+      if (isDoor && !whole) continue;
+      const top = floor + (whole ? 4.4 : between(0.5, 3.6));
+      const b = put(x + ox, z + oz, k < 2 ? w : T, k < 2 ? T : w, isDoor ? floor + 2.4 : level(x + ox, z + oz) - 3, top);
+      if (!isDoor) spots.push(...faceSpots(b, level(x + ox, z + oz), true));
+    }
+    if (whole) colored(put(x, z, 7.2, 7.2, floor + 4.4, floor + 6.8), TILE, 'point');
+    else tiles(x, z, 9, 3);
+  });
+
+  // The ranges of rooms between them. Doors give onto the court, and passages
+  // lead out at the front and to either side.
+  for (const s of [-1, 1]) {
+    wall(s * 1.6, H + OUT, s * IN, H + OUT, [], 0.8, kept + 0.8);            // the front, either side of the way in
+    wall(s * 1.6, H + IN, s * IN, H + IN, [4.2], 0.3, kept);
+    wall(s * 1.6, H + IN, s * 1.6, H + OUT, [], 0.5, kept + 0.5);
+    wall(s * 5, H - OUT, s * IN, H - OUT, [], 0.6, kept + 0.6);              // the back, either side of the hall
+    wall(s * 5, H - IN, s * IN, H - IN, [2.5], 0.3, kept);
+    wall(s * OUT, H - IN, s * OUT, H + IN, [IN], 0.6, kept + 0.6);           // the sides, three rooms each
+    wall(s * IN, H - IN, s * IN, H + IN, [3.3, IN, 16.7], 0.3, kept);
+    for (const dz of [-3.4, 3.4]) wall(s * IN, H + dz, s * OUT, H + dz, [], 0.2, kept, 0.3);
+    for (const dz of [-6.5, 6.5]) if (rand() < 0.7) tiles(s * 13, H + dz, 7, 2.2);
+    if (rand() < 0.7) tiles(s * 6, H + 13, 7, 2.2);
+  }
+
+  // The court: a walk all round it under a colonnade, and a pool, gone green.
+  {
+    const top = highest(0, H, COLONNADE) + 3.2, gap = 2.8, ring: [number, number][] = [];
+    for (let i = 0; i < 5; i++) ring.push([-COLONNADE + i * gap, -COLONNADE]);
+    for (let i = 0; i < 5; i++) ring.push([COLONNADE, -COLONNADE + i * gap]);
+    for (let i = 0; i < 5; i++) ring.push([COLONNADE - i * gap, COLONNADE]);
+    for (let i = 0; i < 5; i++) ring.push([-COLONNADE, COLONNADE - i * gap]);
+    const standing = ring.map(() => rand() < 0.7);
+    ring.forEach(([x, z], i) => {
+      const base = level(x, H + z), next = (i + 1) % ring.length, [nx, nz] = ring[next];
+      put(x, H + z, 1, 1, base - 1, base + 0.2);
+      put(x, H + z, 0.65, 0.65, base - 1, standing[i] ? top : base + between(0.4, 2.4), true);
+      if (standing[i] && standing[next]) put((x + nx) / 2, H + (z + nz) / 2, Math.abs(nx - x) + 0.7, Math.abs(nz - z) + 0.7, top, top + 0.45);
+    });
+    const rim = highest(0, H, 3) + 0.4;
+    for (const s of [-1, 1]) {
+      put(0, H + s * 2.3, 6.4, 0.5, rim - 3, rim);
+      put(s * 2.95, H, 0.5, 4.2, rim - 3, rim);
+    }
+    colored(put(0, H, 5.5, 4.2, rim - 3, rim - 0.12), POOL);
+  }
+
+  // The garden: walled, with a gate at the front, a pergola leading from the
+  // house to a pavilion raised on a terrace, beds edged with stone, and statues.
+  const g = rand() < 0.5 ? -1 : 1;
+  {
+    const near = g * (OUT + 0.6), far = g * 39, z0 = H - 13, z1 = H + 13;
+    wall(near, z0, far, z0, [], 0.8, 2.3, 0.2, 0.7);
+    wall(near, z1, far, z1, [11], 0.8, 2.3, 0.2, 0.7);
+    wall(far, z0, far, z1, [], 0.8, 2.3, 0.2, 0.7);
+    for (let i = 0; i < 4; i++) {
+      const x = g * (19 + i * 2.8), top = highest(x, H, 1.6) + 2.6, whole = rand() < 0.75;
+      for (const s of [-1, 1]) put(x, H + s * 1.5, 0.45, 0.45, level(x, H + s * 1.5) - 1, whole ? top : top - between(0.6, 2));
+      if (whole) put(x, H, 0.35, 3.8, top, top + 0.25);
+    }
+    const px = g * 34.5, HALF = 3.2, floor = highest(px, H, HALF) + 2, whole = rand() < 0.7;
+    const terrace = put(px, H, HALF * 2, HALF * 2, level(px, H) - 4, floor);
+    spots.push(...faceSpots(terrace, level(px, H), true));
+    steps(px - g * HALF, H, -g, 0, 2.6, floor);
+    for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+      if ((x === 0 && z === 0) || (x === -g && z === 0)) continue; // the middle, and the head of the steps
+      put(px + x * 2.7, H + z * 2.7, 0.6, 0.6, floor - 0.1, floor + (whole ? 2.8 : between(0.5, 2.8)), true);
+    }
+    if (whole) {
+      put(px, H, 6.4, 6.4, floor + 2.8, floor + 3.1);
+      colored(put(px, H, 6.9, 6.9, floor + 3.1, floor + 5), TILE, 'point');
+    } else tiles(px, H, 8, 4);
+    for (const s of [-1, 1]) for (const [x, w] of [[22, 7], [32, 8]]) {
+      const bz = H + s * 8, bx = g * x;
+      for (const e of [-1, 1]) {
+        side(bx - w / 2, bz + e * 2, bx + w / 2, bz + e * 2, 0.3, 0.15, 0.35, 0.2);
+        side(bx + e * w / 2, bz - 2, bx + e * w / 2, bz + 2, 0.3, 0.15, 0.35, 0.2);
+      }
+      if (rand() < 0.3) { rubble(...at(bx, bz), 4, 1.5); continue; }
+      // A statue, or its feet and as much else as is left.
+      const base = level(bx, bz), tall = between(0.3, 1.5);
+      const plinth = put(bx, bz, 1.3, 1.3, base - 1, base + 1.9);
+      spots.push(...faceSpots(plinth, base, true));
+      put(bx, bz, 0.5, 0.5, base + 1.9, base + 1.9 + tall, true);
+      if (tall > 1.1) put(bx, bz, 0.8, 0.4, base + 2.6, base + 3.1);
+    }
+  }
+
+  // The bathhouse: a round hot room with a bath in it, and beside it a room
+  // whose floor stood on rows of little brick pillars, for the heat to go under.
+  const o = -g;
+  {
+    const x = o * 27, z = H - 6, R = 4.2, n = 12, broken = between(0, Math.PI * 2), high = highest(x, z, R);
+    for (let i = 1; i < n; i++) {
+      const a = i * 2 * Math.PI / n, sx = x + Math.sin(a) * R, sz = z + Math.cos(a) * R, base = level(sx, sz);
+      const b = put(sx, sz, 2 * (R + 0.35) * Math.tan(Math.PI / n) + 0.04, 0.7, base - 3, high + 3 + 1.6 * Math.cos(a - broken) * between(0.8, 1.2), false, a);
+      spots.push(...faceSpots(b, base, false));
+    }
+    put(x, z, 4.2, 4.2, high - 3, high + 0.45, true);
+    colored(put(x, z, 3.5, 3.5, high - 3, high + 0.5, true), POOL);
+    const z0 = H + 1, z1 = H + 10, HALF = 5;
+    wall(x - HALF, z0, x + HALF, z0, [HALF], 0.4, 2.6);
+    wall(x - HALF, z1, x + HALF, z1, [HALF], 0.4, 2.6);
+    for (const s of [-1, 1]) wall(x + s * HALF, z0, x + s * HALF, z1, [], 0.4, 2.6);
+    for (let i = -3; i <= 3; i++) for (let j = 0; j < 6; j++) {
+      const bx = x + i * 1.2, bz = z0 + 1.4 + j * 1.2, base = level(bx, bz), floored = i * o > 0 && rand() < 0.75;
+      if (i === 0 || (!floored && rand() < 0.2)) continue; // a way left down the middle
+      colored(put(bx, bz, 0.4, 0.4, base - 0.5, base + (floored ? 0.45 : between(0.2, 0.5))), BRICK);
+      if (floored) colored(put(bx, bz, 1.18, 1.18, base + 0.42, base + 0.56), '#b3a78c');
+    }
+  }
+  // The store, with its rows of jars set in the ground.
+  {
+    const x = o * 23, z0 = 3, z1 = 12, HALF = 7;
+    wall(x - HALF, z0, x + HALF, z0, [], 0.3, 2.4);
+    wall(x - HALF, z1, x + HALF, z1, [], 0.3, 2.4);
+    wall(x - HALF, z0, x - HALF, z1, o > 0 ? [4.5] : [], 0.3, 2.4);
+    wall(x + HALF, z0, x + HALF, z1, o > 0 ? [] : [4.5], 0.3, 2.4);
+    for (let i = -3; i <= 3; i++) for (const j of [-1, 1]) {
+      const bx = x + i * 1.8, bz = (z0 + z1) / 2 + j * 2.4, base = level(bx, bz);
+      if (rand() < 0.25) { const n = blocks.length; rubble(...at(bx, bz), 3, 0.7); for (const b of blocks.slice(n)) b.tint = TILE; continue; }
+      colored(put(bx, bz, 1.2, 1.2, base - 1, base + 0.75, true), TILE);
+      colored(put(bx, bz, 0.8, 0.8, base + 0.75, base + 0.95, true), BRICK);
+    }
+  }
+
+  // The drive, between low posts, and the gate.
+  const [gx, gz] = at(0, VILLA_GATE);
+  gateway(gx, gz, facing);
+  for (const s of [-1, 1]) {
+    side(s * 3.2, VILLA_GATE, s * 17, VILLA_GATE, 0.8, 0.4, 1.7, 0.3);
+    for (let z = 7; z < VILLA_GATE - 3; z += 5) {
+      if (rand() < 0.25) { rubble(...at(s * 4, z), 3, 1); continue; }
+      const base = level(s * 4, z);
+      put(s * 4, z, 0.7, 0.7, base - 1, base + 1.1);
+      put(s * 4, z, 0.85, 0.85, base + 1.1, base + 1.6).top = 'point';
+    }
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = between(0, Math.PI * 2), r = 34 * Math.sqrt(between(0.1, 1.6));
+    rubble(cx + Math.cos(a) * r, cz + Math.sin(a) * r, 1 + Math.floor(rand() * 2), 2);
+  }
+  return { blocks, spots: spots.filter((s, i) => (i < raised || inReach(s, ground)) && isOpen(s, blocks) && hasRoom(s, blocks)), entrance: { x: gx, z: gz } };
 }
 
 // How high a mound stands over the ground at a spot.
@@ -744,7 +981,8 @@ export function meshOf(blocks: Block[], rand: () => number, material: THREE.Mate
     }
     geo.rotateY(b.rot).translate(b.x, b.y0 + h / 2, b.z);
     const shade = 0.82 + rand() * 0.3, mossy = rand() * 0.45, n = geo.getAttribute('position').count;
-    c.copy(stone).lerp(moss, mossy).multiplyScalar(shade);
+    if (b.tint) c.set(b.tint).lerp(moss, mossy * 0.4).multiplyScalar(shade);
+    else c.copy(stone).lerp(moss, mossy).multiplyScalar(shade);
     const colors = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
