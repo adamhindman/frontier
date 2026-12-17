@@ -498,13 +498,17 @@ function makeCamp(): string | null {
   const { x, y } = player, m = settings.metresPerTile, reach = FIRE_DISTANCE / m;
   const refusal = expedition.campRefusal(x, y);
   if (refusal) return refusal;
-  const fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach, hasFire = expedition.hasFirewood(x, y);
+  const hasFire = expedition.hasFirewood(x, y);
+  let fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach;
+  // Near where a fire burned before, you build on it.
+  const old = hasFire ? expedition.ashesNear(fx, fy) : null;
+  if (old) ({ x: fx, y: fy } = old);
   if (solids.floorAt(x * m, y * m, player.feet) !== null
     || (hasFire && (solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1))) {
     return 'There’s something in the way. Make camp on open ground.';
   }
   const taken = [
-    ...[...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
+    ...[...expedition.fires, ...expedition.ashes.filter(a => a !== old)].map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
     ...expedition.canoes.flatMap(c => [-1.8, -0.9, 0, 0.9, 1.8].map(along => ({ ...spotOn(c.x * m, c.y * m, c.heading, 0, along), r: 0.9 }))),
   ];
   const spot = findCampSpot({ x: fx * m, z: fy * m }, { x: x * m, z: y * m }, hasFire, {

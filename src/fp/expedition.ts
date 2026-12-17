@@ -45,12 +45,13 @@ export interface Campfire {
   x: number; y: number;      // tiles
   litDays: number | null;    // game days since lit; null while being built
   burnDays: number;
+  on?: Ashes;                // while being built, the old fire it's built on, back if you stop
 }
 
 // What's left of a campfire put out or burned out: cold, charred wood. In tiles.
 export interface Ashes { x: number; y: number }
 const MOST_ASHES = 100;      // the oldest are forgotten after this many
-const ON_ASHES = 0.15;       // tiles: a new fire this near old ashes is built on them
+const RELIGHT = 0.5;         // tiles, 3 m: a new fire this near where an old one burned is built in its place
 
 // Where your bedroll and pack are laid out, in tiles. heading is the way the
 // bed's head end points, as the player's yaw. See campSite.ts.
@@ -196,19 +197,33 @@ export class Expedition {
     return null;
   }
 
-  // Makes camp, with a fire if there's wood. (fx, fy) is where the fire goes;
-  // (x, y) is where the player stands. Any camp you had is packed up first.
+  // The cold remains of a fire near (fx, fy), where a new fire would be built
+  // instead: the nearest within RELIGHT, if any.
+  ashesNear(fx: number, fy: number): Ashes | null {
+    let found: Ashes | null = null, nearest = RELIGHT;
+    for (const a of this.ashes) {
+      const d = Math.hypot(a.x - fx, a.y - fy);
+      if (d <= nearest) { found = a; nearest = d; }
+    }
+    return found;
+  }
+
+  // Makes camp, with a fire if there's wood. (fx, fy) is where the fire goes,
+  // or the old fire near it if there is one; (x, y) is where the player
+  // stands. Any camp you had is packed up first.
   startCamp(x: number, y: number, fx: number, fy: number, layout: CampLayout): string | null {
     const refusal = this.campRefusal(x, y);
     if (refusal) return refusal;
     const { biome, weather } = this.conditions(x, y);
     const fireDays = campfireBuildDays(biome, weather);
+    const on = fireDays === null ? null : this.ashesNear(fx, fy);
+    if (on) ({ x: fx, y: fy } = on);
     if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
     this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
     this.camp = { ...layout, fire: fireDays === null ? null : { x: fx, y: fy }, made: false };
     if (fireDays === null) return null;
-    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24 });
-    this.ashes = this.ashes.filter(a => Math.hypot(a.x - fx, a.y - fy) > ON_ASHES);
+    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, ...(on ? { on } : {}) });
+    if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
 
@@ -328,6 +343,7 @@ export class Expedition {
     }
     this.building = null;
     this.stats.activeAction = null;
+    for (const f of this.fires) if (f.litDays === null && f.on) this.ashes = [...this.ashes, f.on].slice(-MOST_ASHES);
     this.fires = this.fires.filter(f => f.litDays !== null);
     if (!this.camp?.made) this.camp = null;
   }
@@ -397,7 +413,7 @@ export class Expedition {
           : 'It’s too dark to work. The canoe will wait for morning.');
         this.building = null;
       } else if (before.id === 'build_campfire') {
-        for (const f of this.fires) f.litDays ??= 0;
+        for (const f of this.fires) { f.litDays ??= 0; delete f.on; }
         if (this.camp) this.camp.made = true;
         if (!this.camp?.fire) messages.push('There’s nothing here to burn for a fire.');
       }

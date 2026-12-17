@@ -131,6 +131,28 @@ describe('Expedition', () => {
     expect(loaded.ashes).toHaveLength(0);
   });
 
+  it('builds a new fire where an old one burned, if it is near', () => {
+    const e = create(), old = { x: plains.x + 0.4, y: plains.y }, layout = { x: plains.x - 0.3, y: plains.y, heading: 0, packX: plains.x - 0.3, packY: plains.y + 0.2, packFacing: 0 };
+    e.ashes = [{ x: plains.x + 3, y: plains.y }, old];
+    expect(e.ashesNear(plains.x + 0.75, plains.y + 0.2)).toBe(old);
+    expect(e.ashesNear(plains.x + 1.2, plains.y)).toBeNull(); // too far off
+    expect(e.startCamp(plains.x, plains.y, plains.x + 0.75, plains.y + 0.2, layout)).toBeNull();
+    expect(e.fires.map(f => [f.x, f.y])).toEqual([[old.x, old.y]]);
+    expect(e.camp?.fire).toEqual(old);
+    expect(e.ashes).toHaveLength(1);
+    // Stop before it's lit, and the old fire is as it was.
+    e.cancelAction();
+    expect(e.fires).toHaveLength(0);
+    expect(e.ashes).toContainEqual(old);
+    // Light it, and they're gone for good.
+    e.startCamp(plains.x, plains.y, plains.x + 0.75, plains.y + 0.2, layout);
+    run(e, plains, 120, () => !e.action);
+    expect(e.fires).toHaveLength(1);
+    expect(e.fires[0].litDays).not.toBeNull();
+    expect(e.fires[0].on).toBeUndefined();
+    expect(e.ashes).toEqual([{ x: plains.x + 3, y: plains.y }]);
+  });
+
   it('builds a fire in about four seconds, given good wood and fair weather', () => {
     const e = create(10);
     camp(e, forest);
