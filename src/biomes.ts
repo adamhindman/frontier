@@ -18,7 +18,7 @@ export interface BiomeProperties {
   color: string;
   elevMin: number; // elevation range for this biome (shades the ground within it)
   elevMax: number;
-  speedMultiplier: number; // fraction of PLAYER_SPEED; 1.0 = unimpeded
+  speedMultiplier: number; // fraction of PLAYER_SPEED; 1.0 = unimpeded. Footing only: slope is counted separately
   baseResources: TileResources;
   energyDrainPerTile: number; // energy lost per tile traveled
 }
@@ -35,11 +35,11 @@ export const BIOMES: Record<Biome, BiomeProperties> = {
   plains:        { color: '#6aaa38', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 1.00, baseResources: { timber: 2 }, energyDrainPerTile: 0.075 },
   forest:        { color: '#2d6b1e', elevMin: 0.42, elevMax: 0.68, speedMultiplier: 0.85, baseResources: { timber: 9 }, energyDrainPerTile: 0.10 },
   swamp:         { color: '#4a6b3a', elevMin: 0.42, elevMax: 0.48, speedMultiplier: 0.40, baseResources: { timber: 5 }, energyDrainPerTile: 0.16 },
-  desert:        { color: '#c8a035', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 0.75, baseResources: { timber: 0 }, energyDrainPerTile: 0.13 },
-  hills:         { color: '#8a7048', elevMin: 0.55, elevMax: 0.68, speedMultiplier: 0.66, baseResources: { timber: 3 }, energyDrainPerTile: 0.14 },
+  desert:        { color: '#c8a035', elevMin: 0.42, elevMax: 0.55, speedMultiplier: 0.85, baseResources: { timber: 0 }, energyDrainPerTile: 0.13 },
+  hills:         { color: '#8a7048', elevMin: 0.55, elevMax: 0.68, speedMultiplier: 0.95, baseResources: { timber: 3 }, energyDrainPerTile: 0.14 },
   // High altitude: grey→white family
-  mountains:     { color: '#7a7a7a', elevMin: 0.68, elevMax: 0.82, speedMultiplier: 0.50, baseResources: { timber: 1 }, energyDrainPerTile: 0.20 },
-  snow:          { color: '#d8e0e8', elevMin: 0.82, elevMax: 1.00, speedMultiplier: 0.45, baseResources: { timber: 1 }, energyDrainPerTile: 0.15 },
+  mountains:     { color: '#7a7a7a', elevMin: 0.68, elevMax: 0.82, speedMultiplier: 0.85, baseResources: { timber: 1 }, energyDrainPerTile: 0.20 },
+  snow:          { color: '#d8e0e8', elevMin: 0.82, elevMax: 1.00, speedMultiplier: 0.70, baseResources: { timber: 1 }, energyDrainPerTile: 0.15 },
 };
 
 
