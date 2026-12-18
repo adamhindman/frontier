@@ -60,6 +60,16 @@ const uniforms = {
 };
 export const currentUniform = uniforms.uCurrent.value;
 
+// The old roads further off than their own meshes go, painted onto the ground
+// (roadModels.ts draws the map): red how plain the road is, green how stony.
+// uRoadArea is the map's corner (x, z) and size in metres, and how far from
+// you, in metres, the meshes leave off and the map takes over.
+export const roadMapUniforms = {
+  uRoadMap: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() as THREE.Texture },
+  uRoadArea: { value: new THREE.Vector4(0, 0, 1, 1e9) },
+};
+const glslColor = (hex: string) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
+
 // Passes world position and world normal to the fragment shader. The normal is
 // divided by the model scale because the terrain group is scaled non-uniformly.
 function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }, noise = NOISE_GLSL) {
@@ -259,8 +269,10 @@ export function createGroundMaterial(): THREE.Material {
     addWorldVaryings(shader, TEXTURE_NOISE_GLSL);
     addHorizonFog(shader);
     shader.uniforms.uNoise = { value: noiseTexture };
+    Object.assign(shader.uniforms, roadMapUniforms);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `
+      uniform sampler2D uRoadMap; uniform vec4 uRoadArea;
       // Scattered pebbles, about one to a square of the grid at most: x is how
       // much of one is here, y its shade, z how near its edge.
       vec3 pebbles(vec2 p, float share) {
@@ -301,6 +313,14 @@ export function createGroundMaterial(): THREE.Material {
       float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
       float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
+      // The old roads, beyond where their own meshes are drawn, fading out
+      // towards the edge of the circle painted.
+      vec2 roadUV = (vWPos.xz - uRoadArea.xy) / uRoadArea.z;
+      vec2 road = texture2D(uRoadMap, roadUV).rg;
+      float roadShows = road.r * smoothstep(uRoadArea.w, uRoadArea.w * 1.1, distance(vWPos.xz, cameraPosition.xz))
+        * smoothstep(1.0, 0.85, 2.0 * length(roadUV - 0.5));
+      // Paler than the bed close to, as worn tracks look from afar.
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslColor('#a69c84')}, ${glslColor('#99958a')}, road.g * 0.7), roadShows * 0.9);
       // Brightness detail at several scales; the finest fade out before they shimmer.
       float detail = (vnoise(vWPos.xz * 0.02) - 0.5) * 0.30 + (grain(vWPos.xz * 0.2) - 0.5) * 0.35;
       detail += (grain(vWPos.xz * 1.7) - 0.5) * 0.45 * resolved(vWPos.xz * 3.6);

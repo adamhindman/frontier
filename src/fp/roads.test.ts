@@ -81,7 +81,7 @@ describe('roads', () => {
     expect(road).toBeLessThan(straight);
   });
 
-  it('are well kept in places, nearly gone in most, and give out where they lead nowhere', () => {
+  it('are well kept in about half, nearly gone in places, and give out where they lead nowhere', () => {
     const { seed, terrain, start, roads } = worlds[0], net = new Roads(terrain, seed);
     const kept: number[] = [];
     let deadEnds = 0;
@@ -97,8 +97,9 @@ describe('roads', () => {
     const share = (test: (k: number) => boolean) => kept.filter(test).length / kept.length;
     expect(Math.min(...kept)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...kept)).toBeLessThanOrEqual(1);
-    expect(share(k => k > 0.6)).toBeGreaterThan(0.08);
-    expect(share(k => k < 0.2)).toBeGreaterThan(0.35);
+    expect(share(k => k > 0.6)).toBeGreaterThan(0.3);
+    expect(share(k => k > 0.6)).toBeLessThan(0.65);
+    expect(share(k => k < 0.2)).toBeGreaterThan(0.15);
   });
 
   it('can be found from a spot, whatever was looked at first', () => {

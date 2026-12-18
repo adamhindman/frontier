@@ -153,7 +153,7 @@ export class Roads {
   kept(road: Road, along: number): number {
     const row = randomFrom(`${this.seed}:${road.id}:wear`)() * 1000, length = road.along[road.along.length - 1];
     const n = this.wear(along / WEAR, row) * 0.75 + this.wear(along / WEAR * 3.7, row + 50) * 0.25;
-    let kept = smoothstep(-0.3, 0.75, n);
+    let kept = smoothstep(-0.6, 0.45, n);
     const atLeast = (least: number, off: number, good: number, gone: number) => { kept = Math.max(kept, least * (1 - smoothstep(good, gone, off))); };
     if (this.towns?.includes(road)) atLeast(0.75, along, 12, WELL_KEPT);
     for (const end of [along < ARM * 3 ? road.from : null, length - along < ARM * 3 ? road.to : null]) {

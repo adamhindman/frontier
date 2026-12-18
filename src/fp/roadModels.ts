@@ -1,10 +1,12 @@
 // What's left of the old roads, drawn in stretches around you: cobbles close
 // by, and under them the worn bed of the road, which carries on further off.
+// Beyond that, a map of them painted onto the ground (`roadMapUniforms`),
+// so you can make them out from a hill a mile or so away.
 // Nothing here to bump into: the stones lie nearly flush with the ground.
 
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { createModelMaterial } from './environment';
+import { createModelMaterial, roadMapUniforms } from './environment';
 import { randomFrom } from './landmarks';
 import { HALF_WIDTH, WASHED, spotAlong, type Road, type Roads } from './roads';
 import { METRES_PER_TILE, drawnHeight, smoothstep, type Terrain } from './terrain';
@@ -12,7 +14,10 @@ import { METRES_PER_TILE, drawnHeight, smoothstep, type Terrain } from './terrai
 const STRETCH = 8;          // tiles of road in each piece
 const STONES_WITHIN = 38;   // tiles: inside the finest ground mesh, which the stones sit on
 const BED_WITHIN = 110;     // tiles
-const PREPARE = 260;        // tiles within which roads are planned ahead of time
+const MAP_REACH = 330;      // tiles from the middle of the painted map to its edge; it shows only within a circle
+const MAP_PX = 1024;        // its size in pixels: about 4 m each at 6 m a tile
+const MAP_SHIFT = 70;       // tiles you walk before it's painted afresh
+const PREPARE = MAP_REACH + 10; // tiles within which roads are planned ahead of time
 const REFRESH = 4;          // tiles you walk before looking for pieces again
 const BUILD_PER_FRAME = 2;
 
@@ -22,6 +27,9 @@ const KERB = 0.8;           // metres, along each edge
 
 const STONE = new THREE.Color('#6f6b61'), PALE = new THREE.Color('#938b79'), MOSS = new THREE.Color('#6d7350');
 const BED = new THREE.Color('#7b7054');
+
+// How plain the bed of a road is, where so much is kept and the ground's this wet.
+const plainness = (kept: number, wet: number) => smoothstep(0, 0.4, kept) * smoothstep(0, WASHED * 2, wet);
 
 // A rough many-sided stone, about a metre across and tall, its top edge worn
 // round. Lopsided, so that turned about, no two look quite alike.
@@ -50,10 +58,15 @@ export class RoadModels {
   private stoneMaterial = createModelMaterial(2.2);
   private bedMaterial = createModelMaterial(1);
   private patches = createNoise2D(randomFrom('road-patches'));
+  private map = Object.assign(document.createElement('canvas'), { width: MAP_PX, height: MAP_PX });
+  private mapTexture = new THREE.CanvasTexture(this.map);
+  private painted: { x: number; y: number; m: number } | null = null;
+  private shades = new WeakMap<Road, { plain: Float32Array; kept: Float32Array }>();
 
   constructor(private terrain: Terrain, private roads: Roads) {
     Object.assign(this.bedMaterial, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
     this.stoneMaterial.transparent = true; // solid, but drawn after the bed, which would otherwise cover them
+    Object.assign(this.mapTexture, { flipY: false, anisotropy: 8, colorSpace: THREE.NoColorSpace });
   }
 
   // Keeps the roads around (x, y), in tiles, planned and drawn.
@@ -62,6 +75,13 @@ export class RoadModels {
     if (ready && (!this.looked || Math.hypot(x - this.looked.x, y - this.looked.y) > REFRESH)) {
       this.looked = { x, y };
       this.look(x, y);
+    }
+    if (ready && (!this.painted || this.painted.m !== metresPerTile || Math.hypot(x - this.painted.x, y - this.painted.y) > MAP_SHIFT)) {
+      // Each road's shades are worked out a few at a frame first, then it's painted all at once.
+      const around = this.roads.near(x, y, MAP_REACH), start = performance.now();
+      const waiting = around.filter(road => !this.shades.has(road));
+      for (const road of waiting) { this.shadesOf(road); if (performance.now() - start > 3) break; }
+      if (around.every(road => this.shades.has(road))) this.paint(x, y, metresPerTile, around);
     }
     const away = (p: Piece) => Math.hypot(p.x - x, p.y - y);
     const wanted: { piece: Piece; d: number; stones: boolean }[] = [];
@@ -81,6 +101,52 @@ export class RoadModels {
   clear() {
     for (const [key, piece] of this.pieces) this.drop(key, piece);
     this.looked = null;
+    this.painted = null;
+  }
+
+  // Paints the roads within MAP_REACH of (x, y) onto the map the ground reads,
+  // a line per stretch, grouped by shade so it's a few dozen strokes in all.
+  private paint(x: number, y: number, m: number, around: Road[]) {
+    this.painted = { x, y, m };    const ctx = this.map.getContext('2d')!, scale = MAP_PX / (2 * MAP_REACH), x0 = x - MAP_REACH, y0 = y - MAP_REACH;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, MAP_PX, MAP_PX);
+    const paths = new Map<number, Path2D>();    for (const road of around) {
+      const { plain, kept } = this.shadesOf(road);
+      for (let i = 0; i + 1 < road.line.length; i++) {
+        const shown = (plain[i] + plain[i + 1]) / 2;
+        if (shown < 0.03) continue;
+        const a = road.line[i], b = road.line[i + 1];
+        if (Math.max(Math.abs(a.x - x), Math.abs(a.y - y)) > MAP_REACH + 2) continue;
+        const key = Math.round(shown * 15) * 8 + Math.round((kept[i] + kept[i + 1]) * 3.5);
+        let path = paths.get(key);
+        if (!path) paths.set(key, path = new Path2D());
+        path.moveTo((a.x - x0) * scale, (a.y - y0) * scale);
+        path.lineTo((b.x - x0) * scale, (b.y - y0) * scale);
+      }
+    }    // Faintest first, so where roads cross or share the ground the plainer shows.
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.8, HALF_WIDTH * 2 * scale); // a little wider than the road, or far off it's lost
+    for (const [key, path] of [...paths].sort((a, b) => a[0] - b[0])) {
+      ctx.strokeStyle = `rgb(${(key >> 3) * 17}, ${(key & 7) * 36}, 0)`;
+      ctx.stroke(path);
+    }    this.mapTexture.needsUpdate = true;
+    roadMapUniforms.uRoadMap.value = this.mapTexture;
+    roadMapUniforms.uRoadArea.value.set(x0 * m, y0 * m, 2 * MAP_REACH * m, (BED_WITHIN - 4) * m);
+  }
+
+  // How plain and how stony a road is at each point of its line, worked out once.
+  private shadesOf(road: Road) {
+    let shades = this.shades.get(road);
+    if (!shades) {
+      const n = road.line.length, plain = new Float32Array(n), kept = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        kept[i] = this.roads.kept(road, road.along[i]);
+        plain[i] = plainness(kept[i], this.terrain.sample(road.line[i].x, road.line[i].y).wet);
+      }
+      this.shades.set(road, shades = { plain, kept });
+    }
+    return shades;
   }
 
   // Finds the pieces of road in range, and drops those left behind.
@@ -104,7 +170,7 @@ export class RoadModels {
     for (let i = 0; i <= n; i++) {
       const along = from + (to - from) * i / n, p = spotAlong(road, along);
       const kept = this.roads.kept(road, along), c = BED.clone().lerp(STONE, kept * 0.6); // greyer with stone, for where the stones are too far to draw
-      const left = smoothstep(0, 0.4, kept) * smoothstep(0, WASHED * 2, this.terrain.sample(p.x, p.y).wet);
+      const left = plainness(kept, this.terrain.sample(p.x, p.y).wet);
       across.forEach((a, k) => {
         const wx = p.x - p.dy * a * HALF / m, wy = p.y + p.dx * a * HALF / m;
         pos.push((wx - x) * m, height(wx, wy) * vs + 0.02, (wy - y) * m);
