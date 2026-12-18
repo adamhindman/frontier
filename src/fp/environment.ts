@@ -40,9 +40,16 @@ const TEXTURE_NOISE_GLSL = /* glsl */`
 
 const uniforms = {
   uTime:   { value: 0 },
-  uHorizon: { value: new THREE.Color() },
+  uHorizon: { value: new THREE.Color() }, // the horizon to either side of the sun
   uZenith:  { value: new THREE.Color() },
-  uSunDir:  { value: new THREE.Vector3(0, 1, 0) },
+  uGlow:    { value: new THREE.Color() }, // the horizon below the sun, and its halo
+  uAnti:    { value: new THREE.Color() }, // the horizon opposite the sun: the pink band at twilight
+  uShadow:  { value: new THREE.Color() }, // the Earth's shadow, rising under the pink band after sunset
+  uHalo:    { value: 0 },                 // how strongly the sun's halo shows
+  uCloudLit:  { value: new THREE.Color() }, // clouds on the sun's side
+  uCloudDark: { value: new THREE.Color() }, // and away from it
+  uSunDir:  { value: new THREE.Vector3(0, 1, 0) }, // what lights the land: the sun, or the moon at night
+  uSunTrue: { value: new THREE.Vector3(0, 1, 0) }, // where the sun really is, below the horizon too
   uSunColor:{ value: new THREE.Color() },
   uCover:   { value: 0 },
   uNight:   { value: 0 },
@@ -65,15 +72,39 @@ function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string
     .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${noise}`);
 }
 
+// The clear sky's colour looking along d (a unit vector, y up): warm on the
+// sun's side, hugging the horizon at sunset; at twilight a pink band opposite,
+// over the blue-grey of the Earth's shadow rising; a halo round the sun. The
+// sky, the haze over far country and reflections in water all use it, so they
+// always match. Clouds and stars are the sky's own.
+const SKY_GLSL = /* glsl */`
+  uniform vec3 uHorizon, uZenith, uGlow, uAnti, uShadow, uSunTrue; uniform float uHalo;
+  // 1 looking towards the sun, 0 away, whatever the height.
+  float sunward(vec3 d) { return dot(normalize(d.xz + vec2(1e-4, 0.0)), normalize(uSunTrue.xz + vec2(1e-4, 0.0))) * 0.5 + 0.5; }
+  vec3 skyAt(vec3 d) {
+    float up = max(d.y, 0.0), toward = sunward(d), s = max(dot(d, uSunTrue), 0.0);
+    vec3 h = mix(uAnti, uHorizon, smoothstep(0.05, 0.6, toward));
+    h = mix(h, uGlow, pow(toward, 3.0));
+    float shadowTop = clamp(-uSunTrue.y * 0.7, 0.0, 0.1);
+    h = mix(h, uShadow, (1.0 - smoothstep(shadowTop * 0.4, shadowTop + 0.001, up)) * smoothstep(0.55, 0.9, 1.0 - toward));
+    vec3 c = mix(h, uZenith, pow(up, mix(0.5, 0.3, toward * toward)));
+    return c + uGlow * uHalo * (pow(s, 5.0) * 0.25 + pow(s, 40.0) * 0.5) * (1.0 - up * 0.5);
+  }`;
+
 // Three.js applies fog after tone mapping, which leaves distant terrain a
-// different colour from the (tone-mapped) sky. Fade to the horizon colour first.
-function addHorizonFog(shader: { uniforms: object; fragmentShader: string }) {
+// different colour from the (tone-mapped) sky. Fade to the sky's own colour at
+// the horizon that way first, so far hills go gold towards a low sun and
+// violet away from it.
+function addHorizonFog(shader: { uniforms: object; vertexShader: string; fragmentShader: string }) {
   Object.assign(shader.uniforms, uniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vHaze;')
+    .replace('#include <fog_vertex>', '#include <fog_vertex>\nvHaze = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 uHorizon;')
+    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${SKY_GLSL}`)
     .replace('#include <tonemapping_fragment>', `
       float fogAmount = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon, fogAmount);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(normalize(vHaze)), fogAmount);
       #include <tonemapping_fragment>`)
     .replace('#include <fog_fragment>', '');
 }
@@ -290,7 +321,7 @@ export function createWaterMaterial(): THREE.Material {
       .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFlow = flow;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uZenith; uniform vec4 uCurrent; varying vec3 vFlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uCurrent; varying vec3 vFlow;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 q = vWPos.xz * 0.6; float e = 0.15;
         // A river carries its ripples downstream. Each of two layers drifts
@@ -322,18 +353,46 @@ export function createWaterMaterial(): THREE.Material {
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, wN), 0.0), 5.0);
         vec3 refl = reflect(-toEye, wN);
         fresnel *= 0.75; // rough water never mirrors fully, even edge-on
-        outgoingLight = mix(outgoingLight, mix(uHorizon, uZenith, pow(max(refl.y, 0.0), 0.5)), fresnel);
+        outgoingLight = mix(outgoingLight, skyAt(normalize(vec3(refl.x, max(refl.y, 0.0), refl.z))), fresnel); // the sunset in the water
         diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel);
         #include <opaque_fragment>`);
   };
   return mat;
 }
 
-const SKY = {
-  day:   { zenith: new THREE.Color('#3f78b8'), horizon: new THREE.Color('#b9cfdd'), sun: new THREE.Color('#fff3dc') },
-  dusk:  { zenith: new THREE.Color('#3a4a78'), horizon: new THREE.Color('#dd9a6c'), sun: new THREE.Color('#ff9a50') },
-  night: { zenith: new THREE.Color('#121c38'), horizon: new THREE.Color('#2c3d5c'), sun: new THREE.Color('#8fa8d8') },
-};
+// The sky's colours by the sun's true height (y of its direction, below the
+// horizon too): day, golden hour, sunset, the afterglow, the blue hour, night.
+// glow is the horizon under the sun, anti the horizon opposite, shadow the
+// Earth's shadow rising there; lit and dark are the clouds towards the sun and
+// away; sun is the light on the land (the moon's at night); halo how strongly
+// the sun's halo shows.
+type Hue = 'zenith' | 'horizon' | 'glow' | 'anti' | 'shadow' | 'lit' | 'dark' | 'sun';
+const SKY_KEYS: ({ y: number; halo: number } & Record<Hue, string>)[] = [
+  { y: 0.6,   halo: 0.25, zenith: '#3f78b8', horizon: '#b9cfdd', glow: '#dfe7ea', anti: '#b2c7d8', shadow: '#b2c7d8', lit: '#e9eef2', dark: '#bcc6d0', sun: '#fff3dc' },
+  { y: 0.25,  halo: 0.35, zenith: '#3d72b0', horizon: '#c0ccd4', glow: '#efe0c2', anti: '#aec0d2', shadow: '#aec0d2', lit: '#f6ecda', dark: '#b4bcc8', sun: '#ffe6bc' },
+  { y: 0.08,  halo: 0.8,  zenith: '#38609e', horizon: '#e6b88a', glow: '#ffb24e', anti: '#a9a9c0', shadow: '#a3a6c0', lit: '#ffc47c', dark: '#9a90a2', sun: '#ffb660' },
+  { y: 0,     halo: 1,    zenith: '#324c8a', horizon: '#e4946a', glow: '#ff8a30', anti: '#b296b2', shadow: '#8d8eae', lit: '#ff9a56', dark: '#84708a', sun: '#ff9248' },
+  // Below the horizon the land has only the sky's own light, cool and dim.
+  { y: -0.05, halo: 0.9,  zenith: '#2a3a72', horizon: '#b07478', glow: '#f2582c', anti: '#bb86a2', shadow: '#5b6088', lit: '#ff7458', dark: '#5e4e72', sun: '#a492b4' },
+  { y: -0.13, halo: 0.5,  zenith: '#1c2858', horizon: '#4c5382', glow: '#8e4c66', anti: '#5c5a88', shadow: '#3a426e', lit: '#74557a', dark: '#323452', sun: '#8f98c8' },
+  { y: -0.24, halo: 0.1,  zenith: '#141e42', horizon: '#2c3a5c', glow: '#363d64', anti: '#2c3a5c', shadow: '#2c3a5c', lit: '#3a4260', dark: '#20263a', sun: '#8fa8d8' },
+  { y: -0.4,  halo: 0,    zenith: '#121c38', horizon: '#2c3d5c', glow: '#2c3d5c', anti: '#2c3d5c', shadow: '#2c3d5c', lit: '#2a3248', dark: '#181e2e', sun: '#8fa8d8' },
+];
+const SKY = SKY_KEYS.map(k => ({ ...k, colors: Object.fromEntries((['zenith', 'horizon', 'glow', 'anti', 'shadow', 'lit', 'dark', 'sun'] as Hue[])
+  .map(h => [h, new THREE.Color(k[h])])) as Record<Hue, THREE.Color> }));
+// The sky's colours for the sun at height y, between the keys either side.
+function skyFor(y: number, hue: Hue, out: THREE.Color): THREE.Color {
+  const i = SKY.findIndex(k => k.y <= y);
+  if (i <= 0) return out.copy(SKY[i < 0 ? SKY.length - 1 : 0].colors[hue]);
+  const a = SKY[i - 1], b = SKY[i];
+  return out.copy(a.colors[hue]).lerp(b.colors[hue], (a.y - y) / (a.y - b.y));
+}
+function haloFor(y: number): number {
+  const i = SKY.findIndex(k => k.y <= y);
+  if (i <= 0) return SKY[i < 0 ? SKY.length - 1 : 0].halo;
+  const a = SKY[i - 1], b = SKY[i];
+  return a.halo + (b.halo - a.halo) * (a.y - y) / (a.y - b.y);
+}
 
 export class Environment {
   private sun  = new THREE.DirectionalLight();
@@ -350,23 +409,34 @@ export class Environment {
         uniforms, side: THREE.BackSide, depthTest: false, depthWrite: false,
         vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: /* glsl */`
-          varying vec3 vDir; uniform vec3 uHorizon, uZenith, uSunDir, uSunColor; uniform float uCover, uNight, uTime;
+          varying vec3 vDir; uniform vec3 uSunDir, uSunColor, uCloudLit, uCloudDark; uniform float uCover, uNight, uTime;
           ${NOISE_GLSL}
+          ${SKY_GLSL}
           void main() {
             vec3 d = normalize(vDir);
-            vec3 c = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.5));
-            float s = max(dot(d, uSunDir), 0.0);
+            vec3 c = skyAt(d);
+            float s = max(dot(d, uSunDir), 0.0), sun = max(dot(d, uSunTrue), 0.0), toward = sunward(d);
             // Clouds on a flat layer overhead, thinning towards the horizon.
             vec2 p = d.xz / (max(d.y, 0.0) + 0.14) * 1.3 + uTime * vec2(0.008, 0.004);
             float puff = vnoise(p) * 0.5 + vnoise(p * 2.1 + 7.0) * 0.27 + vnoise(p * 4.3 + 3.0) * 0.15 + vnoise(p * 9.1) * 0.08;
             float edge = mix(0.72, 0.08, uCover);
             float cloud = smoothstep(edge, edge + 0.28, puff) * smoothstep(0.0, 0.22, d.y);
             float open = (1.0 - cloud) * (1.0 - uCover * 0.6);
-            c += uSunColor * open * (pow(s, 12.0) * 0.12 + smoothstep(0.9994, 0.9997, s) * 2.0);
+            // The sun's disc reddens as it nears the horizon; the moon's doesn't.
+            vec3 disc = uSunTrue.y > 0.0 ? mix(uGlow * 1.7, uSunColor * 2.0, smoothstep(0.02, 0.3, uSunTrue.y)) : uSunColor * 2.0;
+            c += disc * open * smoothstep(0.9994, 0.9997, s);
+            // Stars come out one by one, the brightest first.
             vec3 cell = d * 90.0;
-            float star = step(0.994, hash21(floor(cell.xy) + floor(cell.z) * 17.0)) * smoothstep(0.35, 0.05, length(fract(cell) - 0.5));
-            c += star * uNight * open * smoothstep(0.0, 0.3, d.y) * 0.9;
-            c = mix(c, uHorizon * (0.75 + puff * 0.6), cloud * 0.85);
+            vec2 id = floor(cell.xy) + floor(cell.z) * 17.0;
+            float faint = hash21(id + 31.7);
+            float star = step(0.994, hash21(id)) * smoothstep(0.35, 0.05, length(fract(cell) - 0.5));
+            c += star * smoothstep(faint * 0.7, faint * 0.7 + 0.3, uNight) * mix(1.0, 0.35, faint) * open * smoothstep(0.0, 0.3, d.y) * 0.9;
+            // Lit from the sun's side, thin edges blazing near it; still lit
+            // from below the horizon after sunset.
+            float thick = clamp((puff - edge) / 0.3, 0.0, 1.0);
+            vec3 shade = mix(uCloudDark, uCloudLit, mix(0.4, 1.0, toward) * (1.0 - thick * 0.45));
+            shade += uCloudLit * pow(sun, 8.0) * (1.0 - thick) * 0.8;
+            c = mix(c, shade, cloud * 0.9);
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -387,26 +457,30 @@ export class Environment {
     const altitude = Math.sin(day * Math.PI) * (day >= 0 && day <= 1 ? 1 : 0.6);
     const isDay = altitude > 0;
     const angle = day * Math.PI;
-    const dir = uniforms.uSunDir.value;
-    if (isDay) dir.set(Math.cos(angle), Math.sin(angle) * 1.1, 0.45).normalize(); // rises east, leans south
+    const dir = uniforms.uSunDir.value, truly = uniforms.uSunTrue.value;
+    truly.set(Math.cos(angle), Math.sin(angle) * 1.1, 0.45).normalize(); // rises east, leans south
+    if (isDay) dir.copy(truly);
     else dir.set(-0.4, 0.8, 0.45).normalize();
 
     const toDay   = THREE.MathUtils.smoothstep(altitude, 0.05, 0.4);
     const toNight = THREE.MathUtils.smoothstep(-altitude, -0.05, 0.2);
-    const mix = (out: THREE.Color, k: 'zenith' | 'horizon' | 'sun') =>
-      out.copy(SKY.dusk[k]).lerp(SKY.day[k], toDay).lerp(SKY.night[k], toNight);
-    mix(uniforms.uZenith.value, 'zenith');
-    mix(uniforms.uHorizon.value, 'horizon');
-    mix(this.sun.color, 'sun');
+    const { uZenith: { value: zenith }, uHorizon: { value: horizon }, uGlow: { value: glow }, uAnti: { value: anti },
+      uShadow: { value: shadow }, uCloudLit: { value: lit }, uCloudDark: { value: dark } } = uniforms;
+    const y = truly.y;
+    skyFor(y, 'zenith', zenith); skyFor(y, 'horizon', horizon); skyFor(y, 'glow', glow); skyFor(y, 'anti', anti);
+    skyFor(y, 'shadow', shadow); skyFor(y, 'lit', lit); skyFor(y, 'dark', dark); skyFor(y, 'sun', this.sun.color);
 
     // Weather greys the sky out, then darkens it. Lightning lights it up.
-    const { uZenith: { value: zenith }, uHorizon: { value: horizon } } = uniforms;
     const grey = horizon.r * 0.3 + horizon.g * 0.6 + horizon.b * 0.1;
     // Nights are dark enough already, so gloom counts for less.
     const gloom = sky.gloom * (1 - toNight * 0.7);
-    const dim = (1 - gloom * 0.7) + sky.flash * 1.2;
-    zenith.lerp(this.tmp.setRGB(grey * 0.62, grey * 0.67, grey * 0.74), sky.cover * sky.cover * 0.95).multiplyScalar(dim);
-    horizon.lerp(this.tmp.setRGB(grey * 0.88, grey * 0.93, grey), sky.cover * sky.cover * 0.85).multiplyScalar(dim);
+    const dim = (1 - gloom * 0.7) + sky.flash * 1.2, overcast = sky.cover * sky.cover;
+    zenith.lerp(this.tmp.setRGB(grey * 0.62, grey * 0.67, grey * 0.74), overcast * 0.95).multiplyScalar(dim);
+    this.tmp.setRGB(grey * 0.88, grey * 0.93, grey);
+    for (const c of [horizon, glow, anti, shadow]) c.lerp(this.tmp, overcast * 0.85).multiplyScalar(dim);
+    lit.lerp(this.tmp.setRGB(grey * 0.95, grey, grey * 1.04), overcast * 0.9).multiplyScalar(dim);
+    dark.lerp(this.tmp.setRGB(grey * 0.72, grey * 0.76, grey * 0.8), overcast * 0.9).multiplyScalar(dim);
+    uniforms.uHalo.value = haloFor(y) * (1 - sky.cover * 0.8);
     uniforms.uCover.value = sky.cover;
     uniforms.uNight.value = toNight;
     this.daylight = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.5, 1, toDay), 0.3, toNight) * (1 - gloom * 0.5) + sky.flash * 0.4;
@@ -416,7 +490,10 @@ export class Environment {
 
     this.sun.intensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.6, 2.6, toDay), 0.9, toNight)
       * (1 - Math.max(0, sky.cover - 0.25) * 1.2);
-    this.hemi.color.copy(uniforms.uZenith.value).lerp(uniforms.uHorizon.value, 0.5);
+    // The sky's light on the land, softened: a pink horizon shouldn't turn the ground pink.
+    this.hemi.color.copy(uniforms.uZenith.value).lerp(uniforms.uHorizon.value, 0.4);
+    const luma = this.hemi.color.r * 0.3 + this.hemi.color.g * 0.6 + this.hemi.color.b * 0.1;
+    this.hemi.color.lerp(this.tmp.setRGB(luma, luma, luma), 0.35);
     this.hemi.groundColor.set('#6b6250').multiplyScalar(THREE.MathUtils.lerp(1, 0.1, toNight));
     this.hemi.intensity = THREE.MathUtils.lerp(1.3, 4, toNight) * (1 + sky.cover * (0.3 + toNight * 0.9));
 
