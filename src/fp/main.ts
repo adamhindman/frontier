@@ -1421,9 +1421,9 @@ function tick(now: number) {
   if (settings.grass) updateGrass(wind, 3);
   if (settings.animals) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
-    herds.update(dt, feetX, feetY, m, settings.verticalScale);
+    herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour);
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
-    herdSound.update(dt, herds.live.values(), feetX, feetY, yaw);
+    herdSound.update(dt, herds, feetX, feetY, yaw, m, expedition.hour);
     flocks.update(dt, feetX, feetY, m, settings.verticalScale, getSeasonLabel(expedition.stats.daysTraveled).includes('Winter'));
     birds.update(flocks.live.values(), feetX, feetY, Math.min(settings.viewDistance, 600));
     wildlife.update(dt, clock, { x: feetX, z: feetY, yaw, m, vs: settings.verticalScale, hour: expedition.hour, season: getSeasonLabel(expedition.stats.daysTraveled), weather: weather.type });

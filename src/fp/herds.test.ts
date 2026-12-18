@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Biome } from '../biomes';
-import { HERDS, Herds, herdIn, type HerdTerrain } from './herds';
+import { HERDS, Herds, herdIn, packAwake, type HerdTerrain } from './herds';
 
 // Level, dry ground, all of one country.
 const flat = (biome: Biome): HerdTerrain => ({
@@ -47,7 +47,7 @@ describe('herds', () => {
   const herdNear = () => {
     const herds = new Herds(flat('plains'), 'test');
     herds.update(0, 0, 0, M, 1);
-    const herd = [...herds.live.values()].find(h => h.plan.kind !== 'bison')!;
+    const herd = [...herds.live.values()].find(h => h.plan.kind !== 'bison' && !h.kind.pack)!;
     return { herds, herd };
   };
   const nearest = (herd: ReturnType<typeof herdNear>['herd'], px: number, pz: number) =>
@@ -86,8 +86,8 @@ describe('herds', () => {
       herds.update(0, plan.x * M, plan.y * M, M, 1);
       for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
       const herd = herds.live.get(plan.id)!;
-      const step = (dt: number, px: number, pz: number) => {
-        herds.update(dt, px, pz, M, 1);
+      const step = (dt: number, px: number, pz: number, hour = 12) => {
+        herds.update(dt, px, pz, M, 1, hour);
         for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
       };
       return { herds, herd, step };
@@ -139,5 +139,48 @@ describe('herds', () => {
     }
     expect(hits).toBe(0);
     expect(nearest(herd, px, pz)).toBeGreaterThan(HERDS.deer.wary);
+  });
+
+  // An hour of the day when this pack is lying up.
+  const restingHour = (offset: number) => [9, 10, 11, 12, 13, 14, 15, 16].find(h => !packAwake(h, offset))!;
+
+  it('wolves lie up by day, travel in single file at night, and stop to howl', () => {
+    const { herd, step } = herdOf('wolf', 'snow');
+    const px = herd.homeX + 420, pz = herd.homeZ, day = restingHour(herd.offset);
+    for (let t = 0; t < 20 * 20; t++) step(1 / 20, px, pz, day);
+    expect(herd.animals.every(a => a.m.rest > 0.9)).toBe(true);
+    expect(Math.hypot(herd.x - herd.homeX, herd.z - herd.homeZ)).toBeLessThan(5);
+
+    let behind = 0, samples = 0, howled = false, raised = 0;
+    for (let t = 0; t < 400 * 20; t++) {
+      step(1 / 20, px, pz, 23);
+      const [lead, ...rest] = [...herd.animals].sort((a, b) => a.rank - b.rank);
+      if (lead.m.speed > 1.5 && t % 20 === 0) {
+        const fx = Math.sin(lead.heading), fz = Math.cos(lead.heading);
+        for (const a of rest) { samples++; if ((a.x - lead.x) * fx + (a.z - lead.z) * fz < 0) behind++; }
+      }
+      if (herd.howling >= 0) { howled = true; raised = Math.max(raised, herd.animals.filter(a => a.m.howl > 0.8).length); }
+    }
+    expect(samples).toBeGreaterThan(50);
+    expect(behind / samples).toBeGreaterThan(0.8);
+    expect(howled).toBe(true);
+    expect(raised).toBeGreaterThan(1); // more than one at a time, in chorus
+    expect(Math.hypot(herd.x - herd.homeX, herd.z - herd.homeZ)).toBeLessThan(HERDS.wolf.pack!.range + 60);
+  });
+
+  it('wolves get up and watch you from far off, then lope away and keep their distance', () => {
+    const { herd, step } = herdOf('wolf', 'snow');
+    const px = herd.x, day = restingHour(herd.offset);
+    let pz = herd.z + 250, watched = Infinity, closest = Infinity;
+    for (let t = 0; t < 120 * 20; t++) {
+      pz -= 1.4 / 20;
+      step(1 / 20, px, pz, day);
+      const near = nearest(herd, px, pz);
+      if (herd.mode === 'wary' && watched === Infinity) watched = near;
+      closest = Math.min(closest, near);
+    }
+    expect(watched).toBeGreaterThan(95);
+    expect(closest).toBeGreaterThan(45);
+    expect(herd.animals.every(a => a.m.rest < 0.2)).toBe(true); // up and away
   });
 });

@@ -36,9 +36,9 @@ const kinds = only ? [only] : strip ? [strip] : Object.keys(HOOFED);
 
 // What each button does: a speed as a share of the animal's natural pace, and
 // whether it's grazing or alert.
-const ACTS: Record<string, { pace: number; graze?: number; alert?: number }> = {
+const ACTS: Record<string, { pace: number; graze?: number; alert?: number; rest?: number; howl?: number }> = {
   stand: { pace: 0 }, walk: { pace: WALK }, trot: { pace: TROT }, gallop: { pace: GALLOP },
-  graze: { pace: 0, graze: 1 }, alert: { pace: 0, alert: 1 },
+  graze: { pace: 0, graze: 1 }, alert: { pace: 0, alert: 1 }, lie: { pace: 0, rest: 1 }, howl: { pace: 0, howl: 1 },
 };
 const scratch = new Float32Array(POSE_SIZE);
 
@@ -54,6 +54,8 @@ const act = (mesh: AnimalMesh, name: string, m: Motion, dt = Infinity, watching 
   m.speed = a.pace * Math.sqrt(9.8 * mesh.rig.leg);
   m.graze += ((watching ? 0 : a.graze ?? 0) - m.graze) * ease;
   m.alert += ((a.alert ?? 0) - m.alert) * ease;
+  m.rest += ((a.rest ?? 0) - m.rest) * ease;
+  m.howl += ((a.howl ?? 0) - m.howl) * ease;
 };
 
 function render(width: number, height: number, place: (group: THREE.Group) => void, look: (camera: THREE.PerspectiveCamera) => void): HTMLCanvasElement {
@@ -270,8 +272,10 @@ if (strip) {
   calls.append('Calls: ');
   const voice = new Sound();
   const CALLS: [string, () => void][] = [
-    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp', 'quack', 'honk', 'caw', 'flurry', 'whirr'] as AnimalCall[])
+    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp', 'woof', 'quack', 'honk', 'caw', 'flurry', 'whirr'] as AnimalCall[])
       .map((c): [string, () => void] => [c, () => voice.call(c, 0, 0.6)]),
+    ['wolves howling', () => voice.howl(5, 0.2, 0.6, 0.15)],
+    ['wolves far off', () => voice.howl(4, -0.4, 0.35, 0.85)],
     ...([['deer running', 0.3, 6.5], ['bison running', 1, 4.5], ['goats running', 0.08, 7]] as const)
       .map(([name, heavy, rate]): [string, () => void] => [name, () => {
         for (let i = 0; i < rate * 3; i++) setTimeout(() => voice.hoof(Math.sin(i / rate) * 0.5, 0.5 * (1 - Math.abs(i / (rate * 1.5) - 1)) + 0.1, heavy), i * 1000 / rate);

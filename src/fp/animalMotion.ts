@@ -28,9 +28,11 @@ export interface Motion {
   look: number;    // radians the head is turned from straight ahead, + to its left
   turn: number;    // radians a second the body is turning on the spot, + to its left
   time: number;    // seconds, for idle fidgets
+  rest: number;    // 0 standing, 1 lying down: forelegs out in front, hind legs folded under
+  howl: number;    // 0 not, 1 muzzle raised to the sky
 }
 
-export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0 });
+export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0, rest: 0, howl: 0 });
 
 // How far round an animal looks with its neck and head alone; past EASY it
 // would rather turn its body, at up to TURN_RATE radians a second.
@@ -160,5 +162,24 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
   const flick = Math.max(0, Math.sin(m.time * 1.3) * Math.sin(m.time * 0.37 + 1)) ** 3;
   out[at + 11] = moving * (0.15 * mix[1] + 0.5 * mix[2]);
   out[at + 14] = (1 - moving) * flick * Math.sin(m.time * 14) * 0.5;
+
+  // Lying down: the body lowered onto the ground, forelegs stretched out in
+  // front, hind legs folded under; the head laid down, unless it's looking about.
+  const rest = m.rest * (1 - moving);
+  if (rest > 0) {
+    for (let leg = 0; leg < 4; leg++) {
+      const hind = leg >= 2;
+      out[at + leg] += rest * ((hind ? 1.15 : 1.45) - out[at + leg]);
+      out[at + 4 + leg] += rest * ((hind ? 2.5 : 0.15) - out[at + 4 + leg]);
+    }
+    out[at + 12] -= rest * rig.leg * 0.78;
+    const down = rest * (1 - Math.min(1, m.alert + Math.abs(m.look) * 2));
+    out[at + 8] += down * 0.2;
+    out[at + 9] += down * 0.1;
+    out[at + 11] -= rest * 0.4; // the tail laid along the ground
+  }
+  // Howling: the muzzle raised to the sky.
+  out[at + 8] -= m.howl * 0.4;
+  out[at + 9] -= m.howl * 0.75;
   return out;
 }

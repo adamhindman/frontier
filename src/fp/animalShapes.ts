@@ -29,6 +29,8 @@ interface Hoofed {
   shins?: string;       // the lower legs, if not the coat
   tail: { length: number; radius: number; hex?: string };
   bounds?: boolean;     // runs in springy bounds rather than a gallop
+  paws?: string;        // padded feet of this colour instead of hooves
+  pricked?: boolean;    // ears stand up rather than out to the sides
   extras?: (b: Builder, head: Head) => void;
 }
 
@@ -104,7 +106,11 @@ function hoofed(b: Builder, h: Hoofed): Rig {
       b.limb(points.slice(2), radii.slice(2).map(r => r * h.leg), shin, 6, 0.05);
       b.paint = 0;
       const hoof = points[3];
-      b.drum(hoof[0], 0, hoof[2], h.leg * 0.75, h.leg * 0.6, 0.06, HOOF, 6);
+      if (h.paws) {
+        b.paint = h.shins ? SHINS : COAT;
+        b.blob(hoof[0], 0.03, hoof[2] + h.leg * 0.8, h.leg * 1.1, 0.035, h.paws);
+        b.paint = 0;
+      } else b.drum(hoof[0], 0, hoof[2], h.leg * 0.75, h.leg * 0.6, 0.06, HOOF, 6);
     }
   });
 
@@ -132,8 +138,10 @@ function hoofed(b: Builder, h: Hoofed): Rig {
     b.paint = 0;
     b.box(eye[0] + side * h.headRadius * 0.85, eye[1] + h.headRadius * 0.25, eye[2], 0.03, 0.03, 0.03, HOOF, false);
     b.paint = COAT;
+    const [outward, upward] = h.pricked ? [0.3, 0.95] : [0.75, 0.6];
     if (h.ears) b.limb([add(skull, [side * h.headRadius * 0.6, h.headRadius * 0.5, -h.headRadius * 0.3]),
-      add(skull, [side * (h.headRadius * 0.6 + h.ears * 0.75), h.headRadius * 0.5 + h.ears * 0.6, -h.headRadius * 0.4])], [h.ears * 0.22, h.ears * 0.06], h.coat, 5);
+      add(skull, [side * (h.headRadius * 0.6 + h.ears * outward), h.headRadius * 0.5 + h.ears * upward, -h.headRadius * 0.4])],
+      [h.ears * (h.pricked ? 0.35 : 0.22), h.ears * 0.06], h.coat, 5);
   }
 
   // The tail, hanging from the rump.
@@ -288,6 +296,24 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
       pair(b, add(skull, [radius * 0.55, radius * 0.6, -radius * 0.1]), curl, Array.from({ length: 11 }, (_, i) => 0.07 - i * 0.0055), '#b9a581');
     },
   } },
+  // Lean and long in the leg, deep in the chest, head carried low and level,
+  // with a ruff, a darker saddle and a bushy tail hanging.
+  wolf: { name: 'Grey wolf', build: {
+    shoulder: 0.8, length: 0.95, depth: 0.34, width: 0.26, neck: 0.3, neckRise: 0.5, head: 0.32, headRadius: 0.1, muzzle: 0.58, headDrop: 0.2,
+    ears: 0.1, pricked: true, leg: 0.032, coat: '#7d7466', belly: '#d6ccb8', shins: '#c2b195', paws: '#8f806a',
+    tail: { length: 0.45, radius: 0.065, hex: '#6a6155' },
+    extras: b => {
+      b.part = PART.body;
+      b.paint = COAT;
+      b.blob(0, 0.56, 0.3, 0.12, 0.14, '#a59a88'); // the deep, pale chest
+      // The thick, ruffed neck: a tube laid forward and up from the shoulders.
+      b.part = PART.neck;
+      const rise = 0.5;
+      b.posed([0, 0.62, 0.28], [Math.PI / 2 - rise, 0, 0], () =>
+        b.limb([[0, 0, 0], [0, 0.2, 0], [0, 0.4, 0]], [0.15, 0.14, 0.095], '#857d70', 10, 0.05));
+      b.paint = 0;
+    },
+  } },
   horse: { name: 'Wild horse', build: {
     shoulder: 1.5, length: 1.5, depth: 0.66, width: 0.5, neck: 0.8, neckRise: 0.9, head: 0.6, headRadius: 0.13, muzzle: 0.85, headDrop: 1.15, ears: 0.13,
     leg: 0.06, coat: '#7a4b2e', shins: '#2e2420', tail: { length: 0.75, radius: 0.08, hex: '#231c18' },
@@ -321,6 +347,13 @@ export const HORSE_COATS: Coat[] = [
   { name: 'dun', coat: '#b08a5c', points: '#2a211b', legs: 'points', weight: 2 },
   { name: 'palomino', coat: '#c9a35e', points: '#eadfc2', legs: 'coat', weight: 1 },
 ];
+// Wolves are mostly grey, some tawny, a few black or nearly white.
+export const WOLF_COATS: Coat[] = [
+  { name: 'grey', coat: '#7d7466', points: '#6a6155', legs: 'coat', weight: 5 },
+  { name: 'tawny', coat: '#8a7155', points: '#6f5a44', legs: 'coat', weight: 2 },
+  { name: 'black', coat: '#36322f', points: '#2a2725', legs: 'points', weight: 1.5 },
+  { name: 'pale', coat: '#c8c2b6', points: '#b5aea2', legs: 'coat', weight: 1 },
+];
 
 // How to recolour one animal, from two numbers in [0, 1): multipliers for its
 // coat, its mane and tail, and its lower legs.
@@ -330,13 +363,16 @@ export function coatFor(kind: string, pick: number, shade: number): { coat: Tint
   const rgb = (hex: string) => [1, 3, 5].map(i => ((parseInt(hex.slice(i, i + 2), 16) / 255 + 0.055) / 1.055) ** 2.4) as [number, number, number];
   const ratio = (to: string, from: string) => rgb(to).map((v, i) => v / Math.max(0.002, rgb(from)[i])) as [number, number, number];
   const build = HOOFED[kind].build, light = 0.88 + shade * 0.24;
-  if (kind === 'horse') {
-    const total = HORSE_COATS.reduce((s, c) => s + c.weight, 0);
-    let at = pick * total, coat = HORSE_COATS[0];
-    for (const c of HORSE_COATS) { if ((at -= c.weight) < 0) { coat = c; break; } }
+  const coats = kind === 'horse' ? HORSE_COATS : kind === 'wolf' ? WOLF_COATS : null;
+  if (coats) {
+    const total = coats.reduce((s, c) => s + c.weight, 0);
+    let at = pick * total, coat = coats[0];
+    for (const c of coats) { if ((at -= c.weight) < 0) { coat = c; break; } }
     const shin = build.shins ?? build.coat, lit = (t: Tint) => t.map(v => v * light) as Tint;
+    // A wolf's legs are paler than its coat, whatever its coat.
+    const legs = kind === 'wolf' ? lit(ratio(coat.coat, build.coat)) : lit(ratio(coat.coat, shin));
     return { name: coat.name, coat: lit(ratio(coat.coat, build.coat)), points: ratio(coat.points, build.tail.hex ?? build.coat),
-      shins: coat.legs === 'coat' ? lit(ratio(coat.coat, shin)) : ratio(coat.points, shin) };
+      shins: coat.legs === 'coat' ? legs : ratio(coat.points, shin) };
   }
   // A little warmer or cooler, lighter or darker.
   const warm = (pick - 0.5) * 0.12;

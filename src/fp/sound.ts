@@ -5,7 +5,7 @@
 
 export const soundTuning = { volume: 0.7 };
 
-export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp'
+export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'woof'
   | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr';
 export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
@@ -372,6 +372,53 @@ export class Sound {
     this.burst(t, 0.05, 'lowpass', 1000 - 500 * heavy, 0.05 * level, { pan });
   }
 
+  // Wolves howling: each a long, nearly pure note sliding up, held and
+  // wavering, then falling away, one joining after another on its own pitch.
+  // `far`, 0 to 1, is how far off: the further, the more muffled, and the
+  // longer the echo off the hills.
+  howl(wolves: number, pan: number, level: number, far = 0) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.005) return;
+    const t0 = ctx.currentTime + 0.02, panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = 2600 - 1800 * far;
+    const echo = ctx.createDelay(2), again = ctx.createGain(), heard = ctx.createGain();
+    echo.delayTime.value = 0.3 + far * 0.7;
+    again.gain.value = 0.25 + far * 0.15;
+    heard.gain.value = 0.3 + far * 0.3;
+    muffle.connect(panner);
+    muffle.connect(echo).connect(again).connect(echo);
+    echo.connect(heard).connect(panner);
+    let end = t0;
+    for (let i = 0; i < wolves; i++) {
+      const t = t0 + (i === 0 ? 0 : rand(0.5, 2.2) * i), len = rand(2.6, 4.6);
+      const low = rand(320, 470), high = low * rand(1.35, 1.75);
+      const osc = ctx.createOscillator(), env = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(low, t);
+      osc.frequency.exponentialRampToValueAtTime(high, t + rand(0.35, 0.7));
+      osc.frequency.linearRampToValueAtTime(high * rand(0.94, 1.06), t + len * 0.72);
+      osc.frequency.exponentialRampToValueAtTime(low * 0.75, t + len);
+      lfo.frequency.value = rand(4.5, 6);
+      depth.gain.value = high * 0.012;
+      lfo.connect(depth).connect(osc.frequency);
+      const loud = 0.05 * level / Math.sqrt(wolves);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(loud, t + 0.45);
+      env.gain.setValueAtTime(loud, t + len * 0.72);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      osc.connect(env).connect(muffle);
+      osc.start(t); osc.stop(t + len + 0.05);
+      lfo.start(t); lfo.stop(t + len + 0.05);
+      end = Math.max(end, t + len);
+    }
+    // The echo goes round until it dies away; then let it all go.
+    setTimeout(() => { for (const n of [muffle, echo, again, heard, panner]) n.disconnect(); }, (end - ctx.currentTime + 4) * 1000);
+  }
+
   // An animal's call. Voices are a buzz (a sawtooth, as from the throat)
   // gliding in pitch, wavering and pulsing, through the mouth's resonances.
   call(what: AnimalCall, pan: number, level: number) {
@@ -427,6 +474,10 @@ export class Sound {
       case 'flurry': // a flock of small birds bursting up: a whirr of wings and a few sharp chips
         for (let i = 0; i < 22; i++) this.burst(t + i * 0.022 + rand(0, 0.015), 0.03, 'bandpass', rand(1800, 3200), 0.05 * v * (1 - i / 26), { Q: 0.8, pan });
         for (let i = 0; i < 4; i++) this.voice(t + rand(0, 0.6), 0.035, rand(4600, 5400), rand(3800, 4400), 0.04 * v, pan, { attack: 0.004, formants: [[4800, 2]] });
+        break;
+      case 'woof':   // a wolf's alarm: a low, gruff huff, once or twice
+        for (let i = 0, n = 1 + Math.floor(rand(0, 2)); i < n; i++)
+          this.voice(t + i * rand(0.35, 0.5), 0.14, 230 * p, 170 * p, 0.12 * v, pan, { attack: 0.01, noise: 1.2, formants: [[420, 3], [900, 4]] });
         break;
       case 'whirr':  // ducks' wings beating hard as they rise off the water
         for (let i = 0; i < 12; i++) this.burst(t + i * 0.13 + rand(0, 0.02), 0.08, 'lowpass', 1100, 0.09 * v * (1 - i / 13), { attack: 0.02, pan });

@@ -38,6 +38,10 @@ export interface HerdKind {
   pace: number;         // how they run, in gaits (animalMotion's GALLOP, TROT)
   lag: number;          // seconds the slowest is behind the first to bolt
   climber: boolean;     // at home on steep ground
+  // A hunter's ways, for wolves: lying up through most of the day and
+  // travelling from dusk to dawn, in single file, over a wide range, stopping
+  // at night to howl together.
+  pack?: { roam: number; range: number; gap: number; howlEvery: number };
 }
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, and go far, in great bounds.
@@ -57,7 +61,18 @@ export const HERDS: Record<string, HerdKind> = {
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
     wary: 52, flight: 22, pressed: 1.2, patience: 8, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true },
+  // Wolves keep their distance: they get up and watch you from far off, then
+  // lope away, and soon stop to look back.
+  wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
+    wary: 110, flight: 60, pressed: 1.3, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false,
+    pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
 };
+
+// When a pack is on the move: from dusk to dawn, and for a while now and then
+// through the day (`offset`, hours, is each pack's own).
+export const packAwake = (hour: number, offset: number) => hour >= 19 || hour < 6.5 || (hour + offset) % 6 < 1.5;
+export const isNight = (hour: number) => hour >= 20 || hour < 5.5;
+export const HOWL = 9; // seconds a pack's howl lasts
 
 export interface HerdTerrain {
   sample(x: number, y: number): TerrainSample;
@@ -101,6 +116,7 @@ export interface Animal {
   looking: number;                 // where it's glancing while grazing, + to its left
   leg: number;                     // its natural pace: speed = pace * leg
   lag: number;                     // seconds it takes to bolt after the first
+  rank: number;                    // its place in the herd's order: 0 leads a pack's file
   body: number;                    // metres from its middle that it keeps off tree trunks
   pitch: number; roll: number;     // tilted with the ground: nose up, left side up (radians)
 }
@@ -120,6 +136,10 @@ export interface Herd {
   still: number;                   // seconds since you last came nearer
   suffer: number;                  // metres within which they no longer graze: `wary`, or nearer once they've settled with you about
   animals: Animal[];
+  // A pack's: when it's on the move through the day (hours, its own), and its howling.
+  offset: number;
+  howling: number;                 // seconds of the howl so far, or -1 if not howling
+  nextHowl: number;                // seconds until it next howls, if it's night and they're at ease
 }
 
 // Trunks to keep off, if the herds are told of them: whether something `body`
@@ -132,14 +152,30 @@ const rigOf = (kind: string) => { let r = rigs.get(kind); if (!r) rigs.set(kind,
 export class Herds {
   readonly live = new Map<string, Herd>();
   blocked: Blocked = () => false;
+  private hour = 12;
 
   constructor(private terrain: HerdTerrain, private seed: string) {}
 
   clear() { this.live.clear(); }
 
+  // Packs of wolves whose homes are within `radius` metres of (px, pz), alive
+  // or not, for their howls to be heard from far off: where each is, metres.
+  packsNear(px: number, pz: number, m: number, radius: number): { id: string; x: number; z: number }[] {
+    const span = Math.ceil(radius / m / CELL), pcx = Math.floor(px / m / CELL), pcy = Math.floor(pz / m / CELL), found = [];
+    for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
+      const plan = herdIn(this.terrain, this.seed, cx, cy);
+      if (!plan || !HERDS[plan.kind].pack) continue;
+      const herd = this.live.get(plan.id), x = herd?.x ?? plan.x * m, z = herd?.z ?? plan.y * m;
+      if (Math.hypot(x - px, z - pz) <= radius) found.push({ id: plan.id, x, z });
+    }
+    return found;
+  }
+
   // Brings herds near (px, pz) to life, drops far ones, and moves them on by
-  // dt seconds. Positions are metres; m metres to a tile, vs the vertical scale.
-  update(dt: number, px: number, pz: number, m: number, vs: number) {
+  // dt seconds. Positions are metres; m metres to a tile, vs the vertical
+  // scale; `hour` the time of day, which wolves go by.
+  update(dt: number, px: number, pz: number, m: number, vs: number, hour = 12) {
+    this.hour = hour;
     const span = Math.ceil(LIVE / m / CELL), pcx = Math.floor(px / m / CELL), pcy = Math.floor(pz / m / CELL);
     const near = new Set<string>();
     for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
@@ -184,12 +220,17 @@ export class Herds {
       return {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.ground(ax, az, m).height * vs,
         heading: rand() * Math.PI * 2, m: motion, slot: [a.dx, a.dy], until: rand() * 20, looking: 0,
-        leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
+        leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
       };
     });
+    // A pack found lying up wakes lying down.
+    const offset = rand() * 6;
+    if (kind.pack && !packAwake(this.hour, offset)) for (const a of animals) a.m.rest = 1, a.m.graze = 0;
+    else if (kind.pack) for (const a of animals) a.m.graze = 0;
     return {
       plan, kind, x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0,
       near: Infinity, closing: 0, still: 0, suffer: kind.wary, animals,
+      offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0),
     };
   }
 
@@ -215,14 +256,26 @@ export class Herds {
       else if (near > k.wary * 1.25 && herd.since > 5) become('calm');
     } else if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; become('calm'); }
 
+    // A pack at ease at night howls now and then, all stopping for it.
+    const pack = k.pack, awake = !pack || packAwake(this.hour, herd.offset);
+    if (pack) {
+      if (herd.howling >= 0) { herd.howling += dt; if (herd.howling > HOWL || herd.mode !== 'calm') herd.howling = -1; }
+      else if (herd.mode === 'calm' && isNight(this.hour) && (herd.nextHowl -= dt) < 0) {
+        herd.howling = 0;
+        herd.nextHowl = pack.howlEvery * (0.5 + Math.random());
+      }
+    }
+
     // Its middle: drifting while calm, staying put while wary, running when fleeing.
+    // A pack lies up, or travels far and briskly.
     let speed = 0, dir: [number, number] = [Math.sin(herd.drift), Math.cos(herd.drift)];
-    if (herd.mode === 'calm') {
+    if (herd.mode === 'calm' && awake && herd.howling < 0) {
       // Wandering, and back towards home if it has strayed far.
-      herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * 0.1 * dt;
+      herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * (pack ? 0.25 : 0.1) * dt;
       const hx = herd.homeX - herd.x, hz = herd.homeZ - herd.z, strayed = Math.hypot(hx, hz);
-      if (strayed > 150) herd.drift = Math.atan2(hx, hz);
-      speed = 0.12;
+      if (strayed > (pack?.range ?? 150)) herd.drift = Math.atan2(hx, hz);
+      dir = [Math.sin(herd.drift), Math.cos(herd.drift)];
+      speed = pack ? Math.min(...herd.animals.map(a => a.leg)) * pack.roam : 0.12;
     } else if (herd.mode === 'flee') {
       const fx = herd.x - px, fz = herd.z - pz, d = Math.hypot(fx, fz) || 1;
       if (near < k.wary * 1.2) { // still close: away from you
@@ -261,9 +314,27 @@ export class Herds {
     const mode: Mode = herd.mode === 'flee' && herd.since < a.lag ? 'wary' : herd.mode;
     a.until -= dt;
     let tx = herd.x + a.slot[0], tz = herd.z + a.slot[1];
-    let want = 0, graze = 0, alert = 0, lookAt = a.looking;
+    let want = 0, graze = 0, alert = 0, lookAt = a.looking, rest = 0, howl = 0;
 
-    if (mode === 'calm') {
+    if (mode === 'calm' && k.pack && herdSpeed > 0) {
+      // Travelling in single file behind the leader, each keeping its place.
+      const fx = Math.sin(herd.drift), fz = Math.cos(herd.drift), back = a.rank * k.pack.gap - 6;
+      tx = herd.x - fx * back; tz = herd.z - fz * back;
+      const behind = (tx - a.x) * fx + (tz - a.z) * fz - 6;
+      want = Math.max(0, herdSpeed + Math.max(-2, Math.min(3, behind * 0.5)));
+      lookAt = 0;
+    } else if (mode === 'calm' && k.pack) {
+      // Lying up about its place, heads lifting now and then; or standing to
+      // howl, each joining in a little after the last and leaving off in turn.
+      if (a.until < 0) {
+        a.looking = Math.random() < k.lookout ? (Math.random() - 0.5) * 1.7 : 0;
+        a.until = 6 + Math.random() * 20;
+      }
+      want = Math.hypot(tx - a.x, tz - a.z) > 3 ? WALK * a.leg : 0;
+      if (herd.howling >= 0) howl = herd.howling > a.rank * 0.5 + a.lag && herd.howling < HOWL - 1 - a.rank * 0.3 ? 1 : 0;
+      else rest = want === 0 ? 1 : 0;
+      lookAt = howl ? 0 : a.looking;
+    } else if (mode === 'calm') {
       // Now and then it moves to a new place in the herd, or lifts its head to look about.
       if (a.until < 0) {
         const r = Math.random();
@@ -343,6 +414,8 @@ export class Herds {
     if (mode === 'wary') a.heading = wrap(a.heading + a.m.turn * dt); // turning on the spot to face you
     a.m.graze += (graze - a.m.graze) * ease(1.5);
     a.m.alert += (alert - a.m.alert) * ease(4);
+    a.m.rest += (rest - a.m.rest) * ease(rest ? 0.8 : 3); // slow to lie down, quick to get up
+    a.m.howl += (howl - a.m.howl) * ease(2.5);
     advance(a.m, a.rig, dt);
   }
 }

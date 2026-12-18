@@ -2,9 +2,11 @@
 // louder and quicker the faster they go, heavy for bison and light for goats;
 // an alarm as they bolt (a deer's blow, a horse's snort, a bison's bellow); a
 // warning stamp or snort while they watch you; and now and then a call from a
-// grazing herd. Sounds only: herds.ts decides what they do.
+// grazing herd. Wolves pad by silently; their howls carry for miles at night,
+// from packs far beyond sight as well as near ones. Sounds only: herds.ts
+// decides what they do.
 
-import type { Animal, Herd } from './herds';
+import { isNight, type Animal, type Herd, type Herds } from './herds';
 import type { AnimalCall, Sound } from './sound';
 
 interface Voice {
@@ -13,8 +15,11 @@ interface Voice {
   warn?: AnimalCall;   // now and then while it watches you
   calm?: AnimalCall;   // now and then while it grazes
   every: number;       // seconds between calls from a grazing herd, on average
+  silent?: boolean;    // no footfalls
 }
+const HOWLS_HEARD = 3200; // metres
 const VOICES: Record<string, Voice> = {
+  wolf:  { heavy: 0, alarm: 'woof', every: Infinity, silent: true },
   deer:  { heavy: 0.3, alarm: 'blow', warn: 'stamp', every: Infinity }, // deer keep quiet
   moose: { heavy: 0.9, alarm: 'grunt', warn: 'grunt', calm: 'grunt', every: 90 },
   bison: { heavy: 1, alarm: 'bellow', calm: 'bellow', every: 22 },
@@ -28,26 +33,42 @@ const MOST_HOOVES = 6; // the nearest few in a herd sound for all of them
 const PER_FRAME = 10;  // hoofbeats at most in one frame
 
 export class HerdSound {
-  private last = new Map<Herd, { mode: string; next: number }>();
+  private last = new Map<Herd, { mode: string; next: number; howling: boolean }>();
   private strides = new WeakMap<Animal, number>(); // which quarter of its stride each was in
+  private distant = 20; // seconds until a far pack howls, at night
 
   constructor(private sound: Sound) {}
 
-  // Every frame. You're at (x, z) metres, facing `yaw`.
-  update(dt: number, herds: Iterable<Herd>, x: number, z: number, yaw: number) {
+  // Every frame. You're at (x, z) metres, facing `yaw`; m metres to a tile.
+  update(dt: number, herds: Herds, x: number, z: number, yaw: number, m: number, hour: number) {
     const heard = (ax: number, az: number, far = HEARD) => {
       const dx = ax - x, dz = az - z, d = Math.hypot(dx, dz) || 1;
-      return { pan: (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d * 0.8, level: Math.max(0, 1 - d / far) ** 1.6 };
+      return { pan: (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d * 0.8, level: Math.max(0, 1 - d / far) ** 1.6, d };
     };
+    const howl = (wolves: number, ax: number, az: number) => {
+      const h = heard(ax, az, HOWLS_HEARD);
+      this.sound.howl(wolves, h.pan, Math.max(0, 1 - h.d / HOWLS_HEARD) ** 1.1, Math.min(1, h.d / HOWLS_HEARD));
+    };
+    // Now and then at night, a pack somewhere out of sight.
+    if (isNight(hour) && (this.distant -= dt) < 0) {
+      const far = herds.packsNear(x, z, m, HOWLS_HEARD).filter(p => !herds.live.has(p.id));
+      if (far.length) {
+        const p = far[Math.floor(Math.random() * far.length)];
+        howl(2 + Math.floor(Math.random() * 5), p.x, p.z);
+      }
+      this.distant = 40 + Math.random() * 110;
+    }
     let hooves = 0;
     const seen = new Set<Herd>();
-    for (const herd of herds) {
+    for (const herd of herds.live.values()) {
       seen.add(herd);
       const voice = VOICES[herd.plan.kind];
       if (!voice) continue;
       let was = this.last.get(herd);
-      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every });
+      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false });
       const middle = heard(herd.x, herd.z);
+      if (herd.howling >= 0 && !was.howling) howl(herd.animals.length, herd.x, herd.z);
+      was.howling = herd.howling >= 0;
 
       // An alarm as they bolt; a warning now and then as they watch you.
       if (herd.mode !== was.mode) {
@@ -71,7 +92,7 @@ export class HerdSound {
       }
 
       // Hoofbeats: four to a stride, from the nearest few, standing in for the rest.
-      if (middle.level <= 0) continue;
+      if (middle.level <= 0 || voice.silent) continue;
       const moving = herd.animals.filter(a => a.m.speed > 0.6);
       if (!moving.length) continue;
       const nearest = moving.map(a => ({ a, d: Math.hypot(a.x - x, a.z - z) })).sort((p, q) => p.d - q.d).slice(0, MOST_HOOVES);
