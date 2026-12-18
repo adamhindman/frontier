@@ -80,10 +80,17 @@ function addHorizonFog(shader: { uniforms: object; fragmentShader: string }) {
 
 // skylight scales the light reaching shaded faces. Landmarks are drawn on both
 // sides and have a 'glow' attribute for parts that shine, mostly after dark.
-export function createModelMaterial(skylight = 1, isLandmark = false): THREE.Material {
+// lifted: for trees, whose instances carry a `lift`, metres of extra bare
+// trunk; everything above the model's base is raised by it.
+export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
+    if (lifted) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float lift;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += lift * step(0.0, position.y);');
+    }
     if (isLandmark) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;')
@@ -95,7 +102,7 @@ export function createModelMaterial(skylight = 1, isLandmark = false): THREE.Mat
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}`;
   return mat;
 }
 

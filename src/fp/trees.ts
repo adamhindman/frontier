@@ -38,6 +38,16 @@ const clump = (x: number, y: number, z: number, r: number, h: number, hex: strin
 
 // Trunk radius at the base, metres, before each tree's own size.
 const TRUNK: Record<string, number> = { pine: 0.28, spruce: 0.24, oak: 0.42, birch: 0.17, willow: 0.45 };
+// Most bare trunk a grown tree adds below its crown, metres before its own
+// size: pines are bare far up, spruces keep their low branches, willows droop.
+const LIFT: Record<string, number> = { pine: 7, spruce: 3.5, oak: 4.5, birch: 5.5, willow: 1.5 };
+const MOST_LIFT = Math.max(...Object.values(LIFT));
+const YOUNG = 0.17; // share of trees still young, crowns low
+// A tree is either young (0.5 to 0.8 of the model's size, no extra trunk) or
+// grown (0.85 to 1.35, and from 40% to all of its species' lift).
+const growth = (species: string, young: number, grow: number, tall: number) => young < YOUNG
+  ? { size: 0.5 + grow * 0.3, lift: 0 }
+  : { size: 0.85 + grow * 0.5, lift: LIFT[species] * (0.4 + 0.6 * tall) };
 
 // Bases at the origin, 6 to 11 m tall before each tree's own size.
 const SPECIES = {
@@ -153,6 +163,19 @@ function rng(cx: number, cy: number) {
   };
 }
 
+// A species' shape for one cell's trees, each with its own extra trunk: the
+// shape's buffers are shared, only the lifts are the cell's own.
+function lifted(shape: THREE.BufferGeometry, lifts: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(shape.attributes)) g.setAttribute(name, attribute);
+  g.setAttribute('lift', new THREE.InstancedBufferAttribute(Float32Array.from(lifts), 1));
+  if (!shape.boundingSphere) shape.computeBoundingSphere();
+  g.boundingSphere = shape.boundingSphere!.clone();
+  g.boundingSphere.center.y += MOST_LIFT / 2;
+  g.boundingSphere.radius += MOST_LIFT / 2;
+  return g;
+}
+
 interface Cell {
   near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[];
   trunks: { x: number; y: number; r: number }[]; // tiles, and radius in metres
@@ -161,7 +184,7 @@ interface Cell {
 export class Trees {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
-  private material = createModelMaterial();
+  private material = createModelMaterial(1, false, true);
 
   // scale is the parent group's scale, undone per instance so trees keep their
   // real-world size whatever the terrain scale is.
@@ -232,19 +255,21 @@ export class Trees {
     for (const mesh of [...cell.near, ...cell.far]) {
       this.group.remove(mesh);
       mesh.dispose();
+      mesh.geometry.dispose(); // the cell's own, for its trees' lift; the shapes are shared
     }
   }
 
   // Two meshes, near and far, for each species growing in the cell.
   private build(cx: number, cy: number): Cell {
-    const rand = rng(cx, cy);
-    const stands = new Map<SpeciesId, { matrix: THREE.Matrix4; shade: THREE.Color }[]>();
+    const rand = rng(cx, cy), ages = rng(cx + 7331, cy - 2741); // how grown each tree is, drawn apart so where they stand stays as it was
+    const stands = new Map<SpeciesId, { matrix: THREE.Matrix4; shade: THREE.Color; lift: number }[]>();
     const trunks: Cell['trunks'] = [];
     const inverse = new THREE.Matrix4().makeScale(1 / this.scale.x, 1 / this.scale.y, 1 / this.scale.z);
     const most = MOST_PER_TILE * (1 + treeTuning.densityRange);
     for (let n = 0; n < CELL * CELL * most; n++) {
-      const x = rand() * CELL, y = rand() * CELL, keep = rand() * most, size = 0.6 + rand() * 0.8, turn = rand() * 6.283;
+      const x = rand() * CELL, y = rand() * CELL, keep = rand() * most, grow = rand(), turn = rand() * 6.283;
       const [a, b, c, d] = [rand(), rand(), rand(), rand()], wx = cx * CELL + x, wy = cy * CELL + y;
+      const [young, tall] = [ages(), ages()];
       const density = densityAt(wx, wy);
       if (keep > MOST_PER_TILE * density) continue; // too thin here for any biome; skips sampling the ground
       const s = this.terrain.sample(wx, wy);
@@ -261,16 +286,17 @@ export class Trees {
       if (this.isCleared(wx, wy)) continue;
       const species = speciesAt(biome, s, wx, wy, a, b);
       if (!stands.has(species)) stands.set(species, []);
+      const { size, lift } = growth(species, young, grow, tall);
       trunks.push({ x: wx, y: wy, r: TRUNK[species] * size });
       stands.get(species)!.push({
-        shade: shadeAt(wx, wy, c, d),
+        shade: shadeAt(wx, wy, c, d), lift,
         matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)
           .multiply(new THREE.Matrix4().makeRotationY(turn))
           .multiply(new THREE.Matrix4().makeScale(size, size * (0.85 + c * 0.3), size)),
       });
     }
     const meshes = (shapes: Record<SpeciesId, THREE.BufferGeometry>) => [...stands].map(([species, trees]) => {
-      const mesh = new THREE.InstancedMesh(shapes[species], this.material, trees.length);
+      const mesh = new THREE.InstancedMesh(lifted(shapes[species], trees.map(t => t.lift)), this.material, trees.length);
       trees.forEach(({ matrix, shade }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, shade); });
       mesh.position.set(cx * CELL, 0, cy * CELL);
       this.group.add(mesh);
