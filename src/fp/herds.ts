@@ -64,7 +64,7 @@ export const HERDS: Record<string, HerdKind> = {
   // Wolves keep their distance: they get up and watch you from far off, then
   // lope away, and soon stop to look back.
   wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
-    wary: 110, flight: 60, pressed: 1.3, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false,
+    wary: 80, flight: 30, pressed: 1.3, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false,
     pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
 };
 

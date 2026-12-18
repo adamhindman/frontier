@@ -171,16 +171,17 @@ describe('herds', () => {
   it('wolves get up and watch you from far off, then lope away and keep their distance', () => {
     const { herd, step } = herdOf('wolf', 'snow');
     const px = herd.x, day = restingHour(herd.offset);
-    let pz = herd.z + 250, watched = Infinity, closest = Infinity;
-    for (let t = 0; t < 120 * 20; t++) {
+    let pz = herd.z + 150, watched = Infinity, closest = Infinity, upAndAway = false;
+    for (let t = 0; t < 150 * 20; t++) {
       pz -= 1.4 / 20;
       step(1 / 20, px, pz, day);
       const near = nearest(herd, px, pz);
       if (herd.mode === 'wary' && watched === Infinity) watched = near;
+      if (herd.mode === 'flee' && herd.since > 3 && herd.animals.every(a => a.m.rest < 0.2 && a.m.speed > 1)) upAndAway = true;
       closest = Math.min(closest, near);
     }
-    expect(watched).toBeGreaterThan(95);
-    expect(closest).toBeGreaterThan(45);
-    expect(herd.animals.every(a => a.m.rest < 0.2)).toBe(true); // up and away
+    expect(watched).toBeGreaterThan(70);
+    expect(closest).toBeGreaterThan(25);
+    expect(upAndAway).toBe(true);
   });
 });
