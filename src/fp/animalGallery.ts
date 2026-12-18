@@ -270,7 +270,7 @@ if (strip) {
   calls.append('Calls: ');
   const voice = new Sound();
   const CALLS: [string, () => void][] = [
-    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp'] as AnimalCall[])
+    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp', 'quack', 'honk', 'caw', 'flurry', 'whirr'] as AnimalCall[])
       .map((c): [string, () => void] => [c, () => voice.call(c, 0, 0.6)]),
     ...([['deer running', 0.3, 6.5], ['bison running', 1, 4.5], ['goats running', 0.08, 7]] as const)
       .map(([name, heavy, rate]): [string, () => void] => [name, () => {
