@@ -4,6 +4,7 @@
 import type { ExpeditionSave } from './expedition';
 import type { JourneySave } from './journey';
 import type { SketchSave } from './sketch';
+import type { RenownSave } from './renown';
 
 const VERSION = 1;
 const SAVE_KEY = 'frontier-fp-save';
@@ -21,6 +22,7 @@ export interface FirstPersonSave {
   countFrom?: number;    // older saves: miles traveled when the counter was last reset
   journey?: JourneySave; // absent in saves from before quests
   sketch?: SketchSave;   // absent in saves from before the sketch map
+  renown?: RenownSave;   // absent in saves from before renown
 }
 
 function read(): FirstPersonSave | null {

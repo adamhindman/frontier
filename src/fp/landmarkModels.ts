@@ -46,6 +46,7 @@ export class LandmarkModels {
   private shown = new Map<string, THREE.Object3D | null>();
   private material = createModelMaterial(2.2, true);
   private at: { x: number; y: number; viewTiles: number } | null = null;
+  shownNow: Landmark[] = []; // what's on show, for sighting through the spyglass
 
   constructor(private landmarks: Landmarks, private solids: Solids) {}
 
@@ -58,7 +59,7 @@ export class LandmarkModels {
     const ids = new Set(visible.map(l => l.id));
     for (const id of this.shown.keys()) if (!ids.has(id)) this.hide(id);
     for (const l of visible) if (!this.shown.has(l.id)) this.show(l, metresPerTile, surface);
-
+    this.shownNow = visible;
   }
 
   // The landmark a ray meets first, if any, and how far along.
@@ -72,6 +73,7 @@ export class LandmarkModels {
   clear() {
     for (const id of [...this.shown.keys()]) this.hide(id);
     this.at = null;
+    this.shownNow = [];
   }
 
   private hide(id: string) {

@@ -1,12 +1,13 @@
 // Draws the sketch map in the journal: the country you've seen, near your
 // path and around wherever you surveyed, inked on parchment; your path, an x
-// wherever you surveyed, and the places you know. North is up. Drag to pan,
-// scroll to zoom.
+// wherever you surveyed, the places you know, and your finds. North is up.
+// Drag to pan, scroll to zoom.
 
 import { BIOMES, type Biome } from '../biomes';
 import { MILES_PER_TILE } from '../playerStats';
 import { type Terrain } from './terrain';
 import { type Place } from './journey';
+import { type Find } from './renown';
 import { Sketch, SEEN_RADIUS, SURVEY_RADIUS } from './sketch';
 
 const PAPER = '#e9dcc0';
@@ -41,7 +42,7 @@ export class SketchMap {
   private scratch = document.createElement('canvas');
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
-    private places: () => Place[], private marks: () => MapMark[] = () => []) {
+    private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => []) {
     this.ctx = canvas.getContext('2d')!;
     let drag: { x: number; y: number } | null = null;
     canvas.addEventListener('pointerdown', e => {
@@ -84,8 +85,9 @@ export class SketchMap {
     const { canvas, view } = this;
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
-    const places = this.places(), marks = this.marks();
-    const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color]), marks]);
+    const places = this.places(), marks = this.marks(), finds = this.finds().filter(f => !marks.some(m => m.id === f.id));
+    const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color]), marks,
+      finds.map(f => [f.id, f.name])]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -177,6 +179,35 @@ export class SketchMap {
       ctx.fill();
       ctx.stroke();
       this.label(m.name, sx, sy, HAND);
+    }
+
+    // Finds, for renown: faint and nameless where you only sighted them, about
+    // where you judged they lay, inked and named once discovered.
+    for (const f of finds) {
+      const [sx, sy] = toScreen(f.x, f.y);
+      if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;
+      const discovered = f.name !== undefined;
+      ctx.globalAlpha = discovered ? 1 : 0.45;
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = INK;
+      ctx.fillStyle = discovered ? INK : PAPER;
+      ctx.beginPath();
+      if (f.kind === 'lake') {
+        // Two ripples.
+        for (const dy of [-2, 2.5]) {
+          ctx.moveTo(sx - 6, sy + dy);
+          ctx.quadraticCurveTo(sx - 3, sy + dy - 3, sx, sy + dy);
+          ctx.quadraticCurveTo(sx + 3, sy + dy + 3, sx + 6, sy + dy);
+        }
+        ctx.stroke();
+      } else {
+        const r = f.kind === 'peak' ? 6.5 : 4.5;
+        ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy + r * 0.75); ctx.lineTo(sx - r, sy + r * 0.75); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (discovered) this.label(f.name!, sx, sy, HAND);
     }
 
     this.drawFurniture(width, height);

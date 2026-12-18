@@ -41,7 +41,14 @@
       #journal h2 { font-size: 15px; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
-      #places { display: grid; gap: 8px; }
+      #places, #discovered, #sighted { display: grid; gap: 8px; }
+      #journal .tab[hidden] { display: none; }
+      #renown { display: grid; gap: 10px; }
+      #renown-total { font-size: 22px; color: #ffd98a; }
+      #sighted { opacity: 0.75; }
+      #journal-tabs { display: flex; gap: 6px; }
+      #journal-tabs button { padding: 5px 14px; }
+      #journal-tabs button.active { background: #f1e8d4; color: #222; text-shadow: none; }
       #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
       #map:active { cursor: grabbing; }
@@ -135,8 +142,10 @@
         <details id="bearings-section" hidden><summary>Bearings</summary><div id="bearings"></div></details>
       </div>
       <div id="journal" hidden>
-        <div id="letters"></div>
-        <h2>Known places</h2><div id="places"></div>
+        <nav id="journal-tabs"><button data-tab="letters" class="active">Letters</button><button data-tab="places">Places</button><button data-tab="renown">Renown</button></nav>
+        <div id="letters" class="tab"></div>
+        <div id="places" class="tab" hidden></div>
+        <div id="renown" class="tab" hidden><p id="renown-total"></p><div id="discovered"></div><h2 id="sighted-heading">Sighted</h2><div id="sighted"></div></div>
       </div>
       <div id="actions"></div>
       <div id="notice" role="status"></div>

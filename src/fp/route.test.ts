@@ -7,6 +7,7 @@ import { COMPASS, firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
 import { countryAt } from './country';
 import { isNatural } from './features';
+import { NaturalFinds } from './naturalFinds';
 
 const worlds = Array.from({ length: 8 }, (_, i) => {
   const seed = i ? `world-${i}` : 'expedition-1';
@@ -90,6 +91,14 @@ describe('natural stops', () => {
 
   it('are named in the directions', () => {
     expect(legs.filter(({ route }) => route.stops.some((s, i) => isNatural(s) && !route.directions[i].includes(s.words))).map(l => l.name)).toEqual([]);
+  });
+
+  it('are the same finds, for renown, sighted from a slope or the water', () => {
+    expect(natural.filter(({ world, stop }) => {
+      const finds = new NaturalFinds(world.terrain, () => natural.filter(n => n.world === world).map(n => n.stop));
+      const found = stop.natural === 'peak' ? finds.peakAt(stop.x + 3, stop.y - 2) : finds.lakeAt(stop.x, stop.y);
+      return found?.id !== stop.id;
+    }).map(n => n.stop.id)).toEqual([]);
   });
 });
 

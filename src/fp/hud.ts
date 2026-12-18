@@ -8,6 +8,7 @@ import type { CanoeOption, Expedition } from './expedition';
 import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
+import { type Renown } from './renown';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
@@ -46,7 +47,7 @@ function compassCard(): string {
   return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
 }
 
-export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -72,6 +73,17 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   }
   $('pause').addEventListener('click', controls.pause);
 
+  // The journal's tabs: letters, places, renown.
+  for (const tab of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
+    tab.addEventListener('mousedown', e => e.preventDefault());
+    tab.addEventListener('click', () => {
+      for (const t of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
+        t.classList.toggle('active', t === tab);
+        $(t.dataset.tab!).hidden = t !== tab;
+      }
+    });
+  }
+
   $('compass-card').innerHTML = compassCard();
 
   const vitals = $('vitals');
@@ -96,7 +108,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   function fillJournal() {
     // Rebuilt only when something changed, or opened letters would snap shut.
     const letters = journey.letters;
-    const contents = JSON.stringify([letters, journey.places, journey.activeQuests]);
+    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, renown.finds]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('letters').replaceChildren(...letters.map(l => {
@@ -122,6 +134,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
       line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' ')
         + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} carvings read` : ''))));
+
+    // Renown, and what earned it, newest first.
+    const day = (d: number) => `day ${Math.floor(d) + 1}`;
+    const finds = [...renown.finds].reverse();
+    const discovered = finds.filter(f => f.discovered !== undefined).sort((a, b) => b.discovered! - a.discovered!);
+    const sighted = finds.filter(f => f.discovered === undefined);
+    $('renown-total').textContent = `${renown.total} renown`;
+    $('discovered').replaceChildren(...discovered.map(f => line(f.name!, `${f.what}, ${day(f.discovered!)} · +${f.earned}`)));
+    $('sighted-heading').hidden = !sighted.length;
+    $('sighted').replaceChildren(...sighted.map(f => line(f.what.replace(/^./, c => c.toUpperCase()), `${day(f.sighted!)} · +${f.earned}`)));
   }
 
   // The sketch map, and under it your bearings.

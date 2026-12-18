@@ -14,6 +14,7 @@ export interface NaturalStop {
   crossing?: string;     // a bridge's crossing, as roadWater.ts has it
   marker?: string;       // a peak's: the variant of `summit` landmark the Ancients raised on it
   words: string;         // how the directions describe it
+  look?: string;         // a peak's look, without whatever the Ancients raised on it
   height: number;        // metres above the ground or water there, for sight lines
   reach: number;         // tiles from x, y within which you're at it: on the summit, or on the lake's shore
 }
@@ -25,7 +26,7 @@ const PEAK_RING = 40;        // tiles
 const RIVAL = 2;             // metres: a summit nearly as high nearby would be mistaken for it
 const PEAK_REIGN = 60;       // tiles within which it's the highest, about three miles
 const LAKE_AREA = 300;       // tiles² of water, at least
-const LAKE_CELL = 2;         // tiles: the grid lakes are measured on
+export const LAKE_CELL = 2;  // tiles: the grid lakes are measured on
 const LAKE_MOST = 4000;      // cells to measure before giving up: a lake that big is the sea
 const LAKE_ALONE = 200;      // tiles: no other sizeable lake this close
 
@@ -56,12 +57,12 @@ export function peakNear(terrain: Terrain, x: number, y: number, id: string): Na
   for (let r = 3; r <= PEAK_REIGN; r += 3) {
     if (ring(top.x, top.y, r, Math.ceil(r * 2.5)).some(p => h(p) >= s.height - RIVAL)) return null;
   }
-  const snowy = terrain.biomeOf(s) === 'snow';
+  const look = terrain.biomeOf(s) === 'snow' ? 'a snow-capped peak' : 'a lone peak';
   // Crowned with something of the Ancients', the same for the same peak.
   const markers = Object.keys(kindOf('summit').variants), marker = markers[Math.floor(randomFrom(`summit:${top.x},${top.y}`)() * markers.length)];
   return {
-    id, natural: 'peak', ...top, marker, height: heightOf({ kind: 'summit', variant: marker }), reach: 5,
-    words: `${snowy ? 'a snow-capped peak' : 'a lone peak'} crowned with ${kindOf('summit').variants[marker]}, the highest for miles around`,
+    id, natural: 'peak', ...top, marker, height: heightOf({ kind: 'summit', variant: marker }), reach: 5, look,
+    words: `${look} crowned with ${kindOf('summit').variants[marker]}, the highest for miles around`,
   };
 }
 
@@ -73,7 +74,7 @@ function isLakeWater(terrain: Terrain, x: number, y: number): boolean {
 }
 
 // The cells of the lake at (x, y), or null if it's no lake or too big to be one.
-function lakeCells(terrain: Terrain, x: number, y: number): Set<string> | null {
+export function lakeCells(terrain: Terrain, x: number, y: number): Set<string> | null {
   const start = [Math.round(x / LAKE_CELL), Math.round(y / LAKE_CELL)];
   if (!isLakeWater(terrain, start[0] * LAKE_CELL, start[1] * LAKE_CELL)) return null;
   const cells = new Set([start.join()]), queue = [start];

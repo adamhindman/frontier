@@ -37,6 +37,7 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 - `herds.ts`, `animalShapes.ts`, `animalMotion.ts` and `animalModels.ts`: herds and wolves. Each kind's temperament is in `HERDS`. Distances are set for play, not realism. `birds.ts` holds the flocks (`BIRDS`), and `wildlife.ts` the fireflies, fish and raptors. None of these are saved.
 - `trees.ts`, `grass.ts`, `debris.ts`: ground cover. Nothing here is saved.
 - `environment.ts`: the sky (`SKY_KEYS`, `skyAt()`), and the ground and plant materials. `sound.ts`: all sound, synthesised with Web Audio.
+- `renown.ts`: the score. Finds (landmarks, lone peaks, large lakes, ruins, the capital) are sighted through the spyglass for part of their worth, and discovered up close for the rest, and named then. `naturalFinds.ts` finds peaks and lakes anywhere. Wired up in `main.ts` (`sightFinds`, `findUnder`, `creditPlace`).
 - `save.ts`: a single autosave.
 
 ## Not built yet

@@ -48,7 +48,10 @@ import { RoadModels } from './roadModels';
 import { RoadCrossings } from './roadCrossings';
 import { BOW, MIDDLE, Paddling, STERN } from './paddling';
 import { currentAt, footingLost, CURRENT } from './current';
-import { Landmarks } from './landmarks';
+import { Landmarks, describe, heightOf, kindOf, randomFrom, type Landmark } from './landmarks';
+import { isNatural, type NaturalStop } from './features';
+import { NaturalFinds } from './naturalFinds';
+import { Renown, withRenown, type Sighting } from './renown';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
@@ -185,14 +188,16 @@ const canoes = new Canoes();
 scene.add(canoes.group);
 
 const sketch = new Sketch(save?.sketch);
+const renown = new Renown(save?.renown);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
-  () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })));
+  () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
+  () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'));
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   edit: id => editPin(id),
-}, sketch, sketchMap);
+}, sketch, sketchMap, renown);
 
 // Notes in the journal of roughly where the nearest places you know lie,
 // taken from high ground or at a place you know (`at`, left out).
@@ -531,9 +536,9 @@ function toggleLantern() {
 // --- Reaching places on the quest ---
 function reachQuestPlace(at: Arrival) {
   const { stats } = expedition;
-  const left = at.isCapital ? 0 : journey.carvings(journey.places.find(p => p.name === at.name)!.id);
+  const left = at.isCapital ? 0 : journey.carvings(at.id), gained = creditPlace(at.id);
   hud.announce(at.isCapital ? 'The capital is found' : at.name, [
-    ...(at.isCapital ? [`${at.name}, the ancient capital.`, 'Your name will be remembered with it.'] : [`You’ve reached the ruins of ${at.name}.`]),
+    ...(at.isCapital ? [`${at.name}, the ancient capital.`, withRenown('Your name will be remembered with it.', gained)] : [withRenown(`You’ve reached the ruins of ${at.name}.`, gained)]),
     ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
     `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
     ...(left > 0 ? [left > 1 ? `${left} carvings among the stones tell the way on. Search the ruins for them.` : 'One carving among the stones tells the way on. Search the ruins for it.'] : []),
@@ -726,9 +731,140 @@ function noticeStops(now: number) {
 }
 
 function touchStop(stop: { id: string; name: string }) {
-  if (!journey.mark(stop.id)) { hud.say(`You’ve marked ${stop.name} already.`); return; }
-  hud.say(`You mark ${stop.name} on your map.`);
+  const marked = journey.mark(stop.id), find = findOfStop(stop.id);
+  const gained = find ? renown.discover({ ...find, name: stop.name }, expedition.stats.daysTraveled) : 0;
+  if (gained) hud.say(withRenown(`Discovered ${stop.name}`, gained));
+  else hud.say(marked ? `You mark ${stop.name} on your map.` : `You’ve marked ${stop.name} already.`);
   persist();
+}
+
+// --- Renown: finds sighted through the spyglass, and discovered up close ---
+const DISCOVER_REACH = 15; // metres from your eye to a landmark you can discover
+const SIGHT_ANGLE = 0.35;  // of the field of view: how near the middle of the glass a find must be
+const SIGHT_SIZE = 0.04;   // of the view's height: how big a landmark must look to make out
+const GUESS = 0.08;        // of the distance: how far out you may judge where a sighting lies
+
+const routeNaturals = () => journey.routes.flatMap(r => r?.stops ?? []).filter(isNatural).filter(s => s.natural !== 'bridge');
+const routeStops = new Set(journey.routes.flatMap(r => r?.stops ?? []).map(s => s.id));
+const naturals = new NaturalFinds(terrain, routeNaturals);
+
+const naturalFind = (s: NaturalStop): Sighting => ({
+  id: s.id, kind: s.natural === 'peak' ? 'peak' : 'lake', x: s.x, y: s.y,
+  what: s.natural !== 'peak' ? s.words : s.marker ? `${s.look} crowned with ${kindOf('summit').variants[s.marker]}` : s.look!,
+});
+// What stands on a peak the directions use is part of the peak.
+function landmarkFind(l: Landmark): Sighting {
+  const peak = l.kind === 'summit' ? routeNaturals().find(s => markerOf(s) === l.id) : undefined;
+  return peak ? naturalFind(peak) : { id: l.id, kind: 'landmark', what: describe(l), x: l.x, y: l.y };
+}
+function findOfStop(id: string): Sighting | null {
+  const landmark = routeLandmarks.find(l => l.id === id), natural = routeNaturals().find(s => s.id === id);
+  return landmark ? landmarkFind(landmark) : natural ? naturalFind(natural) : null;
+}
+
+// A stop keeps the name the directions give it. Anything else gets its own.
+function nameOfFind(id: string): string {
+  if (routeStops.has(id)) return journey.stopName({ id });
+  const taken = new Set([...journey.places.map(p => p.name), ...renown.finds.map(f => f.name)]);
+  for (let n = 0; ; n++) {
+    const name = randomRuinName(randomFrom(`${seed}:${id}:name:${n}`));
+    if (!taken.has(name)) return name;
+  }
+}
+
+// Ruins and the capital count once spotted, and again once reached.
+function creditPlace(id: string): number {
+  const p = journey.find(id), kind = id === 'capital' ? 'capital' : id.startsWith('ruins_') ? 'ruins' : null;
+  if (!p || !kind || p.known === 'rumoured') return 0;
+  const find = { id, kind, what: kind === 'capital' ? 'the ancient capital' : p.label ? `ruins ${p.label}` : 'ruins', x: p.tileX, y: p.tileY } as const;
+  const day = expedition.stats.daysTraveled;
+  return p.known === 'found' ? renown.discover({ ...find, name: p.name }, day) : renown.sight(find, day);
+}
+for (const p of journey.places) creditPlace(p.id); // what was found before there was renown
+
+// Seen from `metres` off: marked on the map about where you judge it lies.
+function sight(find: Sighting, metres: number) {
+  const rand = randomFrom(`${seed}:${find.id}:guess`), off = metres / settings.metresPerTile * GUESS * rand(), a = rand() * Math.PI * 2;
+  const gained = renown.sight({ ...find, x: find.x + Math.cos(a) * off, y: find.y + Math.sin(a) * off }, expedition.stats.daysTraveled);
+  if (!gained) return;
+  hud.say(withRenown(`Sighted ${find.what}`, gained));
+  persist();
+}
+
+function discover(find: Sighting) {
+  const name = nameOfFind(find.id);
+  const gained = renown.discover({ ...find, name }, expedition.stats.daysTraveled);
+  if (!gained) return;
+  hud.say(withRenown(`Discovered ${name}`, gained));
+  persist();
+}
+
+// Whether you're up on a lone peak, near enough its top: a cheap look round
+// first, as this is asked all the time.
+function peakHere(): NaturalStop | null {
+  const { x, y } = player, h = terrain.sample(x, y).height;
+  for (let a = 0; a < 8; a++) if (terrain.sample(x + Math.cos(a * Math.PI / 4) * 40, y + Math.sin(a * Math.PI / 4) * 40).height >= h) return null;
+  const peak = naturals.peakAt(x, y);
+  return peak && Math.hypot(peak.x - x, peak.y - y) <= peak.reach ? peak : null;
+}
+
+// The find under the pointer (screen position) that you're near enough to
+// discover, if any and not discovered yet: a landmark, the peak you stand on,
+// or the lake on whose shore you stand.
+function findUnder(sx: number, sy: number): Sighting | null {
+  if (player.fly) return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+  ray.far = STOP_REACH;
+  const fresh = (f: Sighting | null) => f && !renown.isDiscovered(f.id) ? f : null;
+  const hit = landmarkModels.pick(ray), l = hit && landmarkModels.shownNow.find(m => m.id === hit.id);
+  if (l) {
+    const find = landmarkFind(l);
+    return fresh(find.kind === 'peak' ? (peakHere()?.id === find.id ? find : null) : hit!.distance <= DISCOVER_REACH ? find : null);
+  }
+  const ground = groundUnder(sx, sy);
+  if (!ground || ground.distance > STOP_REACH) return null;
+  const gx = ground.x / settings.metresPerTile, gy = ground.z / settings.metresPerTile;
+  if (isWater(gx, gy)) { const lake = naturals.lakeAt(gx, gy); return fresh(lake && naturalFind(lake)); }
+  const peak = peakHere();
+  return fresh(peak && naturalFind(peak));
+}
+
+// Landmarks and peaks near the middle of the glass, landmarks big enough to
+// make out, and the lake under the crosshair.
+function sightFinds() {
+  const m = settings.metresPerTile, forward = camera.getWorldDirection(new THREE.Vector3()), fov = THREE.MathUtils.degToRad(camera.fov);
+  for (const l of landmarkModels.shownNow) {
+    const find = landmarkFind(l);
+    if (renown.find(find.id)) continue;
+    const h = heightOf(l), at = new THREE.Vector3(l.x * m, waterOrGround(l.x * m, l.y * m) + h * 0.6, l.y * m);
+    const d = at.distanceTo(camera.position);
+    if (d > sightRange() || h / d < SIGHT_SIZE * fov) continue;
+    if (forward.angleTo(at.clone().sub(camera.position)) > fov * SIGHT_ANGLE || !canSee(camera.position, at, groundAt)) continue;
+    sight(find, d);
+  }
+  const hit = groundUnder();
+  if (hit && isWater(hit.x / m, hit.z / m)) {
+    const lake = naturals.lakeAt(hit.x / m, hit.z / m);
+    if (lake && !renown.find(lake.id)) sight(naturalFind(lake), hit.distance);
+    return;
+  }
+  // A peak, with its top near the middle of the glass and in sight. The
+  // crosshair often falls on the foothills before it, so look beyond them too.
+  const range = sightRange(), flat = forward.clone().setY(0).normalize();
+  const probes = hit ? [1, 1.3, 1.7, 2.2, 3].map(k => hit.distance * k) : [0.2, 0.35, 0.5, 0.7, 0.9].map(k => k * range);
+  let worked = 0; // new ground to work out: one spot per look, so panning stays smooth
+  for (const d of probes.filter(d => d <= range)) {
+    const x = (camera.position.x + flat.x * d) / m, y = (camera.position.z + flat.z * d) / m;
+    if (!naturals.knowsPeak(x, y) && worked++) break;
+    const peak = naturals.peakAt(x, y);
+    if (!peak || renown.find(peak.id)) continue;
+    const top = groundPoint(peak.x, peak.y);
+    top.y += 3;
+    if (forward.angleTo(top.clone().sub(camera.position)) > fov * SIGHT_ANGLE || !canSee(camera.position, top, groundAt)) continue;
+    sight(naturalFind(peak), top.distanceTo(camera.position));
+    return;
+  }
 }
 
 function readCarving(ruinsId: string, stage: number) {
@@ -829,10 +965,11 @@ function lookForSites() {
     const peak = ruins.peak(id);
     if (!peak || peak.distanceTo(camera.position) > sightRange()) continue;
     const angle = THREE.MathUtils.radToDeg(forward.angleTo(peak.clone().sub(camera.position)));
-    if (angle > camera.fov * 0.35 || !canSee(camera.position, peak, groundAt)) continue;
+    if (angle > camera.fov * SIGHT_ANGLE || !canSee(camera.position, peak, groundAt)) continue;
     const message = journey.spot(id);
-    if (message) hud.say(message);
+    if (message) hud.say(withRenown(message, creditPlace(id)));
   }
+  sightFinds();
 }
 
 // Drops a pin where the crosshair points and asks for its name.
@@ -958,7 +1095,7 @@ document.addEventListener('pointerlockchange', () => {
 
 // Whether a click at a screen point would do something.
 const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)
-  || fireAt(x, y) !== null || stopUnder(x, y) !== null;
+  || fireAt(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
 
 // The reticle: a dot that opens into a ring over anything you can click.
 const reticle = document.getElementById('reticle')!;
@@ -994,9 +1131,10 @@ view.addEventListener('pointerup', e => {
   if (thing?.stage !== undefined) readCarving(thing.ruinsId, thing.stage);
   else if (thing?.artifact) takeArtifact(thing.ruinsId);
   else {
-    const fire = fireAt(sx, sy), stop = fire ? null : stopUnder(sx, sy);
+    const fire = fireAt(sx, sy), stop = fire ? null : stopUnder(sx, sy), find = fire || stop ? null : findUnder(sx, sy);
     if (fire && expedition.douse(fire)) { sound.douse(); persist(); }
     if (stop) touchStop(stop);
+    if (find) discover(find);
   }
 });
 view.addEventListener('pointercancel', () => view.classList.remove('dragging'));
@@ -1292,7 +1430,7 @@ function move(dt: number) {
     // No time passes while you're still lying down to sleep, or out cold: sweepUnder() sees to that.
     expedition.update(swept || repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
-    reached.said.forEach(hud.say);
+    for (const { id, text } of reached.said) hud.say(withRenown(text, creditPlace(id)));
     if (reached.arrived) reachQuestPlace(reached.arrived);
     sketch.record(player.x, player.y);
     arrive();
@@ -1305,7 +1443,7 @@ function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
-    journey: journey.toSave(), sketch: sketch.toSave(),
+    journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(),
   });
 }
 setInterval(() => { if (!isPaused()) persist(); }, AUTOSAVE_SECONDS * 1000);

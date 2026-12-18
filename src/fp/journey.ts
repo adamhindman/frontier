@@ -71,7 +71,7 @@ export interface KnownStop { id: string; name: string; words: string; x: number;
 export interface Letter { title: string; text: string[]; isDone: boolean; struck: number; carvings?: { found: number; total: number; at: string } }
 
 // What reaching a place on the quest comes to.
-export interface Arrival { name: string; label?: string; isCapital: boolean }
+export interface Arrival { id: string; name: string; label?: string; isCapital: boolean }
 
 // What reading a carving tells you.
 export interface Reading {
@@ -232,7 +232,7 @@ export class Journey {
   // ── Stops on the way ──
 
   // A stop's name, the same every game with this seed, and no other place's.
-  stopName(stop: Stop): string {
+  stopName(stop: Pick<Stop, 'id'>): string {
     if (!this.stopNames) {
       const names = new Map<string, string>();
       const taken = new Set([...Array(RUINS_IN_CHAIN).keys()].map(i => this.nameFor(`ruins_${i}`)).concat(this.nameFor('capital')));
@@ -367,22 +367,22 @@ export class Journey {
 
   find(id: string): Place | undefined { return this.places.find(p => p.id === id); }
 
-  // Notices places the player has walked up to: messages to show, and the
-  // quest place reached, if any.
-  update(x: number, y: number): { said: string[]; arrived: Arrival | null } {
+  // Notices places the player has walked up to: messages to show, each with
+  // the place it's about, and the quest place reached, if any.
+  update(x: number, y: number): { said: { id: string; text: string }[]; arrived: Arrival | null } {
     const here = { tileX: x, tileY: y };
     const tilesTo = (t: Tile) => Math.hypot(t.tileX - here.tileX, t.tileY - here.tileY);
-    const said: string[] = [];
+    const said: { id: string; text: string }[] = [];
     let arrived: Arrival | null = null;
-    if (!this.find('capital') && tilesTo(this.capital) <= CAPITAL_REVEAL_RADIUS_TILES) said.push(this.spot('capital')!);
+    if (!this.find('capital') && tilesTo(this.capital) <= CAPITAL_REVEAL_RADIUS_TILES) said.push({ id: 'capital', text: this.spot('capital')! });
     for (const place of this.places) {
       if (place.known === 'found' || tilesTo(place) > (place.id === 'capital' ? CAPITAL_FIND_TILES : FIND_RADIUS_TILES)) continue;
       place.known = 'found';
       const questFor = this.activeQuests.some(q => q.data.pinId === place.id);
       this.quests.notify('place_reached', { pinId: place.id });
       if (place.id.startsWith('ruins_')) place.label = labelFor(this.terrain, place) ?? undefined;
-      if (questFor) arrived = { name: place.name, label: place.label, isCapital: place.id === 'capital' };
-      else if (place.id !== 'capital') said.push(`You’ve reached ${place.name}.`);
+      if (questFor) arrived = { id: place.id, name: place.name, label: place.label, isCapital: place.id === 'capital' };
+      else if (place.id !== 'capital') said.push({ id: place.id, text: `You’ve reached ${place.name}.` });
     }
     return { said, arrived };
   }

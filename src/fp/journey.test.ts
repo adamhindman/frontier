@@ -65,7 +65,7 @@ describe('Journey', () => {
     expect(journey.capitalUnlocked).toBe(true);
 
     const { tileX, tileY } = journey.capital;
-    expect(journey.update(tileX + 30, tileY).said[0]).toMatch(/capital/);
+    expect(journey.update(tileX + 30, tileY).said[0].text).toMatch(/capital/);
     expect(journey.update(tileX + 5, tileY).arrived?.isCapital).toBe(true);
     expect(journey.activeQuests).toHaveLength(0);
   });
