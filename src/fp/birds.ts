@@ -51,17 +51,17 @@ export interface BirdKind {
 export const BIRDS: Record<string, BirdKind> = {
   duck: {
     models: ['drake', 'hen'], on: 'water', home: { water: 0.5 }, cell: 30, live: 400, size: [2, 7], spread: 2.5,
-    wary: 34, flight: 16, patience: 10, cruise: 13, beats: 7, bounding: false, formation: false, hidden: false,
+    wary: 24, flight: 11, patience: 10, cruise: 13, beats: 7, bounding: false, formation: false, hidden: false,
     height: 18, settle: [70, 170], span: 0.9, winters: true, rest: 'quack', every: 25, alarm: 'quack',
   },
   goose: {
     models: ['goose'], on: 'water', home: { water: 0.22 }, cell: 45, live: 500, size: [4, 12], spread: 4,
-    wary: 30, flight: 14, patience: 20, cruise: 15, beats: 3.3, bounding: false, formation: true, hidden: false,
+    wary: 24, flight: 11, patience: 20, cruise: 15, beats: 3.3, bounding: false, formation: true, hidden: false,
     height: 30, settle: [70, 160], span: 1.6, winters: false, rest: 'honk', every: 18, alarm: 'honk', aloft: 'honk',
   },
   crow: {
     models: ['crow'], on: 'ground', home: { plains: 0.3, hills: 0.25, beach: 0.2, forest: 0.12, swamp: 0.1, desert: 0.05 },
-    cell: 40, live: 350, size: [2, 6], spread: 4, wary: 18, flight: 9, patience: 15, cruise: 10, beats: 4,
+    cell: 40, live: 350, size: [2, 6], spread: 4, wary: 14, flight: 7, patience: 15, cruise: 10, beats: 4,
     bounding: false, formation: false, hidden: false, height: 12, settle: [35, 90], span: 0.95, winters: true,
     rest: 'caw', every: 30, alarm: 'caw',
   },

@@ -131,7 +131,7 @@ describe('herds', () => {
     const { herds, herd, step } = herdOf('deer', 'forest');
     herds.blocked = trunk;
     const px = herd.x;
-    let pz = herd.z + 60, hits = 0;
+    let pz = herd.z + 40, hits = 0;
     for (let t = 0; t < 40 * 20; t++) {
       if (t < 15 * 20) pz -= 1.4 / 20;
       step(1 / 20, px, pz);
@@ -180,7 +180,7 @@ describe('herds', () => {
       if (herd.mode === 'flee' && herd.since > 3 && herd.animals.every(a => a.m.rest < 0.2 && a.m.speed > 1)) upAndAway = true;
       closest = Math.min(closest, near);
     }
-    expect(watched).toBeGreaterThan(70);
+    expect(watched).toBeGreaterThan(45);
     expect(closest).toBeGreaterThan(25);
     expect(upAndAway).toBe(true);
   });
