@@ -42,21 +42,21 @@ export interface HerdKind {
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, and go far, in great bounds.
   deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6,
-    wary: 110, flight: 55, pressed: 1.6, patience: 3, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false },
+    wary: 82, flight: 41, pressed: 1.6, patience: 3, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false },
   // A moose lets you nearer, watches a long while, and trots off.
   moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0,
-    wary: 50, flight: 20, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false },
+    wary: 38, flight: 15, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false },
   // Bison hardly mind you: they soon graze again, and lumber off late and not far.
   bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7,
-    wary: 55, flight: 22, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false },
+    wary: 41, flight: 16, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false },
   // Horses are watchful and run far, all together.
   horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6,
-    wary: 90, flight: 45, pressed: 1.4, patience: 6, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false },
+    wary: 68, flight: 34, pressed: 1.4, patience: 6, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false },
   sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5,
-    wary: 75, flight: 38, pressed: 1.3, patience: 8, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true },
+    wary: 56, flight: 28, pressed: 1.3, patience: 8, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true },
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
-    wary: 70, flight: 30, pressed: 1.2, patience: 8, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true },
+    wary: 52, flight: 22, pressed: 1.2, patience: 8, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true },
 };
 
 export interface HerdTerrain {

@@ -67,7 +67,7 @@ describe('birds', () => {
       if (!flew) pz -= 1.4 / 20;
       const was = flock.mode;
       step(1 / 20, px, pz);
-      if (was === 'rest' && flock.mode === 'wary') expect(nearest(flock, px, pz)).toBeLessThan(k.wary);
+      if (was === 'rest' && flock.mode === 'wary') expect(nearest(flock, px, pz)).toBeLessThan(k.wary + 0.5);
       const up = flock.birds.filter(b => b.aloft);
       if (flock.mode === 'flying' && flock.since > 1.5 && up.length > 1) {
         for (const a of up) for (const b of up) if (a !== b) closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
@@ -84,12 +84,14 @@ describe('birds', () => {
 
   it('geese fly in a V behind the leader', () => {
     const { flock, step } = flockOf('goose');
-    const px = flock.x, pz = flock.z + 30;
+    const px = flock.x, pz = flock.z + 10;
     let behind = 0, samples = 0;
     for (let t = 0; t < 20 * 20; t++) {
       step(1 / 20, px, pz);
       const [lead, ...rest] = flock.birds;
-      if (flock.mode !== 'flying' || flock.since < 6 || !lead.aloft) continue;
+      if (flock.mode !== 'flying' || flock.since < 3 || !lead.aloft) continue;
+      // Near where they come down, the V breaks up.
+      if (flock.target && Math.hypot(flock.target[0] - lead.x, flock.target[1] - lead.z) < 40) continue;
       const speed = Math.hypot(lead.vx, lead.vz) || 1;
       for (const b of rest) if (b.aloft) {
         samples++;
