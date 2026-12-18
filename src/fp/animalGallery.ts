@@ -1,16 +1,21 @@
-// Draws the animals for animals.html: all of them side by side in profile,
-// then each from three-quarters front, with a person for scale.
+// Draws the animals for animals.html: all of them side by side moving, with
+// buttons for each gait; then still, in profile and from three-quarters front,
+// with a person for scale. ?only=moose shows one large from the side, front and
+// above; ?strip=horse&gait=gallop shows one through a stride, frame by frame.
 
 import * as THREE from 'three';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
 import { createModelObject } from './landmarkModels';
-import { HOOFED, buildHoofed, buildPerson } from './animalShapes';
+import { HOOFED, buildPerson } from './animalShapes';
+import { AnimalMesh } from './animalModels';
+import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, type Motion } from './animalMotion';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 0.1, 5000);
 const env = new Environment(scene), material = createModelMaterial(2.2, true);
+const weather = { cover: 0.15, gloom: 0, visibility: 1, flash: 0 } as Parameters<Environment['update']>[4];
 
 const ground = (() => {
   const g = new THREE.PlaneGeometry(2400, 2400, 10, 10).rotateX(-Math.PI / 2), n = g.getAttribute('position').count;
@@ -21,6 +26,30 @@ const ground = (() => {
 })();
 scene.add(ground);
 
+const params = new URLSearchParams(location.search);
+const only = params.get('only'), strip = params.get('strip');
+const kinds = only ? [only] : strip ? [strip] : Object.keys(HOOFED);
+
+// What each button does: a speed as a share of the animal's natural pace, and
+// whether it's grazing or alert.
+const ACTS: Record<string, { pace: number; graze?: number; alert?: number }> = {
+  stand: { pace: 0 }, walk: { pace: WALK }, trot: { pace: TROT }, gallop: { pace: GALLOP },
+  graze: { pace: 0, graze: 1 }, alert: { pace: 0, alert: 1 },
+};
+const scratch = new Float32Array(POSE_SIZE);
+
+function animal(kind: string, m: Motion = motionAt()): AnimalMesh {
+  const mesh = new AnimalMesh(kind, 1);
+  mesh.poseAt(0, pose(mesh.rig, m, scratch));
+  return mesh;
+}
+const act = (mesh: AnimalMesh, name: string, m: Motion) => {
+  const a = ACTS[name];
+  m.speed = a.pace * Math.sqrt(9.8 * mesh.rig.leg);
+  m.graze = a.graze ?? 0;
+  m.alert = a.alert ?? 0;
+};
+
 function render(width: number, height: number, place: (group: THREE.Group) => void, look: (camera: THREE.PerspectiveCamera) => void): HTMLCanvasElement {
   renderer.setSize(width, height);
   camera.aspect = width / height;
@@ -30,7 +59,7 @@ function render(width: number, height: number, place: (group: THREE.Group) => vo
   scene.add(group);
   look(camera);
   camera.updateMatrixWorld();
-  env.update(camera, 10.5, 6000, 20, { cover: 0.15, gloom: 0, visibility: 1, flash: 0 } as Parameters<Environment['update']>[4]);
+  env.update(camera, 10.5, 6000, 20, weather);
   renderer.render(scene, camera);
   scene.remove(group);
   const canvas = document.createElement('canvas');
@@ -39,10 +68,6 @@ function render(width: number, height: number, place: (group: THREE.Group) => vo
   canvas.getContext('2d')!.drawImage(renderer.domElement, 0, 0);
   return canvas;
 }
-
-const object = (model: ReturnType<typeof buildPerson>) => createModelObject(model, material);
-const only = new URLSearchParams(location.search).get('only'); // one animal, large, from the side, front and above
-const kinds = only ? [only] : Object.keys(HOOFED);
 
 // All in a row from left to right, facing left, a person first.
 const GAP = 0.6;
@@ -56,50 +81,121 @@ for (const kind of kinds) {
   x += back;
 }
 const span = x + 0.3;
-const lineup = (width: number, height: number, turn: number, from: THREE.Vector3) => render(width, height, group => {
-  group.add(object(buildPerson()));
-  for (const { kind, at } of row) {
-    const animal = object(buildHoofed(kind));
-    animal.rotation.y = turn;
-    animal.position.set(at, 0, 0);
-    group.add(animal);
-  }
-}, cam => {
+const side = -Math.PI / 2; // facing -x
+const frame = (cam: THREE.PerspectiveCamera, width: number, height: number, from: THREE.Vector3) => {
   cam.fov = 14;
   cam.updateProjectionMatrix();
   const half = Math.tan(THREE.MathUtils.degToRad(14) / 2), middle = span / 2 - 0.3;
   const fit = Math.max(span / 2 / half / (width / height), 1.6 / half) * 1.1; // the whole row, and up to the tallest antlers
   cam.position.set(middle + from.x * fit, 1.2 + from.y * fit, from.z * fit);
   cam.lookAt(middle, 1.2, 0);
-});
-const side = -Math.PI / 2; // facing -x
-document.getElementById('lineup')!.append(lineup(1400, only ? 600 : 330, side, new THREE.Vector3(0, 0.03, 1)));
-if (only) {
-  document.getElementById('lineup')!.append(
+};
+const placeRow = (group: THREE.Group, turn: number, m?: (kind: string) => Motion) => {
+  group.add(createModelObject(buildPerson(), material));
+  return row.map(({ kind, at }) => {
+    const mesh = animal(kind, m?.(kind));
+    mesh.rotation.y = turn;
+    mesh.position.set(at, 0, 0);
+    group.add(mesh);
+    return mesh;
+  });
+};
+const lineup = (width: number, height: number, turn: number, from: THREE.Vector3) =>
+  render(width, height, group => placeRow(group, turn), cam => frame(cam, width, height, from));
+
+const section = (title: string, id: string) => {
+  const h = Object.assign(document.createElement('h2'), { textContent: title });
+  const div = Object.assign(document.createElement(id === 'hoofed' ? 'section' : 'div'), { id });
+  document.body.append(h, div);
+  return div;
+};
+
+if (strip) {
+  // One animal through a stride, eight frames.
+  document.getElementById('top')!.remove();
+  const gait = params.get('gait') ?? 'walk', box = section(`${HOOFED[strip].name}: ${gait}`, 'hoofed');
+  const { shoulder, length } = HOOFED[strip].build, size = Math.max(shoulder * 1.5, length * 1.3);
+  for (let i = 0; i < 8; i++) {
+    const m = motionAt(i / 8);
+    m.time = i * 0.4;
+    const figure = document.createElement('figure');
+    figure.append(render(460, 300, group => {
+      const mesh = new AnimalMesh(strip, 1);
+      act(mesh, gait, m);
+      mesh.poseAt(0, pose(mesh.rig, m, scratch));
+      mesh.rotation.y = side;
+      group.add(mesh);
+    }, cam => {
+      cam.fov = 30;
+      cam.updateProjectionMatrix();
+      cam.position.set(0, shoulder * 0.6, size * 2.2);
+      cam.lookAt(0, shoulder * 0.55, 0);
+    }), Object.assign(document.createElement('figcaption'), { textContent: `${i}/8 of a stride` }));
+    box.append(figure);
+  }
+} else {
+  // Still, side by side, and each from three-quarters front.
+  const still = section('Side by side, still', 'lineup');
+  still.append(lineup(1400, only ? 600 : 330, side, new THREE.Vector3(0, 0.03, 1)));
+  if (only) still.append(
     lineup(1400, 600, 0, new THREE.Vector3(0, 0.05, 1)),          // facing you
     lineup(1400, 600, side, new THREE.Vector3(0.3, 0.75, 0.6)),   // from above
   );
-}
+  const grid = section('Hoofed', 'hoofed');
+  for (const kind of kinds) {
+    const { name, build } = HOOFED[kind];
+    const figure = document.createElement('figure'), caption = document.createElement('figcaption');
+    const size = Math.max(build.shoulder * 1.6, build.length * 1.4, 1.9);
+    figure.append(render(460, 340, group => {
+      const mesh = animal(kind);
+      mesh.rotation.y = 1.15;
+      const person = createModelObject(buildPerson(), material);
+      person.position.set(-build.length * 0.7 - 0.6, 0, -0.4);
+      group.add(mesh, person);
+    }, cam => {
+      cam.fov = 30;
+      cam.updateProjectionMatrix();
+      cam.position.set(size * 1.1, size * 0.55, size * 2.4);
+      cam.lookAt(-0.3, build.shoulder * 0.55, 0);
+    }), caption);
+    caption.append(name, document.createElement('br'),
+      Object.assign(document.createElement('small'), { textContent: `${kind} · ${build.shoulder} m at the shoulder` }));
+    grid.append(figure);
+  }
 
-// Each from three-quarters front.
-for (const kind of kinds) {
-  const { name, build } = HOOFED[kind];
-  const figure = document.createElement('figure'), caption = document.createElement('figcaption');
-  const size = Math.max(build.shoulder * 1.6, build.length * 1.4, 1.9);
-  figure.append(render(460, 340, group => {
-    const animal = object(buildHoofed(kind));
-    animal.rotation.y = 1.15;
-    const person = object(buildPerson());
-    person.position.set(-build.length * 0.7 - 0.6, 0, -0.4);
-    group.add(animal, person);
-  }, cam => {
-    cam.fov = 30;
-    cam.updateProjectionMatrix();
-    cam.position.set(size * 1.1, size * 0.55, size * 2.4);
-    cam.lookAt(-0.3, build.shoulder * 0.55, 0);
-  }), caption);
-  caption.append(name, document.createElement('br'),
-    Object.assign(document.createElement('small'), { textContent: `${kind} · ${build.shoulder} m at the shoulder` }));
-  document.getElementById('hoofed')!.append(figure);
+  // Moving, on top: the renderer's own canvas, drawn every frame.
+  const moving = document.getElementById('moving')!, buttons = document.getElementById('acts')!;
+  const W = 1400, H = only ? 600 : 330;
+  renderer.setSize(W, H);
+  camera.aspect = W / H;
+  frame(camera, W, H, new THREE.Vector3(0, 0.03, 1));
+  const group = new THREE.Group();
+  const motions = new Map<string, Motion>(kinds.map((k, i) => [k, motionAt(i * 0.37 % 1)]));
+  const meshes = placeRow(group, side, k => motions.get(k)!);
+  scene.add(group);
+  moving.append(renderer.domElement);
+  let current = params.get('gait') ?? 'walk';
+  const show = () => buttons.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === current));
+  for (const name of Object.keys(ACTS)) {
+    const button = Object.assign(document.createElement('button'), { textContent: name });
+    button.onclick = () => { current = name; show(); };
+    buttons.append(button);
+  }
+  show();
+  let last = performance.now();
+  const tick = (now: number) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    meshes.forEach((mesh, i) => {
+      const m = motions.get(row[i].kind)!;
+      act(mesh, current, m);
+      advance(m, mesh.rig, dt);
+      mesh.poseAt(0, pose(mesh.rig, m, scratch));
+    });
+    env.update(camera, 10.5, 6000, 20, weather);
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 document.body.dataset.ready = 'true';

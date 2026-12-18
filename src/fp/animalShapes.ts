@@ -1,7 +1,9 @@
 // What the animals look like. One hoofed body, varied by proportions and
 // extras (antlers, horns, a hump, a mane, a beard), makes deer, moose, bison,
 // goats, sheep and horses. Metres, feet on the ground at the origin, facing +z,
-// built with modelBuilder.ts like the landmarks. No movement yet.
+// built with modelBuilder.ts like the landmarks. Each piece is tagged with the
+// part it moves with (PART), and the rig says where those turn; animalMotion.ts
+// poses them and animalModels.ts draws them.
 
 import { Builder, type Model, type Point } from './modelBuilder';
 
@@ -36,7 +38,23 @@ interface Head { skull: Point; tip: Point; radius: number }
 const add = (a: Point, b: Point, k = 1): Point => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const mirror = ([x, y, z]: Point): Point => [-x, y, z];
 
-function hoofed(b: Builder, h: Hoofed) {
+// The moving parts, as modelBuilder's `part`, and the joint each turns about.
+// The legs are fore left, fore right, hind left, hind right, each an upper
+// and a lower half.
+export const PART = { body: 0, neck: 1, head: 2, tail: 3, leg: 4 } as const;
+export const PARTS = 12;
+const legPart = (leg: number, lower: boolean) => PART.leg + leg * 2 + (lower ? 1 : 0);
+
+// Where the parts of a body turn: one joint per part (the body's own is its
+// middle). The neck bends progressively along `reach` (a unit vector) from
+// its joint, over `bend` metres, so its root stays in the shoulders. `graze`
+// is how far it bows to bring the muzzle to the grass, and `tip` how far the
+// head tips at the nape (+ nose down); `grazes` is false if it can't (a
+// moose: it browses instead). `leg` is the length of a leg, hip to hoof.
+export interface Rig { joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number }
+
+function hoofed(b: Builder, h: Hoofed): Rig {
+  const joints: Point[] = Array.from({ length: PARTS }, () => [0, 0, 0]);
   const { length: L, depth: D, width: W, hump = 0 } = h;
   const centre = h.shoulder - hump - D / 2; // the barrel's middle
   // The barrel, from rump to chest, as rings: rounded at each end, the
@@ -52,20 +70,33 @@ function hoofed(b: Builder, h: Hoofed) {
   });
   // The underside between the legs is the belly's colour, if it has one.
   const under = h.belly ? 0.28 : 0, PI = Math.PI;
+  b.part = PART.body;
+  joints[PART.body] = [0, centre, 0];
   b.loft(rings(-PI / 2 + under * PI, 1.5 * PI - under * PI, 12), h.coat, 0.1);
   if (h.belly) b.loft(rings(1.5 * PI - under * PI, 1.5 * PI + under * PI, 4), h.belly, 0.08);
 
-  // Legs: the forelegs nearly straight, the hind legs bent back at the hock.
+  // Legs: the forelegs nearly straight, bending at the knee; the hind legs
+  // bent back at the hock. Each turns at the top, and its lower half at the
+  // knee or hock.
   const top = centre, s = h.shoulder, shin = h.shins ?? h.coat;
-  for (const side of [-1, 1]) {
+  const fore = L / 2 - D * 0.35, hind = -L / 2 + D * 0.38;
+  [-1, 1].forEach((side, i) => {
     const x = side * W * 0.3;
-    const fore = L / 2 - D * 0.35, hind = -L / 2 + D * 0.38;
-    b.limb([[x, top, fore], [x, top * 0.55, fore + 0.02 * s], [x, top * 0.18, fore], [x, 0.04, fore + 0.01 * s]],
-      [h.leg * 1.6, h.leg, h.leg * 0.7, h.leg * 0.65], shin, 6, 0.05);
-    b.limb([[x, top, hind], [x, top * 0.62, hind + 0.07 * s], [x, top * 0.32, hind - 0.07 * s], [x, 0.04, hind - 0.04 * s]],
-      [h.leg * 1.9, h.leg * 1.1, h.leg * 0.7, h.leg * 0.65], shin, 6, 0.05);
-    for (const z of [fore + 0.01 * s, hind - 0.04 * s]) b.drum(x, 0, z, h.leg * 0.75, h.leg * 0.6, 0.06, HOOF, 6);
-  }
+    const legs = [
+      { leg: i, points: [[x, top, fore], [x, top * 0.6, fore + 0.02 * s], [x, top * 0.3, fore], [x, 0.04, fore + 0.01 * s]] as Point[], radii: [1.6, 1, 0.72, 0.65] },
+      { leg: 2 + i, points: [[x, top, hind], [x, top * 0.62, hind + 0.07 * s], [x, top * 0.32, hind - 0.07 * s], [x, 0.04, hind - 0.04 * s]] as Point[], radii: [1.9, 1.1, 0.7, 0.65] },
+    ];
+    for (const { leg, points, radii } of legs) {
+      b.part = legPart(leg, false);
+      joints[b.part] = points[0];
+      b.limb(points.slice(0, 3), radii.slice(0, 3).map(r => r * h.leg), shin, 6, 0.05);
+      b.part = legPart(leg, true);
+      joints[b.part] = points[2];
+      b.limb(points.slice(2), radii.slice(2).map(r => r * h.leg), shin, 6, 0.05);
+      const hoof = points[3];
+      b.drum(hoof[0], 0, hoof[2], h.leg * 0.75, h.leg * 0.6, 0.06, HOOF, 6);
+    }
+  });
 
   // The neck, rising from the chest, then the head.
   const base: Point = [0, centre + D * 0.15 + hump * 0.5, L / 2 - D * 0.15];
@@ -74,11 +105,16 @@ function hoofed(b: Builder, h: Hoofed) {
   // Rooted deep in the shoulders, broad where it leaves them, with the breast
   // rounding off the join below.
   const withers: Point = [0, centre + hump * 0.3, L / 2 - D * 0.55];
-  b.limb([withers, base, add(base, reach, h.neck * 0.55), nape], [D * 0.42, D * 0.4, D * 0.28, D * 0.22], h.coat, 8, 0.05);
+  b.part = PART.body;
   b.blob(0, centre + D * 0.02, L / 2 - D * 0.12, W * 0.42, D * 0.42, h.coat);
+  b.part = PART.neck;
+  joints[PART.neck] = [0, centre + hump * 0.3, L / 2 - D * 0.3]; // low, where the neck leaves the chest
+  b.limb([withers, base, add(base, reach, h.neck * 0.55), nape], [D * 0.42, D * 0.4, D * 0.28, D * 0.22], h.coat, 8, 0.05);
   const down: Point = [0, -Math.sin(h.headDrop), Math.cos(h.headDrop)];
   const skull = add(nape, [0, h.headRadius * 0.4, 0]);
   const tip = add(skull, down, h.head);
+  b.part = PART.head;
+  joints[PART.head] = nape;
   muzzled(b, skull, down, h.head, h.headRadius, h.muzzle ?? 0.8, h.coat);
   for (const side of [-1, 1]) {
     const eye = add(skull, down, h.head * 0.3);
@@ -89,10 +125,39 @@ function hoofed(b: Builder, h: Hoofed) {
 
   // The tail, hanging from the rump.
   const root: Point = [0, centre + D * 0.3, -L / 2 + 0.02];
+  b.part = PART.tail;
+  joints[PART.tail] = root;
   b.limb([root, add(root, [0, -h.tail.length * 0.5, -h.tail.length * 0.3]), add(root, [0, -h.tail.length, -h.tail.length * 0.35])],
     [h.tail.radius, h.tail.radius * 0.9, h.tail.radius * 0.6], h.tail.hex ?? h.coat, 6, 0.1);
 
+  // Antlers, horns and beards go with the head unless the extras say otherwise.
+  b.part = PART.head;
   h.extras?.(b, { skull, tip, radius: h.headRadius });
+  b.part = PART.body;
+
+  // How far the neck bows before the muzzle is in the grass (which stands
+  // about 30 cm), and how the head tips at the nape to get it there: down
+  // if it can, straightening in line with the neck if it must. A neck may bow
+  // until it points well below level, no further; if that's not enough (a
+  // moose) it browses instead.
+  // Of the ways that reach, the one that bows the neck least without bending
+  // the head far from how it's carried.
+  const pivot = joints[PART.neck], MOST = h.neckRise + 1.2;
+  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre };
+  let best = Infinity;
+  for (let tipped = 0.4; tipped >= -1.2; tipped -= 0.05) {
+    let graze = 0;
+    while (graze < MOST && pitched(pitched(tip, nape, tipped), pivot, graze)[1] > 0.22) graze += 0.01;
+    const cost = graze + 0.6 * Math.abs(tipped);
+    if (graze < MOST && cost < best) Object.assign(rig, { graze, tip: tipped, grazes: true }), best = cost;
+  }
+  return rig;
+}
+
+// Point p turned about o by a, nose-down for positive a (about the x axis).
+export function pitched(p: Point, o: Point, a: number): Point {
+  const y = p[1] - o[1], z = p[2] - o[2], c = Math.cos(a), s = Math.sin(a);
+  return [p[0], o[1] + y * c - z * s, o[2] + y * s + z * c];
 }
 
 // A head from the skull along `along` (a unit vector), `length` long: deeper
@@ -169,8 +234,10 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     leg: 0.09, coat: '#5a4130', shins: '#3a2a1e', tail: { length: 0.45, radius: 0.035, hex: '#2e2119' },
     extras: (b, { skull, tip, radius }) => {
       // A shaggy cape over the shoulders and forelegs, a beard, short hooked horns.
+      b.part = PART.body;
       b.blob(0, 1.18, 0.62, 0.55, 0.58, '#3e2c1f');
       b.blob(0, 0.95, 0.95, 0.42, 0.45, '#3e2c1f');
+      b.part = PART.head;
       b.blob(skull[0], skull[1] + radius * 0.2, skull[2] + 0.05, radius * 1.25, radius * 1.1, '#352619');
       b.limb([add(tip, [0, -radius * 0.4, -0.18]), add(tip, [0, -radius * 0.4 - 0.25, -0.24])], [0.09, 0.04], '#2e2119', 6);
       pair(b, add(skull, [radius * 1.05, radius * 0.4, 0]), [[0.12, 0.02, 0], [0.16, 0.14, -0.02]], [0.045, 0.03, 0.008], HORN);
@@ -188,7 +255,9 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     shoulder: 0.98, length: 1.0, depth: 0.52, width: 0.42, neck: 0.34, neckRise: 0.75, head: 0.3, headRadius: 0.1, muzzle: 0.85, headDrop: 0.6, ears: 0.09,
     leg: 0.05, coat: '#8c735a', belly: '#e3d9c6', tail: { length: 0.08, radius: 0.04 },
     extras: (b, { skull, radius }) => {
+      b.part = PART.body;
       b.blob(0, 0.74, -0.47, 0.13, 0.15, '#e3d9c6'); // the pale rump
+      b.part = PART.head;
       // Heavy horns sweeping up and back, down behind the ears, then forward.
       const R = 0.16, a0 = Math.PI * 0.45;
       const curl: Point[] = Array.from({ length: 10 }, (_, i) => {
@@ -205,6 +274,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
       // The mane, standing along the top of the neck.
       const base: Point = [0, 1.5 - 0.66 / 2 + 0.66 * 0.15, 0.75 - 0.66 * 0.15];
       const rise: Point = [0, Math.sin(0.9), Math.cos(0.9)];
+      b.part = PART.neck;
       for (let i = 1; i <= 7; i++) {
         const p = add(base, rise, 0.8 * i / 8);
         b.box(0, p[1] + 0.66 * 0.25 - 0.06 * i / 8, p[2] - 0.08, 0.05, 0.14, 0.12, '#231c18', false);
@@ -213,10 +283,10 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
   } },
 };
 
-export function buildHoofed(kind: string): Model {
+export function buildHoofed(kind: string): Model & { rig: Rig } {
   const b = new Builder(`animal:${kind}`);
-  hoofed(b, HOOFED[kind].build);
-  return b.build();
+  const rig = hoofed(b, HOOFED[kind].build);
+  return { ...b.build(), rig };
 }
 
 // A person 1.7 m tall, to judge sizes by.

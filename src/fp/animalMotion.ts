@@ -1,0 +1,118 @@
+// How an animal moves: from its speed, whether it's grazing and where it's
+// looking, the angle of each part (animalShapes.ts's PART) for the shader in
+// animalModels.ts. Gaits are worked out from the stride, not stored:
+//   walk   four beats, one leg at a time, the head nodding with each step
+//   trot   diagonal pairs together
+//   gallop the hind legs then the fore, the body rocking
+// blended by speed against the animal's size, so a goat trots where a moose
+// still walks. Grazing bows the neck until the muzzle meets the grass, and
+// chews; standing still, the tail flicks and the head turns now and then.
+
+import type { Rig } from './animalShapes';
+
+// A pose: 16 numbers, as four vec4s for the shader.
+//   0–3   upper legs, fore left, fore right, hind left, hind right: radians, + swings the hoof forward
+//   4–7   lower legs, the same order: + folds the knee or hock
+//   8     neck bow, + head down     9  head tip, + nose down
+//   10    neck turn, + to its left  11 tail, + lifted
+//   12    body rise, metres         13 body pitch, + nose down
+//   14    tail swish, radians       15 unused
+export const POSE_SIZE = 16;
+
+export interface Motion {
+  phase: number;   // through the stride, 0 to 1, going round
+  speed: number;   // metres a second
+  graze: number;   // 0 head up, 1 muzzle in the grass
+  alert: number;   // 0 at ease, 1 head high, ears up, still
+  look: number;    // radians the head is turned, + to its left
+  time: number;    // seconds, for idle fidgets
+}
+
+export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, time: 0 });
+
+// Speed as a share of the natural pace of a leg this long (a Froude-like
+// number): about 0.5 is an easy walk, 1.3 a trot, 2.5 a gallop for any size.
+export const pace = (rig: Rig, speed: number) => speed / Math.sqrt(9.8 * rig.leg);
+export const WALK = 0.45, TROT = 1.3, GALLOP = 2.6; // typical paces of each gait
+
+// Strides a second at this speed.
+export function cadence(rig: Rig, speed: number): number {
+  return Math.sqrt(9.8 / rig.leg) * (0.17 + 0.13 * Math.min(pace(rig, speed), 2.8));
+}
+
+// Moves the stride on by dt seconds.
+export function advance(m: Motion, rig: Rig, dt: number) {
+  m.phase = (m.phase + cadence(rig, m.speed) * dt) % 1;
+  m.time += dt;
+}
+
+// Each gait: when each leg (fore left, fore right, hind left, hind right) sets
+// down in the stride, and the share of the stride each spends on the ground.
+interface Gait { offsets: number[]; duty: number }
+const GAITS: Gait[] = [
+  { offsets: [0.25, 0.75, 0, 0.5], duty: 0.64 },     // walk: left hind, left fore, right hind, right fore
+  { offsets: [0, 0.5, 0.5, 0], duty: 0.42 },         // trot
+  { offsets: [0.52, 0.62, 0.02, 0.12], duty: 0.3 },  // gallop
+];
+
+// How much of each gait, by pace: [walk, trot, gallop] summing to 1.
+export function gaitMix(p: number): number[] {
+  const toTrot = smooth(0.75, 1.0, p), toGallop = smooth(1.75, 2.1, p);
+  return [1 - toTrot, toTrot * (1 - toGallop), toGallop];
+}
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+const TAU = Math.PI * 2;
+
+export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Array {
+  out.fill(0, at, at + POSE_SIZE);
+  const p = pace(rig, m.speed), mix = gaitMix(p);
+  const moving = smooth(0.02, 0.12, p);
+  const duty = mix.reduce((s, w, i) => s + w * GAITS[i].duty, 0);
+  // Metres the body covers each stride, and how far a leg must swing to cover
+  // its share of that on the ground: less than the hip alone would, since the
+  // shoulder blade swings too and the pasterns give.
+  const stride = m.speed / cadence(rig, m.speed);
+  const reach = Math.min(0.5, 0.6 * Math.atan2(stride * duty / 2, rig.leg)) * moving;
+  for (let leg = 0; leg < 4; leg++) {
+    const offset = mix.reduce((s, w, i) => s + w * GAITS[i].offsets[leg], 0);
+    const u = ((m.phase - offset) % 1 + 1) % 1;
+    const hind = leg >= 2;
+    let swing: number, fold: number;
+    if (u < duty) { // on the ground, sweeping back under the body
+      swing = reach * (1 - 2 * u / duty);
+      fold = 0;
+    } else {        // lifted and carried forward, the knee or hock folding
+      const s = (u - duty) / (1 - duty);
+      swing = reach * (-1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * s)));
+      fold = Math.sin(Math.PI * s) * moving * (0.35 + 0.45 * mix[1] + 0.75 * mix[2]) * (hind ? 0.7 : 1);
+    }
+    out[at + leg] = swing + (hind ? -0.04 : 0.02) * mix[2] * moving; // in a gallop the fore legs reach, the hind tuck under
+    out[at + 4 + leg] = fold;
+  }
+
+  // Body: dips at each footfall when walking, floats in a trot, rocks in a gallop.
+  // In a gallop the body is highest as the fore legs leave the ground, the
+  // legs gathered under it, and lowest as each pair takes the weight; the
+  // front rises while the hind legs push, and dips onto the fore.
+  const beat = Math.sin(m.phase * TAU * 2), gathered = m.phase - 0.97;
+  out[at + 12] = moving * rig.shoulder * (-0.012 * mix[0] * (1 + beat) + 0.02 * mix[1] * beat + 0.02 * mix[2] * (Math.cos(2 * TAU * gathered) - 0.6));
+  out[at + 13] = -moving * mix[2] * 0.08 * Math.sin(TAU * gathered);
+
+  // Neck and head: a nod each step at a walk, pumping in a gallop; down to
+  // graze, chewing; up and still when alert.
+  const graze = m.graze * (1 - moving), alert = m.alert * (1 - graze);
+  const chew = graze > 0.9 ? Math.sin(m.time * 9) * 0.03 + Math.max(0, Math.sin(m.time * 0.7)) * 0.06 : 0;
+  out[at + 8] = graze * rig.graze + moving * (0.05 * mix[0] * beat + 0.12 * mix[2] * Math.sin(m.phase * TAU + 0.3) + 0.05 * mix[2]) - alert * 0.22 + chew;
+  out[at + 9] = graze * rig.tip - alert * 0.12;
+  out[at + 10] = m.look * (1 - moving * 0.8);
+  // Grazing, one foreleg stands forward.
+  out[at] += graze * 0.22;
+  out[at + 2] -= graze * 0.04;
+
+  // Tail: lifts when running, flicks now and then when standing.
+  const flick = Math.max(0, Math.sin(m.time * 1.3) * Math.sin(m.time * 0.37 + 1)) ** 3;
+  out[at + 11] = moving * (0.15 * mix[1] + 0.5 * mix[2]);
+  out[at + 14] = (1 - moving) * flick * Math.sin(m.time * 14) * 0.5;
+  return out;
+}

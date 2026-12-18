@@ -95,7 +95,7 @@ const SKY_GLSL = /* glsl */`
 // different colour from the (tone-mapped) sky. Fade to the sky's own colour at
 // the horizon that way first, so far hills go gold towards a low sun and
 // violet away from it.
-function addHorizonFog(shader: { uniforms: object; vertexShader: string; fragmentShader: string }) {
+export function addHorizonFog(shader: { uniforms: object; vertexShader: string; fragmentShader: string }) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vHaze;')

@@ -12,18 +12,22 @@
       section { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
       figure { margin: 0; }
       canvas { display: block; width: 100%; border-radius: 4px; }
-      #lineup canvas { max-width: 1400px; }
+      #lineup canvas, #moving canvas { max-width: 1400px; }
       figcaption { padding: 6px 2px 0; }
       small { color: #8d897c; }
+      #acts { margin: 0 0 8px; display: flex; gap: 6px; }
+      button { font: inherit; background: #262c31; color: #e8e4da; border: 1px solid #3a4247; border-radius: 4px; padding: 4px 12px; cursor: pointer; }
+      button.on { background: #d9c48f; color: #14181c; border-color: #d9c48f; }
     </style>
   </head>
   <body>
     <h1>Animal gallery</h1>
     <p>Each animal beside a person 1.7 m tall. Not part of the game: open it from the dev server.</p>
-    <h2>Side by side</h2>
-    <div id="lineup"></div>
-    <h2>Hoofed</h2>
-    <section id="hoofed"></section>
+    <div id="top">
+      <h2>Moving</h2>
+      <div id="acts"></div>
+      <div id="moving"></div>
+    </div>
     <script type="module" src="/src/fp/animalGallery.ts"></script>
   </body>
 </html>

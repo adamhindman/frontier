@@ -18,6 +18,7 @@ export interface Model {
 
 export class Builder {
   plume: Model['plume'] = null;
+  part = 0; // which moving part what's added next belongs to, for animals (animalModels.ts); 0 for anything rigid
   readonly solid: LocalBlock[] = [];
   private parts: THREE.BufferGeometry[] = [];
   private lights: Light[] = [];
@@ -40,6 +41,7 @@ export class Builder {
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
+    g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(this.part), 1));
     this.parts.push(g.applyMatrix4(this.pose));
     return this;
   }
@@ -49,6 +51,7 @@ export class Builder {
     const g = geo.index ? geo.toNonIndexed() : geo;
     if (g.getAttribute('uv')) g.deleteAttribute('uv');
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
+    g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.part), 1));
     this.parts.push(g.applyMatrix4(this.pose));
     return this;
   }
