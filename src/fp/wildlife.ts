@@ -1,14 +1,17 @@
 // Small life you notice rather than meet. Looks and sounds only; never saved.
 //   Fireflies on dry summer nights over meadows, woods and swamps, each
 //     flashing now and then as it drifts.
-//   Fish rising on lakes and slow rivers by day, most at dawn and dusk: a
-//     ring spreading on the water and a plop.
+//   Fish rising on lakes and rivers short of white water, by day, most at
+//     dawn and dusk: mostly a trout leaping out in an arc and falling back
+//     in a spray, rings spreading where it lands; sometimes only a sip at the
+//     surface. A plop either way.
 //   Hawks over open country and eagles over the mountains and coasts,
 //     circling high on fair days, now and then flapping, now and then crying.
 
 import * as THREE from 'three';
 import type { Biome } from '../biomes';
 import type { WeatherType } from '../weather';
+import { CURRENT } from './current';
 import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Builder, type Point } from './modelBuilder';
@@ -139,7 +142,8 @@ class Fireflies {
     g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
     g.setAttribute('phase', new THREE.Float32BufferAttribute(phases, 1));
     this.points.geometry.dispose();
-    this.points.geometry = g;  }
+    this.points.geometry = g;
+  }
 }
 
 // --- Fish rising ---
@@ -147,52 +151,162 @@ class Fireflies {
 const RING_LIFE = 3;   // seconds
 const RINGS = 8;
 
+const DROPS = 14;      // droplets in a splash
+const BURSTS = 6;      // splashes at once
+const LEAPERS = 3;     // fish in the air at once
+
+// A trout about `length` metres long, nose along +z: a body, and a tail half on
+// a pivot so it can flex. Olive above, silver below.
+export function fishModel(length: number, material: THREE.Material): { object: THREE.Group; tail: THREE.Object3D } {
+  const L = length, back = '#4c5636', flank = '#b9bcae', belly = '#e4e0d0', fin = '#6b6a4e';
+  // Half-height and half-width along the fish, nose (1) to tail root (0).
+  const profile: [number, number, number][] = [[1, 0.004, 0.003], [0.93, 0.04, 0.026], [0.8, 0.085, 0.05], [0.62, 0.105, 0.058], [0.45, 0.095, 0.05], [0.28, 0.065, 0.034], [0.12, 0.036, 0.018], [0, 0.03, 0.012]];
+  const cut = 0.45; // where the tail half hinges
+  const ring = (f: number, h: number, w: number, from: number, to: number): Point[] =>
+    Array.from({ length: 7 }, (_, k) => {
+      const t = from + (to - from) * k / 6;
+      return [Math.cos(t) * w * L, Math.sin(t) * h * L, (f - cut) * L];
+    });
+  const half = (b: Builder, part: [number, number, number][]) => {
+    b.loft(part.map(([f, h, w]) => ring(f, h, w, 0, Math.PI)), back, 0.06);              // back
+    b.loft(part.map(([f, h, w]) => ring(f, h, w, Math.PI, Math.PI * 1.55)), flank, 0.04); // flanks and belly
+    b.loft(part.map(([f, h, w]) => ring(f, h, w, Math.PI * 1.45, Math.PI * 2)), belly, 0.04);
+  };
+  const fins = (b: Builder, z0: number, z1: number, y0: number, y1: number, hex: string) =>
+    b.loft([[[0, y0, z0], [0, y0, z1]], [[0, y1, z0 - 0.04 * L], [0, y1 * 0.9, z1 - 0.02 * L]]], hex, 0.05);
+  const front = new Builder('fish-front');
+  half(front, profile.filter(([f]) => f >= cut - 0.001));
+  front.blob(0.032 * L, 0.03 * L, 0.38 * L, 0.012 * L, 0.012 * L, '#151510');           // eyes
+  front.blob(-0.032 * L, 0.03 * L, 0.38 * L, 0.012 * L, 0.012 * L, '#151510');
+  fins(front, 0.12 * L, -0.02 * L, 0.09 * L, 0.17 * L, fin);                           // dorsal fin
+  fins(front, 0.2 * L, 0.1 * L, -0.07 * L, -0.12 * L, fin);                           // belly fins
+  const rear = new Builder('fish-rear');
+  half(rear, profile.filter(([f]) => f <= cut + 0.001));
+  // The tail fin: a broad, shallow fork.
+  const z = -cut * L;
+  rear.loft([[[0, 0.025 * L, z], [0, 0, z + 0.02 * L], [0, -0.025 * L, z]],
+    [[0, 0.13 * L, z - 0.16 * L], [0, 0, z - 0.11 * L], [0, -0.13 * L, z - 0.16 * L]]], fin, 0.05);
+  fins(rear, -0.2 * L, -0.3 * L, -0.05 * L, -0.09 * L, fin);                           // anal fin
+  const object = new THREE.Group(), tail = new THREE.Object3D();
+  object.add(new THREE.Mesh(front.build().geometry, material));
+  tail.add(new THREE.Mesh(rear.build().geometry, material));
+  object.add(tail);
+  object.rotation.order = 'YXZ';
+  return { object, tail };
+}
+
+interface Leap { fish: { object: THREE.Group; tail: THREE.Object3D }; age: number; time: number; x: number; z: number; y: number; heading: number; reach: number; high: number; landed: boolean }
+
 class Rises {
   readonly group = new THREE.Group();
   private rings: { mesh: THREE.Mesh; age: number; delay: number }[] = [];
-  private splashes: { mesh: THREE.Mesh; age: number }[] = [];
+  private bursts: { age: number; x: number; y: number; z: number; v: THREE.Vector3[]; size: number }[] = [];
+  private drops: THREE.InstancedMesh;
+  private leaps: Leap[] = [];
   private next = 2;
+  private plops: { at: number; x: number; z: number; level: number }[] = [];
+  private clock = 0;
 
   constructor(private terrain: WildTerrain, private sound: Sound) {
-    const shape = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
+    const shape = new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2);
     for (let i = 0; i < RINGS; i++) {
       const mesh = new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color: 0xf2f6f4, transparent: true, depthWrite: false, opacity: 0 }));
       mesh.visible = false;
       this.group.add(mesh);
       this.rings.push({ mesh, age: Infinity, delay: 0 });
     }
-    // The splash: a little cone of white water that jumps and falls back.
-    const cone = new THREE.ConeGeometry(0.16, 0.55, 7, 1, true).translate(0, 0.27, 0);
-    for (let i = 0; i < RINGS / 2; i++) {
-      const mesh = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xf6f8f6, transparent: true, depthWrite: false, opacity: 0.8 }));
-      mesh.visible = false;
-      this.group.add(mesh);
-      this.splashes.push({ mesh, age: Infinity });
+    // Spray: droplets flung up and falling back.
+    this.drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
+      new THREE.MeshBasicMaterial({ color: 0xeef3f2, transparent: true, opacity: 0.85 }), DROPS * BURSTS);
+    this.drops.frustumCulled = false;
+    for (let i = 0; i < BURSTS; i++) this.bursts.push({ age: Infinity, x: 0, y: 0, z: 0, v: Array.from({ length: DROPS }, () => new THREE.Vector3()), size: 1 });
+    this.group.add(this.drops);
+    const material = createModelMaterial(2.2, true);
+    for (let i = 0; i < LEAPERS; i++) {
+      const fish = fishModel(0.42, material);
+      fish.object.visible = false;
+      this.group.add(fish.object);
+      this.leaps.push({ fish, age: Infinity, time: 1, x: 0, z: 0, y: 0, heading: 0, reach: 0, high: 0, landed: true });
     }
   }
 
   clear() {
-    for (const r of [...this.rings, ...this.splashes]) { r.age = Infinity; r.mesh.visible = false; }
+    for (const r of this.rings) { r.age = Infinity; r.mesh.visible = false; }
+    for (const b of this.bursts) b.age = Infinity;
+    for (const l of this.leaps) { l.age = Infinity; l.fish.object.visible = false; }
+    this.plops = [];
+  }
+
+  private ripple(x: number, y: number, z: number, delay: number) {
+    const free = this.rings.filter(r => r.age === Infinity);
+    for (const [k, r] of free.slice(0, 2).entries()) {
+      r.age = 0;
+      r.delay = delay + k * 0.45;
+      r.mesh.position.set(x, y + 0.07, z); // clear of the ripples
+    }
+  }
+
+  private splash(x: number, y: number, z: number, size: number) {
+    const b = this.bursts.find(p => p.age === Infinity);
+    if (!b) return;
+    Object.assign(b, { age: 0, x, y, z, size });
+    for (const v of b.v) {
+      const turn = Math.random() * Math.PI * 2, out = (0.3 + Math.random() * 0.9) * size;
+      v.set(Math.cos(turn) * out, (1.2 + Math.random() * 1.6) * Math.sqrt(size), Math.sin(turn) * out);
+    }
   }
 
   update(dt: number, a: Around) {
+    this.clock += dt;
     for (const r of this.rings) {
       if (r.age === Infinity) continue;
       r.age += dt;
       const t = (r.age - r.delay) / RING_LIFE;
       if (t >= 1) { r.age = Infinity; r.mesh.visible = false; continue; }
       r.mesh.visible = t > 0;
-      r.mesh.scale.setScalar(0.1 + 2.6 * Math.sqrt(Math.max(0, t)));
-      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - t) ** 1.3;
+      r.mesh.scale.setScalar(0.12 + 2.4 * Math.sqrt(Math.max(0, t)));
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - t) ** 1.3;
     }
-    for (const s of this.splashes) {
-      if (s.age === Infinity) continue;
-      s.age += dt;
-      const t = s.age / 0.45;
-      if (t >= 1) { s.age = Infinity; s.mesh.visible = false; continue; }
-      s.mesh.scale.set(1 + t, Math.sin(Math.PI * t) + 0.01, 1 + t);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t);
+    // Leaping fish: out in an arc, nose following the way it's going, tail beating; back in.
+    for (const l of this.leaps) {
+      if (l.age === Infinity) continue;
+      l.age += dt;
+      const u = l.age / l.time;
+      if (u >= 1) { l.age = Infinity; l.fish.object.visible = false; continue; }
+      const sink = 0.25, rise = (l.high + sink) * 4;
+      const along = l.reach * (u - 0.5);
+      l.fish.object.visible = true;
+      l.fish.object.position.set(l.x + Math.sin(l.heading) * along, l.y - sink + rise * u * (1 - u), l.z + Math.cos(l.heading) * along);
+      const climb = Math.atan2(rise * (1 - 2 * u), l.reach);
+      l.fish.object.rotation.set(-climb, l.heading, 0.25 * Math.sin(u * Math.PI));
+      l.fish.tail.rotation.y = 0.5 * Math.sin(l.age * 26) * (1 - u * 0.6);
+      if (!l.landed && u > 0.86) {
+        l.landed = true;
+        const fx = l.x + Math.sin(l.heading) * l.reach * 0.36, fz = l.z + Math.cos(l.heading) * l.reach * 0.36;
+        this.splash(fx, l.y, fz, 1);
+        this.ripple(fx, l.y, fz, 0);
+      }
     }
+    // Spray falls back under gravity and is gone when it meets the water.
+    const m = new THREE.Matrix4(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.bursts.forEach((b, i) => {
+      if (b.age !== Infinity) b.age += dt;
+      if (b.age > 1.2) b.age = Infinity;
+      b.v.forEach((v, k) => {
+        const t = b.age, y = v.y * t - 4.9 * t * t;
+        if (b.age === Infinity || y < -0.02) { this.drops.setMatrixAt(i * DROPS + k, hidden); return; }
+        const r = (0.012 + 0.014 * ((k * 7) % 5) / 4) * b.size;
+        m.makeScale(r, r, r).setPosition(b.x + v.x * t, b.y + y, b.z + v.z * t);
+        this.drops.setMatrixAt(i * DROPS + k, m);
+      });
+    });
+    this.drops.instanceMatrix.needsUpdate = true;
+    this.plops = this.plops.filter(p => {
+      if (p.at > this.clock) return true;
+      const { pan, level } = heard(a, p.x, p.z, 70);
+      this.sound.plop(pan, level * p.level);
+      return false;
+    });
     // By day, more at dawn and dusk; not in a storm.
     const day = smooth(4.5, 6, a.hour) * (1 - smooth(20.5, 21.5, a.hour));
     const rush = 1 + 2.5 * (Math.exp(-(((a.hour - 6.5) / 1.3) ** 2)) + Math.exp(-(((a.hour - 19.5) / 1.3) ** 2)));
@@ -204,21 +318,34 @@ class Rises {
       // Mostly somewhere in front of you, where you'd notice.
       const ahead = Math.atan2(-Math.sin(a.yaw), -Math.cos(a.yaw));
       const turn = Math.random() < 0.75 ? ahead + (Math.random() - 0.5) * 2 : Math.random() * Math.PI * 2;
-      const d = 4 + Math.random() ** 2 * 30;
+      const d = 5 + Math.random() ** 1.5 * 20;
       const x = a.x + Math.sin(turn) * d, z = a.z + Math.cos(turn) * d, s = this.terrain.sample(x / a.m, z / a.m);
-      // Out on still fresh water (not the sea: as main.ts hears it), away from the edge.
-      if (s.wet < 0.4 || s.elev < 0.33 || s.waterLevel - s.height < 0.4 || this.terrain.flow(x / a.m, z / a.m).fall > 0.003) continue;
-      const free = this.rings.filter(r => r.age === Infinity);
-      if (free.length < 2) return;
-      for (const [k, r] of free.slice(0, 2).entries()) {
-        r.age = 0;
-        r.delay = k * 0.45;
-        r.mesh.position.set(x, s.waterLevel * a.vs + 0.07, z); // clear of the ripples
+      // Out on fresh water (not the sea: as main.ts hears it), away from the edge,
+      // in lakes and in rivers short of white water (as current.ts reckons it).
+      if (s.wet < 0.4 || s.elev < 0.33 || s.waterLevel - s.height < 0.4) continue;
+      if (CURRENT.base + CURRENT.perSlope * this.terrain.flow(x / a.m, z / a.m).fall * a.vs / a.m > 0.8) continue;
+      const y = s.waterLevel * a.vs;
+      const leap = Math.random() < 0.7 ? this.leaps.find(l => l.age === Infinity) : undefined;
+      if (leap) {
+        // Clear of the water, a fish's length or two along, side-on to you more often than not.
+        const across = Math.atan2(x - a.x, z - a.z) + Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1);
+        const high = 0.2 + Math.random() * 0.35;
+        Object.assign(leap, {
+          age: 0, x, y, z, high, landed: false, heading: across + (Math.random() - 0.5) * 1.4,
+          reach: 0.5 + Math.random() * 0.5, time: 2 * Math.sqrt(2 * (high + 0.25) / 9.8),
+        });
+        leap.fish.object.scale.setScalar(0.75 + Math.random() * 0.6);
+        const out = -leap.reach * 0.38;
+        this.splash(x + Math.sin(leap.heading) * out, y, z + Math.cos(leap.heading) * out, 0.6);
+        this.plops.push({ at: this.clock + leap.time * 0.86, x, z, level: 1 });
+        this.plops.push({ at: this.clock, x, z, level: 0.35 });
+      } else {
+        // A sip at the surface: only the rings and a little spray.
+        this.splash(x, y, z, 0.4);
+        this.ripple(x, y, z, 0);
+        const { pan, level } = heard(a, x, z, 70);
+        this.sound.plop(pan, level * 0.7);
       }
-      const splash = this.splashes.find(p => p.age === Infinity);
-      if (splash) { splash.age = 0; splash.mesh.visible = true; splash.mesh.position.set(x, s.waterLevel * a.vs, z); }
-      const { pan, level } = heard(a, x, z, 70);
-      this.sound.plop(pan, level);
       return;
     }
   }
