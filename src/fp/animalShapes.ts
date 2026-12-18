@@ -42,15 +42,18 @@ function hoofed(b: Builder, h: Hoofed) {
   // The barrel, from rump to chest, as rings: rounded at each end, the
   // shoulders raised by any hump.
   const profile = [[0, 0.3, 0.35], [0.06, 0.78, 0.82], [0.22, 0.96, 0.96], [0.45, 1, 1], [0.7, 0.98, 1], [0.88, 0.86, 0.92], [1, 0.32, 0.4]];
-  const rings = profile.map(([t, w, d]) => {
+  // Rings through angles a0 to a1 (0 is the right side, a half turn up the top).
+  const rings = (a0: number, a1: number, steps: number) => profile.map(([t, w, d]) => {
     const z = -L / 2 + t * L, lift = hump * Math.exp(-(((t - 0.78) / 0.2) ** 2));
-    return Array.from({ length: 13 }, (_, k): Point => {
-      const a = k / 12 * Math.PI * 2, up = Math.sin(a);
+    return Array.from({ length: steps + 1 }, (_, k): Point => {
+      const a = a0 + (a1 - a0) * k / steps, up = Math.sin(a);
       return [Math.cos(a) * W / 2 * w, centre + up * D / 2 * d + Math.max(0, up) * lift, z];
     });
   });
-  b.loft(rings, h.coat, 0.1);
-  if (h.belly) b.loft(rings.map(r => r.map(([x, y, z]): Point => [x * 0.9, Math.min(y, centre - D * 0.3) - 0.01, z])).slice(1, -1), h.belly, 0.08);
+  // The underside between the legs is the belly's colour, if it has one.
+  const under = h.belly ? 0.28 : 0, PI = Math.PI;
+  b.loft(rings(-PI / 2 + under * PI, 1.5 * PI - under * PI, 12), h.coat, 0.1);
+  if (h.belly) b.loft(rings(1.5 * PI - under * PI, 1.5 * PI + under * PI, 4), h.belly, 0.08);
 
   // Legs: the forelegs nearly straight, the hind legs bent back at the hock.
   const top = centre, s = h.shoulder, shin = h.shins ?? h.coat;
