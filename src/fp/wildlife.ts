@@ -366,33 +366,69 @@ const SKY_HOME: Partial<Record<Biome, { eagle: number; hawk: number }>> = {
 // hinge at the shoulder, facing +z. Brown above, paler below.
 export function raptorModel(eagle: boolean, material: THREE.Material): { object: THREE.Group; wings: THREE.Object3D[] } {
   const span = eagle ? 2.1 : 1.25, chord = span * (eagle ? 0.24 : 0.27);
-  const dark = eagle ? '#3d2c20' : '#5e4330', pale = eagle ? '#c9b58a' : '#c8b08c', tail = eagle ? '#4a3626' : '#a0522d';
+  const dark = eagle ? '#3d2c20' : '#5e4330', tail = eagle ? '#ece8dc' : '#a0522d';
   const body = new Builder('raptor-body');
   const L = span * 0.42;
   body.limb([[0, 0, -L * 0.45], [0, 0, 0], [0, 0.01, L * 0.35]], [span * 0.035, span * 0.06, span * 0.045], dark, 6);
-  body.blob(0, 0.02, L * 0.42, span * 0.04, span * 0.04, eagle ? '#d8cdb4' : dark);  // head
+  body.blob(0, 0.02, L * 0.42, span * 0.04, span * 0.04, eagle ? '#eeeae0' : dark);  // head
   body.limb([[0, 0.01, L * 0.5], [0, -0.01, L * 0.58]], [span * 0.015, span * 0.004], '#d6a83a', 4); // beak
   // The tail, fanned: narrow at the root, broad and square at the end.
   const fan = (z: number, half: number): Point[] => [[-half, 0, z], [0, 0.008, z], [half, 0, z], [0, -0.008, z], [-half, 0, z]];
   body.loft([fan(-L * 0.35, span * 0.03), fan(-L * 0.6, span * 0.07), fan(-L * 0.82, span * (eagle ? 0.08 : 0.1))], tail, 0);
-  // A wing from the shoulder out along +x: deep and straight-edged inboard,
-  // tapering and swept back a little towards the tip, dark above and pale
-  // beneath; then the spread primaries.
+  // A wing from the shoulder out along +x, `H` long. The arm and the base of
+  // the hand are one surface: the leading edge runs forward to the wrist and
+  // sweeps back after it, the trailing edge bulges at the secondaries. Beyond
+  // it the primaries spread like fingers, curling up at their ends: a hawk's
+  // few and short, an eagle's many and long, the slots between them deep.
   const wing = new Builder('raptor-wing');
-  const stations = [[0, 1, 0], [0.18, 1, 0], [0.32, 0.92, -0.04], [0.42, 0.75, -0.1], [0.48, 0.55, -0.16]];
-  const ring = (top: boolean) => stations.map(([along, deep, back]): Point[] => {
-    const c = chord * deep, z0 = chord * (0.45 + back);
-    return Array.from({ length: 7 }, (_, k) => {
-      const t = k / 6; // front to back, over the top or beneath
-      return [span * along, (top ? 1 : -1) * Math.sin(Math.PI * t) * 0.012 * (1.4 - along), z0 - c * t];
+  const H = span * 0.49, thick = chord * 0.07;
+  // [out along H, leading edge, trailing edge], in chords forward of the shoulder.
+  const plan = eagle
+    ? [[0, 0.3, -0.64], [0.2, 0.36, -0.74], [0.4, 0.42, -0.76], [0.56, 0.43, -0.68], [0.66, 0.34, -0.56]]
+    : [[0, 0.3, -0.6], [0.15, 0.36, -0.7], [0.35, 0.44, -0.74], [0.5, 0.48, -0.62], [0.62, 0.38, -0.5], [0.68, 0.3, -0.42]];
+  const wrist = 3; // the plan's station at the wrist
+  // A strip of the surface, from t0 to t1 of the way back across it, over the
+  // top or beneath, across plan[from..to].
+  const strip = (t0: number, t1: number, top: boolean, from = 0, to = plan.length - 1) => plan.slice(from, to + 1).map(([s, lead, trail]): Point[] =>
+    Array.from({ length: 5 }, (_, k) => {
+      const t = t0 + (t1 - t0) * k / 4;
+      // Thickest a quarter of the way back, thinning towards the tip.
+      const y = (top ? 1 : -1) * Math.sin(Math.PI * Math.sqrt(t)) * thick * (1 - s * 0.7) + s * s * H * 0.04;
+      return [s * H, y, chord * (lead + (trail - lead) * t)];
+    }));
+  wing.loft(strip(0, 1, true), dark, 0.05);
+  // Beneath: a hawk is pale, with a dark bar along the leading edge of the arm,
+  // a dark mark at the wrist and a thin dusky trailing edge; an eagle is dark.
+  const [bar, under, band] = eagle ? ['#33261c', '#45342a', '#2c221b'] : ['#5a3f2c', '#e6dcc8', '#8a7766'];
+  wing.loft(strip(0, 0.1, false, 0, wrist), bar, 0.05);
+  wing.loft(strip(0, 0.1, false, wrist), under, 0.05);
+  wing.loft(strip(0.1, 0.9, false), under, 0.05);
+  wing.loft(strip(0.9, 1, false), band, 0.05);
+  if (!eagle) wing.blob(H * 0.55, -thick * 0.45, chord * 0.15, chord * 0.07, chord * 0.012, '#3a2a1f'); // dark wrist
+  // The primaries, rooted across the end of the hand and fanned out: the
+  // front one short, the next longest, the rear ones shorter and swept back,
+  // so the tip is rounded and slotted.
+  const [hand, lead, trail] = plan[plan.length - 1];
+  const fingers = eagle ? 7 : 5, reach = (1 - hand) * H;
+  for (let f = 0; f < fingers; f++) {
+    const u = (f + 0.5) / fingers;                         // front to back
+    const angle = (eagle ? 0.2 : 0.25) - u * (eagle ? 0.8 : 1.0);
+    const length = reach * (eagle ? 0.62 + 0.45 * Math.sin(Math.PI * (u * 0.85 + 0.12)) ** 1.2 : 0.5 + 0.55 * Math.sin(Math.PI * (u * 0.9 + 0.15)) ** 1.5);
+    // Broad enough to overlap their neighbours, so they part only towards the tips.
+    const width = chord * (lead - trail) / fingers * 1.6;
+    const root: Point = [hand * H - chord * 0.15, hand * hand * H * 0.04 + (u - 0.5) * thick * 0.3, chord * (lead + (trail - lead) * u)];
+    const out = [Math.cos(angle), Math.sin(angle)], side = [-Math.sin(angle), Math.cos(angle)];
+    // Each feather a thin vane: dark above; beneath, the underwing's colour with a dark tip.
+    const vane = (stations: number[][], lift: number): Point[][] => stations.map(([along, w]) => {
+      const x = root[0] + out[0] * length * along, z = root[2] + out[1] * length * along;
+      const y = root[1] + along * along * length * 0.12 + lift; // curling up
+      const half = width * w / 2;
+      return [[x - side[0] * half, y, z - side[1] * half], [x, y + lift * 0.5, z], [x + side[0] * half, y, z + side[1] * half]];
     });
-  });
-  wing.loft(ring(true), dark, 0.05);
-  wing.loft(ring(false), pale, 0.05);
-  const tip = stations[stations.length - 1];
-  for (let f = 0; f < 5; f++) {                                                         // fingered tip
-    const z = chord * (0.45 + tip[2]) - chord * tip[1] * (0.1 + f * 0.2), x = span * tip[0];
-    wing.limb([[x - 0.01, 0, z], [x + span * (0.05 + 0.015 * (2 - Math.abs(f - 2))), 0, z - f * chord * 0.06]], [chord * 0.06, chord * 0.02], dark, 4);
+    const shaft = [[0, 1], [0.45, 0.95], [0.75, 0.7], [0.92, 0.45], [1, 0.12]];
+    wing.loft(vane(shaft, thick * 0.08), '#2b221c', 0.06);
+    wing.loft(vane(shaft.slice(0, 3), -thick * 0.08), eagle ? '#3a2b21' : '#d8ccb6', 0.06);
+    wing.loft(vane(shaft.slice(2), -thick * 0.08), '#2b221c', 0.06);
   }
   const object = new THREE.Group();
   object.add(new THREE.Mesh(body.build().geometry, material));

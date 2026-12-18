@@ -175,7 +175,7 @@ if (strip) {
         for (const [k, from] of [[0, 'below'], [1, 'side']] as const) {
           const { object, wings } = raptorModel(eagle, material);
           object.position.set((i * 2 + k) * 2.3 - 5, 1.6, 0);
-          if (from === 'below') object.rotation.set(-Math.PI / 2 + 0.25, 0, 0.15); // seen from beneath, a little banked
+          if (from === 'below') { object.rotation.set(-Math.PI / 2 + 0.35, 0.3, 0); wings[0].rotation.z = 0.12; wings[1].rotation.z = -0.12; } // from beneath, as it glides
           else { object.rotation.set(0, -Math.PI / 2, 0); wings[0].rotation.z = 0.6; wings[1].rotation.z = -0.6; }
           group.add(object);
         }
