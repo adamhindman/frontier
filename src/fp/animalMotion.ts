@@ -54,6 +54,15 @@ const GAITS: Gait[] = [
   { offsets: [0, 0.5, 0.5, 0], duty: 0.42 },         // trot
   { offsets: [0.52, 0.62, 0.02, 0.12], duty: 0.3 },  // gallop
 ];
+// Goats and sheep bound instead of galloping: the hind legs push off together,
+// a long leap, the fore legs land together and the hind come under them.
+const BOUND: Gait = { offsets: [0.55, 0.58, 0, 0.03], duty: 0.2 };
+const gaitsOf = (rig: Rig) => rig.bounds ? [GAITS[0], GAITS[1], BOUND] : GAITS;
+// A rise and fall through part of the stride, from `start` to `end`.
+const arc = (phase: number, start: number, end: number) => {
+  const u = (phase - start) / (end - start);
+  return u > 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
+};
 
 // How much of each gait, by pace: [walk, trot, gallop] summing to 1.
 export function gaitMix(p: number): number[] {
@@ -66,16 +75,16 @@ const TAU = Math.PI * 2;
 
 export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Array {
   out.fill(0, at, at + POSE_SIZE);
-  const p = pace(rig, m.speed), mix = gaitMix(p);
-  const moving = smooth(0.02, 0.12, p);
-  const duty = mix.reduce((s, w, i) => s + w * GAITS[i].duty, 0);
+  const p = pace(rig, m.speed), mix = gaitMix(p), gaits = gaitsOf(rig);
+  const moving = smooth(0.02, 0.12, p), bound = rig.bounds ? mix[2] : 0;
+  const duty = mix.reduce((s, w, i) => s + w * gaits[i].duty, 0);
   // Metres the body covers each stride, and how far a leg must swing to cover
   // its share of that on the ground: less than the hip alone would, since the
   // shoulder blade swings too and the pasterns give.
   const stride = m.speed / cadence(rig, m.speed);
   const reach = Math.min(0.5, 0.6 * Math.atan2(stride * duty / 2, rig.leg)) * moving;
   for (let leg = 0; leg < 4; leg++) {
-    const offset = mix.reduce((s, w, i) => s + w * GAITS[i].offsets[leg], 0);
+    const offset = mix.reduce((s, w, i) => s + w * gaits[i].offsets[leg], 0);
     const u = ((m.phase - offset) % 1 + 1) % 1;
     const hind = leg >= 2;
     let swing: number, fold: number;
@@ -83,7 +92,11 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
       swing = reach * (1 - 2 * u / duty);
       fold = 0;
     } else {        // lifted and carried forward, the knee or hock folding
-      const s = (u - duty) / (1 - duty);
+      // In a bound the hind legs trail stretched out after the push and come
+      // forward late; the fore tuck up early and reach out long for the landing.
+      const lifted = (u - duty) / (1 - duty);
+      const shaped = hind ? Math.max(0, (lifted - 0.4) / 0.6) : Math.min(1, lifted * 1.7);
+      const s = lifted + (shaped - lifted) * bound;
       swing = reach * (-1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * s)));
       fold = Math.sin(Math.PI * s) * moving * (0.35 + 0.45 * mix[1] + 0.75 * mix[2]) * (hind ? 0.7 : 1);
     }
@@ -95,9 +108,18 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
   // In a gallop the body is highest as the fore legs leave the ground, the
   // legs gathered under it, and lowest as each pair takes the weight; the
   // front rises while the hind legs push, and dips onto the fore.
-  const beat = Math.sin(m.phase * TAU * 2), gathered = m.phase - 0.97;
-  out[at + 12] = moving * rig.shoulder * (-0.012 * mix[0] * (1 + beat) + 0.02 * mix[1] * beat + 0.02 * mix[2] * (Math.cos(2 * TAU * gathered) - 0.6));
-  out[at + 13] = -moving * mix[2] * 0.08 * Math.sin(TAU * gathered);
+  const beat = Math.sin(m.phase * TAU * 2), gathered = m.phase - 0.97, gallop = mix[2] - bound;
+  out[at + 12] = moving * rig.shoulder * (-0.012 * mix[0] * (1 + beat) + 0.02 * mix[1] * beat + 0.02 * gallop * (Math.cos(2 * TAU * gathered) - 0.6));
+  out[at + 13] = -moving * gallop * 0.08 * Math.sin(TAU * gathered);
+  // A bound: crouching onto the hind legs, a high leap off them, landing on
+  // the fore with the front dipping, and a short hop as the hind come under.
+  if (bound > 0) {
+    const ph = m.phase;
+    const loaded = arc(ph, 0, 0.2) + arc(ph, 0.55, 0.75);              // a pair taking the weight
+    const leap = arc(ph, 0.18, 0.6) + 0.35 * arc(ph, 0.73, 1.02);      // in the air
+    out[at + 12] += moving * bound * rig.shoulder * (0.16 * leap - 0.05 * loaded);
+    out[at + 13] += moving * bound * (-0.2 * arc(ph, -0.02, 0.3) + 0.16 * arc(ph, 0.5, 0.8) - 0.04 * arc(ph, 0.8, 1.02));
+  }
 
   // Neck and head: a nod each step at a walk, pumping in a gallop; down to
   // graze, chewing; up and still when alert.

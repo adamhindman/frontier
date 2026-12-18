@@ -28,6 +28,7 @@ interface Hoofed {
   belly?: string;
   shins?: string;       // the lower legs, if not the coat
   tail: { length: number; radius: number; hex?: string };
+  bounds?: boolean;     // runs in springy bounds rather than a gallop
   extras?: (b: Builder, head: Head) => void;
 }
 
@@ -51,7 +52,7 @@ const legPart = (leg: number, lower: boolean) => PART.leg + leg * 2 + (lower ? 1
 // is how far it bows to bring the muzzle to the grass, and `tip` how far the
 // head tips at the nape (+ nose down); `grazes` is false if it can't (a
 // moose: it browses instead). `leg` is the length of a leg, hip to hoof.
-export interface Rig { joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number }
+export interface Rig { joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number; bounds: boolean }
 
 function hoofed(b: Builder, h: Hoofed): Rig {
   const joints: Point[] = Array.from({ length: PARTS }, () => [0, 0, 0]);
@@ -143,7 +144,7 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   // Of the ways that reach, the one that bows the neck least without bending
   // the head far from how it's carried.
   const pivot = joints[PART.neck], MOST = h.neckRise + 1.2;
-  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre };
+  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre, bounds: !!h.bounds };
   let best = Infinity;
   for (let tipped = 0.4; tipped >= -1.2; tipped -= 0.05) {
     let graze = 0;
@@ -245,7 +246,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
   } },
   goat: { name: 'Mountain goat', build: {
     shoulder: 1.0, length: 0.95, depth: 0.55, width: 0.44, hump: 0.08, neck: 0.32, neckRise: 0.7, head: 0.3, headRadius: 0.085, headDrop: 0.75, ears: 0.1,
-    leg: 0.055, coat: '#e9e4d8', tail: { length: 0.08, radius: 0.04 },
+    leg: 0.055, coat: '#e9e4d8', tail: { length: 0.08, radius: 0.04 }, bounds: true,
     extras: (b, { skull, tip, radius }) => {
       b.limb([add(tip, [0, -radius * 0.5, -0.12]), add(tip, [0, -radius * 0.5 - 0.17, -0.15])], [0.04, 0.012], '#e9e4d8', 5);
       pair(b, add(skull, [radius * 0.4, radius * 0.8, -radius * 0.1]), [[0.01, 0.12, -0.06], [0.02, 0.19, -0.16]], [0.022, 0.016, 0.004], HORN);
@@ -253,7 +254,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
   } },
   sheep: { name: 'Bighorn sheep, ram', build: {
     shoulder: 0.98, length: 1.0, depth: 0.52, width: 0.42, neck: 0.34, neckRise: 0.75, head: 0.3, headRadius: 0.1, muzzle: 0.85, headDrop: 0.6, ears: 0.09,
-    leg: 0.05, coat: '#8c735a', belly: '#e3d9c6', tail: { length: 0.08, radius: 0.04 },
+    leg: 0.05, coat: '#8c735a', belly: '#e3d9c6', tail: { length: 0.08, radius: 0.04 }, bounds: true,
     extras: (b, { skull, radius }) => {
       b.part = PART.body;
       b.blob(0, 0.74, -0.47, 0.13, 0.15, '#e3d9c6'); // the pale rump
