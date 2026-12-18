@@ -68,7 +68,11 @@ function hoofed(b: Builder, h: Hoofed) {
   const base: Point = [0, centre + D * 0.15 + hump * 0.5, L / 2 - D * 0.15];
   const reach: Point = [0, Math.sin(h.neckRise), Math.cos(h.neckRise)];
   const nape = add(base, reach, h.neck);
-  b.limb([base, add(base, reach, h.neck * 0.55), nape], [D * 0.36, D * 0.27, D * 0.22], h.coat, 8, 0.05);
+  // Rooted deep in the shoulders, broad where it leaves them, with the breast
+  // rounding off the join below.
+  const withers: Point = [0, centre + hump * 0.3, L / 2 - D * 0.55];
+  b.limb([withers, base, add(base, reach, h.neck * 0.55), nape], [D * 0.42, D * 0.4, D * 0.28, D * 0.22], h.coat, 8, 0.05);
+  b.blob(0, centre + D * 0.02, L / 2 - D * 0.12, W * 0.42, D * 0.42, h.coat);
   const down: Point = [0, -Math.sin(h.headDrop), Math.cos(h.headDrop)];
   const skull = add(nape, [0, h.headRadius * 0.4, 0]);
   const tip = add(skull, down, h.head);
@@ -94,7 +98,7 @@ function hoofed(b: Builder, h: Hoofed) {
 function muzzled(b: Builder, skull: Point, along: Point, length: number, r: number, muzzle: number, coat: string) {
   const up: Point = [0, along[2], -along[1]]; // square to `along`, in the upright plane
   // [share of the length, half-width, half-depth], the depth's middle dropping a little towards the jaw.
-  const profile = [[-0.05, 0.7, 0.75], [0.2, 1, 1], [0.45, 0.85, 0.95], [0.75, muzzle * 0.85, muzzle], [0.93, muzzle * 0.8, muzzle * 0.9], [1, muzzle * 0.55, muzzle * 0.6]];
+  const profile = [[-0.05, 0.7, 0.75], [0.2, 1, 1], [0.45, 0.8, 0.9], [0.75, muzzle * 0.72, muzzle * 0.86], [0.93, muzzle * 0.66, muzzle * 0.76], [1, muzzle * 0.45, muzzle * 0.5]];
   const rings = profile.map(([t, w, d]) => {
     const centre = add(add(skull, along, t * length), up, -r * 0.15 * t);
     return Array.from({ length: 11 }, (_, k): Point => {
@@ -106,7 +110,7 @@ function muzzled(b: Builder, skull: Point, along: Point, length: number, r: numb
   // The blunt end, closed with the nose.
   const end = add(add(skull, along, length), up, -r * 0.15);
   b.posed(end, [Math.atan2(along[2], along[1]), 0, 0], () => // a disc facing along the head
-    b.blob(0, 0, 0, muzzle * r * 0.55, muzzle * r * 0.28, HOOF));
+    b.blob(0, 0, 0, muzzle * r * 0.46, muzzle * r * 0.24, HOOF));
 }
 
 // A curve of limbs, for antler beams and horns: points relative to a start, mirrored for the left.
