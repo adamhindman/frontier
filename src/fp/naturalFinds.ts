@@ -8,12 +8,16 @@ import type { Terrain } from './terrain';
 
 const PEAK_CELL = 4; // tiles: points this close share an answer
 const SAME = 3;      // tiles: one the directions use this close is the same one
+// A lone peak is the highest for 60 tiles around (PEAK_REIGN), so summits found
+// this close, climbing from different sides, are the same one.
+const SAME_PEAK = 30;
 const STRIDES = [24, 12]; // tiles, climbing before peakNear() takes over
 const peakKey = (x: number, y: number) => `${Math.round(x / PEAK_CELL)},${Math.round(y / PEAK_CELL)}`;
 
 export class NaturalFinds {
   private peaks = new Map<string, NaturalStop | null>(); // by PEAK_CELL square
   private lakes = new Map<string, NaturalStop | null>(); // by LAKE_CELL square
+  private offRoute: NaturalStop[] = [];                   // peaks found that the directions don't use
 
   // known: the peaks and lakes the directions use.
   constructor(private terrain: Terrain, private known: () => NaturalStop[]) {}
@@ -40,8 +44,13 @@ export class NaturalFinds {
         }
       }
       const found = peakNear(this.terrain, x, y, '');
-      // Nothing stands on one the directions don't use.
-      peak = found && this.same(found, { ...found, id: `peak:${found.x},${found.y}`, marker: undefined });
+      const near = (p: NaturalStop) => found && p.natural === 'peak' && Math.hypot(p.x - found.x, p.y - found.y) < SAME_PEAK;
+      // One the directions use counts however high it is. Others only if
+      // they're snow-capped, really tall, and nothing stands on them.
+      peak = !found ? null
+        : this.known().find(near) ?? this.offRoute.find(near)
+          ?? (this.terrain.biomeOf(this.terrain.sample(found.x, found.y)) === 'snow' ? { ...found, id: `peak:${found.x},${found.y}`, marker: undefined } : null);
+      if (peak?.id.startsWith('peak:') && !this.offRoute.includes(peak)) this.offRoute.push(peak);
       this.peaks.set(key, peak);
     }
     return peak;
