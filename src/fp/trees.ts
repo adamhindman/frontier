@@ -26,11 +26,18 @@ function tinted(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   return geo;
 }
 
-const merged = (...parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map(g => {
-  const flat = g.index ? g.toNonIndexed() : g;
-  flat.deleteAttribute('uv');
-  return flat;
-}))!;
+// The trunk comes first, and how many of the vertices are its is kept, so the
+// shader can thicken it.
+const merged = (...parts: THREE.BufferGeometry[]) => {
+  const flat = parts.map(g => {
+    const f = g.index ? g.toNonIndexed() : g;
+    f.deleteAttribute('uv');
+    return f;
+  });
+  const geo = mergeGeometries(flat)!;
+  geo.userData.bark = flat[0].getAttribute('position').count;
+  return geo;
+};
 const trunk = (h: number, r: number, hex: string) => tinted(new THREE.CylinderGeometry(r * 0.55, r, h + 0.6, 5).translate(0, h / 2 - 0.3, 0), hex);
 const cone = (y: number, r: number, h: number, hex: string) => tinted(new THREE.ConeGeometry(r, h, 7).translate(0, y, 0), hex);
 const clump = (x: number, y: number, z: number, r: number, h: number, hex: string, detail = 0) =>
@@ -40,14 +47,19 @@ const clump = (x: number, y: number, z: number, r: number, h: number, hex: strin
 const TRUNK: Record<string, number> = { pine: 0.28, spruce: 0.24, oak: 0.42, birch: 0.17, willow: 0.45 };
 // Most bare trunk a grown tree adds below its crown, metres before its own
 // size: pines are bare far up, spruces keep their low branches, willows droop.
-const LIFT: Record<string, number> = { pine: 7, spruce: 3.5, oak: 4.5, birch: 5.5, willow: 1.5 };
+// Only trees crowded in a wood shed their low branches: in the open they keep them.
+const LIFT: Record<string, number> = { pine: 7, spruce: 3.5, oak: 2.5, birch: 3, willow: 1.5 };
 const MOST_LIFT = Math.max(...Object.values(LIFT));
+const CROWDED = { from: 0.15, to: 0.9 }; // trees per tile: from bare-trunked not at all, to fully
+// How much thicker a trunk grows for each metre of lift, so tall ones aren't poles.
+export const THICKEN = 0.05;
 const YOUNG = 0.17; // share of trees still young, crowns low
 // A tree is either young (0.5 to 0.8 of the model's size, no extra trunk) or
-// grown (0.85 to 1.35, and from 40% to all of its species' lift).
-const growth = (species: string, young: number, grow: number, tall: number) => young < YOUNG
+// grown (0.85 to 1.35, and from 40% to all of its species' lift, as crowded
+// as it stands, 0 to 1).
+const growth = (species: string, young: number, grow: number, tall: number, crowded: number) => young < YOUNG
   ? { size: 0.5 + grow * 0.3, lift: 0 }
-  : { size: 0.85 + grow * 0.5, lift: LIFT[species] * (0.4 + 0.6 * tall) };
+  : { size: 0.85 + grow * 0.5, lift: LIFT[species] * (0.4 + 0.6 * tall) * crowded };
 
 // Bases at the origin, 6 to 11 m tall before each tree's own size.
 const SPECIES = {
@@ -167,7 +179,13 @@ function rng(cx: number, cy: number) {
 // shape's buffers are shared, only the lifts are the cell's own.
 function lifted(shape: THREE.BufferGeometry, lifts: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
+  if (!shape.userData.barkAttribute) {
+    const bark = new Float32Array(shape.getAttribute('position').count);
+    bark.fill(1, 0, shape.userData.bark);
+    shape.userData.barkAttribute = new THREE.BufferAttribute(bark, 1);
+  }
   for (const [name, attribute] of Object.entries(shape.attributes)) g.setAttribute(name, attribute);
+  g.setAttribute('bark', shape.userData.barkAttribute);
   g.setAttribute('lift', new THREE.InstancedBufferAttribute(Float32Array.from(lifts), 1));
   if (!shape.boundingSphere) shape.computeBoundingSphere();
   g.boundingSphere = shape.boundingSphere!.clone();
@@ -184,7 +202,7 @@ interface Cell {
 export class Trees {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
-  private material = createModelMaterial(1, false, true);
+  private material = createModelMaterial(1, false, true, THICKEN);
 
   // scale is the parent group's scale, undone per instance so trees keep their
   // real-world size whatever the terrain scale is.
@@ -286,8 +304,11 @@ export class Trees {
       if (this.isCleared(wx, wy)) continue;
       const species = speciesAt(biome, s, wx, wy, a, b);
       if (!stands.has(species)) stands.set(species, []);
-      const { size, lift } = growth(species, young, grow, tall);
-      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size });
+      // How crowded it stands: by the ground it's on, so stragglers past a wood's edge stand in the open.
+      const crowding = (PER_TILE[this.terrain.biomeOf(s)] ?? 0) * density;
+      const crowded = THREE.MathUtils.smoothstep(crowding, CROWDED.from, CROWDED.to);
+      const { size, lift } = growth(species, young, grow, tall, crowded);
+      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN) });
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d), lift,
         matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)

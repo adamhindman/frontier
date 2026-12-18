@@ -122,15 +122,18 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
 // skylight scales the light reaching shaded faces. Landmarks are drawn on both
 // sides and have a 'glow' attribute for parts that shine, mostly after dark.
 // lifted: for trees, whose instances carry a `lift`, metres of extra bare
-// trunk; everything above the model's base is raised by it.
-export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false): THREE.Material {
+// trunk; everything above the model's base is raised by it, and the trunk
+// (vertices with `bark` 1) thickened by `thicken` for each metre.
+export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
     if (lifted) {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float lift;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += lift * step(0.0, position.y);');
+        .replace('#include <common>', '#include <common>\nattribute float lift; attribute float bark;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+transformed.xz *= 1.0 + bark * lift * ${thicken.toFixed(3)};
+transformed.y += lift * step(0.0, position.y);`);
     }
     if (isLandmark) {
       shader.vertexShader = shader.vertexShader
@@ -143,7 +146,7 @@ export function createModelMaterial(skylight = 1, isLandmark = false, lifted = f
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}`;
   return mat;
 }
 
