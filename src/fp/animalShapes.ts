@@ -45,6 +45,9 @@ const mirror = ([x, y, z]: Point): Point => [-x, y, z];
 export const PART = { body: 0, neck: 1, head: 2, tail: 3, leg: 4 } as const;
 export const PARTS = 12;
 const legPart = (leg: number, lower: boolean) => PART.leg + leg * 2 + (lower ? 1 : 0);
+// Builder.paint: what's recoloured for each animal (animalModels.ts): coat,
+// mane and tail, lower legs.
+const COAT = 1, POINTS = 2, SHINS = 3;
 
 // Where the parts of a body turn: one joint per part (the body's own is its
 // middle). The neck bends progressively along `reach` (a unit vector) from
@@ -73,7 +76,9 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   const under = h.belly ? 0.28 : 0, PI = Math.PI;
   b.part = PART.body;
   joints[PART.body] = [0, centre, 0];
+  b.paint = COAT;
   b.loft(rings(-PI / 2 + under * PI, 1.5 * PI - under * PI, 12), h.coat, 0.1);
+  b.paint = 0;
   if (h.belly) b.loft(rings(1.5 * PI - under * PI, 1.5 * PI + under * PI, 4), h.belly, 0.08);
 
   // Legs: the forelegs nearly straight, bending at the knee; the hind legs
@@ -88,12 +93,16 @@ function hoofed(b: Builder, h: Hoofed): Rig {
       { leg: 2 + i, points: [[x, top, hind], [x, top * 0.62, hind + 0.07 * s], [x, top * 0.32, hind - 0.07 * s], [x, 0.04, hind - 0.04 * s]] as Point[], radii: [1.9, 1.1, 0.7, 0.65] },
     ];
     for (const { leg, points, radii } of legs) {
+      // The upper leg is the coat; the lower may be darker (or paler).
+      b.paint = COAT;
       b.part = legPart(leg, false);
       joints[b.part] = points[0];
-      b.limb(points.slice(0, 3), radii.slice(0, 3).map(r => r * h.leg), shin, 6, 0.05);
+      b.limb(points.slice(0, 3), radii.slice(0, 3).map(r => r * h.leg), h.coat, 6, 0.05);
+      b.paint = h.shins ? SHINS : COAT;
       b.part = legPart(leg, true);
       joints[b.part] = points[2];
       b.limb(points.slice(2), radii.slice(2).map(r => r * h.leg), shin, 6, 0.05);
+      b.paint = 0;
       const hoof = points[3];
       b.drum(hoof[0], 0, hoof[2], h.leg * 0.75, h.leg * 0.6, 0.06, HOOF, 6);
     }
@@ -107,6 +116,7 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   // rounding off the join below.
   const withers: Point = [0, centre + hump * 0.3, L / 2 - D * 0.55];
   b.part = PART.body;
+  b.paint = COAT;
   b.blob(0, centre + D * 0.02, L / 2 - D * 0.12, W * 0.42, D * 0.42, h.coat);
   b.part = PART.neck;
   joints[PART.neck] = [0, centre + hump * 0.3, L / 2 - D * 0.3]; // low, where the neck leaves the chest
@@ -119,7 +129,9 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   muzzled(b, skull, down, h.head, h.headRadius, h.muzzle ?? 0.8, h.coat);
   for (const side of [-1, 1]) {
     const eye = add(skull, down, h.head * 0.3);
+    b.paint = 0;
     b.box(eye[0] + side * h.headRadius * 0.85, eye[1] + h.headRadius * 0.25, eye[2], 0.03, 0.03, 0.03, HOOF, false);
+    b.paint = COAT;
     if (h.ears) b.limb([add(skull, [side * h.headRadius * 0.6, h.headRadius * 0.5, -h.headRadius * 0.3]),
       add(skull, [side * (h.headRadius * 0.6 + h.ears * 0.75), h.headRadius * 0.5 + h.ears * 0.6, -h.headRadius * 0.4])], [h.ears * 0.22, h.ears * 0.06], h.coat, 5);
   }
@@ -128,13 +140,17 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   const root: Point = [0, centre + D * 0.3, -L / 2 + 0.02];
   b.part = PART.tail;
   joints[PART.tail] = root;
+  b.paint = h.tail.hex ? POINTS : COAT;
   b.limb([root, add(root, [0, -h.tail.length * 0.5, -h.tail.length * 0.3]), add(root, [0, -h.tail.length, -h.tail.length * 0.35])],
     [h.tail.radius, h.tail.radius * 0.9, h.tail.radius * 0.6], h.tail.hex ?? h.coat, 6, 0.1);
 
-  // Antlers, horns and beards go with the head unless the extras say otherwise.
+  // Antlers, horns and beards go with the head unless the extras say
+  // otherwise, and keep their colours.
   b.part = PART.head;
+  b.paint = 0;
   h.extras?.(b, { skull, tip, radius: h.headRadius });
   b.part = PART.body;
+  b.paint = 0;
 
   // How far the neck bows before the muzzle is in the grass (which stands
   // about 30 cm), and how the head tips at the nape to get it there: down
@@ -177,9 +193,11 @@ function muzzled(b: Builder, skull: Point, along: Point, length: number, r: numb
   });
   b.loft(rings, coat, 0.08);
   // The blunt end, closed with the nose.
-  const end = add(add(skull, along, length), up, -r * 0.15);
+  const end = add(add(skull, along, length), up, -r * 0.15), paint = b.paint;
+  b.paint = 0;
   b.posed(end, [Math.atan2(along[2], along[1]), 0, 0], () => // a disc facing along the head
     b.blob(0, 0, 0, muzzle * r * 0.46, muzzle * r * 0.24, HOOF));
+  b.paint = paint;
 }
 
 // A curve of limbs, for antler beams and horns: points relative to a start, mirrored for the left.
@@ -236,11 +254,13 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     extras: (b, { skull, tip, radius }) => {
       // A shaggy cape over the shoulders and forelegs, a beard, short hooked horns.
       b.part = PART.body;
+      b.paint = COAT;
       b.blob(0, 1.18, 0.62, 0.55, 0.58, '#3e2c1f');
       b.blob(0, 0.95, 0.95, 0.42, 0.45, '#3e2c1f');
       b.part = PART.head;
       b.blob(skull[0], skull[1] + radius * 0.2, skull[2] + 0.05, radius * 1.25, radius * 1.1, '#352619');
       b.limb([add(tip, [0, -radius * 0.4, -0.18]), add(tip, [0, -radius * 0.4 - 0.25, -0.24])], [0.09, 0.04], '#2e2119', 6);
+      b.paint = 0;
       pair(b, add(skull, [radius * 1.05, radius * 0.4, 0]), [[0.12, 0.02, 0], [0.16, 0.14, -0.02]], [0.045, 0.03, 0.008], HORN);
     },
   } },
@@ -276,6 +296,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
       const base: Point = [0, 1.5 - 0.66 / 2 + 0.66 * 0.15, 0.75 - 0.66 * 0.15];
       const rise: Point = [0, Math.sin(0.9), Math.cos(0.9)];
       b.part = PART.neck;
+      b.paint = POINTS;
       for (let i = 1; i <= 7; i++) {
         const p = add(base, rise, 0.8 * i / 8);
         b.box(0, p[1] + 0.66 * 0.25 - 0.06 * i / 8, p[2] - 0.08, 0.05, 0.14, 0.12, '#231c18', false);
@@ -283,6 +304,45 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     },
   } },
 };
+
+// Coats. Horses come in the colours wild and feral horses do, each with its own
+// mane, tail and legs; everything else varies only a little, lighter or
+// darker, redder or greyer.
+// `legs` says whether the lower legs are dark like the mane (bay, dun) or the
+// body's colour (chestnut, palomino).
+interface Coat { name: string; coat: string; points: string; legs: 'points' | 'coat'; weight: number }
+export const HORSE_COATS: Coat[] = [
+  { name: 'bay', coat: '#7a4b2e', points: '#231c18', legs: 'points', weight: 5 },
+  { name: 'dark bay', coat: '#4e2f20', points: '#1c1714', legs: 'points', weight: 2 },
+  { name: 'chestnut', coat: '#94502a', points: '#8a4a26', legs: 'coat', weight: 3 },
+  { name: 'flaxen chestnut', coat: '#9a5a2e', points: '#d2b27a', legs: 'coat', weight: 1 },
+  { name: 'black', coat: '#2a2321', points: '#1a1615', legs: 'points', weight: 1.5 },
+  { name: 'grey', coat: '#b9b5ad', points: '#8e8a83', legs: 'points', weight: 1.5 },
+  { name: 'dun', coat: '#b08a5c', points: '#2a211b', legs: 'points', weight: 2 },
+  { name: 'palomino', coat: '#c9a35e', points: '#eadfc2', legs: 'coat', weight: 1 },
+];
+
+// How to recolour one animal, from two numbers in [0, 1): multipliers for its
+// coat, its mane and tail, and its lower legs.
+export type Tint = [number, number, number];
+export function coatFor(kind: string, pick: number, shade: number): { coat: Tint; points: Tint; shins: Tint; name: string } {
+  // Vertex colours are linear, so the ratios must be too.
+  const rgb = (hex: string) => [1, 3, 5].map(i => ((parseInt(hex.slice(i, i + 2), 16) / 255 + 0.055) / 1.055) ** 2.4) as [number, number, number];
+  const ratio = (to: string, from: string) => rgb(to).map((v, i) => v / Math.max(0.002, rgb(from)[i])) as [number, number, number];
+  const build = HOOFED[kind].build, light = 0.88 + shade * 0.24;
+  if (kind === 'horse') {
+    const total = HORSE_COATS.reduce((s, c) => s + c.weight, 0);
+    let at = pick * total, coat = HORSE_COATS[0];
+    for (const c of HORSE_COATS) { if ((at -= c.weight) < 0) { coat = c; break; } }
+    const shin = build.shins ?? build.coat, lit = (t: Tint) => t.map(v => v * light) as Tint;
+    return { name: coat.name, coat: lit(ratio(coat.coat, build.coat)), points: ratio(coat.points, build.tail.hex ?? build.coat),
+      shins: coat.legs === 'coat' ? lit(ratio(coat.coat, shin)) : ratio(coat.points, shin) };
+  }
+  // A little warmer or cooler, lighter or darker.
+  const warm = (pick - 0.5) * 0.12;
+  const tint: Tint = [light * (1 + warm), light, light * (1 - warm)];
+  return { name: '', coat: tint, points: tint, shins: tint };
+}
 
 export function buildHoofed(kind: string): Model & { rig: Rig } {
   const b = new Builder(`animal:${kind}`);

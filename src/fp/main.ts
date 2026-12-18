@@ -9,6 +9,8 @@
 // every ruins built as that). near=road starts on a good stretch of the nearest
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
 // near=bridge, causeway or stones starts before the nearest of those on a road.
+// near=herd (or herd:horse, deer, moose, bison, sheep, goat) starts `away`
+// (120) metres south of the nearest herd, facing it.
 // To see every landmark, open landmarks.html.
 
 import './fonts';
@@ -57,6 +59,8 @@ import { Solids } from './solids';
 import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
+import { CELL as HERD_CELL, Herds, herdIn } from './herds';
+import { Animals } from './animalModels';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -82,6 +86,7 @@ const settings = {
   fov: 70,
   trees: true,
   grass: true,
+  animals: true,
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -156,6 +161,8 @@ const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, ra
     && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
 });
 scene.add(debris.group);
+const herds = new Herds(terrain, seed), animals = new Animals();
+scene.add(animals.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
@@ -282,6 +289,23 @@ if (['bridge', 'causeway', 'stones'].includes(params.get('near') ?? '')) {
     const len = Math.hypot(c.b.x - c.a.x, c.b.y - c.a.y), back = num('away', 25) / settings.metresPerTile;
     player.x = c.a.x - (c.b.x - c.a.x) / len * back; player.y = c.a.y - (c.b.y - c.a.y) / len * back;
     if (!params.has('yaw')) yaw = Math.atan2(-(c.b.x - c.a.x), -(c.b.y - c.a.y));
+  }
+}
+if (/^herd(:|$)/.test(params.get('near') ?? '')) {
+  // The nearest herd (of a kind, if named), `away` metres south of it, facing it.
+  const kind = params.get('near')!.split(':')[1];
+  const pcx = Math.floor(player.x / HERD_CELL), pcy = Math.floor(player.y / HERD_CELL);
+  let best: { x: number; y: number } | null = null, bestD = Infinity;
+  for (let r = 0; r <= 25 && !best; r++) for (let cy = pcy - r; cy <= pcy + r; cy++) for (let cx = pcx - r; cx <= pcx + r; cx++) {
+    if (Math.max(Math.abs(cx - pcx), Math.abs(cy - pcy)) !== r) continue;
+    const plan = herdIn(terrain, seed, cx, cy);
+    if (!plan || (kind && plan.kind !== kind)) continue;
+    const d = Math.hypot(plan.x - player.x, plan.y - player.y);
+    if (d < bestD) { bestD = d; best = plan; }
+  }
+  if (best) {
+    player.x = best.x; player.y = best.y + num('away', 120) / settings.metresPerTile;
+    if (!params.has('yaw')) yaw = 0;
   }
 }
 if (/^road(:|$)/.test(params.get('near') ?? '')) {
@@ -952,7 +976,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -966,6 +990,7 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
+gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = on; if (!on) herds.clear(); });
 gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
 gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
 gui.add(debrisTuning, 'amount', 0, 4, 0.25).name('rocks and wood').onFinishChange(() => debris.clear());
@@ -1354,6 +1379,11 @@ function tick(now: number) {
   const wind = ({ overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i } as Record<string, number>)[weather.type] ?? 0;
   debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, 1.5);
   if (settings.grass) updateGrass(wind, 3);
+  if (settings.animals) {
+    const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
+    herds.update(dt, feetX, feetY, m, settings.verticalScale);
+    animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
+  }
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
   const gasping = player.fly || swept ? 0 : Math.max(winded, struggle); // for breath, run out or struggling in a river

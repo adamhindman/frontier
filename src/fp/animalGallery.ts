@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
 import { createModelObject } from './landmarkModels';
-import { HOOFED, buildPerson } from './animalShapes';
+import { HOOFED, HORSE_COATS, buildPerson, coatFor } from './animalShapes';
 import { AnimalMesh } from './animalModels';
 import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, watch, type Motion } from './animalMotion';
 
@@ -143,6 +143,28 @@ if (strip) {
     lineup(1400, 600, 0, new THREE.Vector3(0, 0.05, 1)),          // facing you
     lineup(1400, 600, side, new THREE.Vector3(0.3, 0.75, 0.6)),   // from above
   );
+  if (!only) {
+    // Every horse coat, side by side.
+    const coats = section('Horse coats', 'coats');
+    const total = HORSE_COATS.reduce((s, c) => s + c.weight, 0);
+    let before = 0;
+    const picks = HORSE_COATS.map(c => { const p = (before + c.weight / 2) / total; before += c.weight; return p; });
+    const W = 1400, H = 300, gap = 3, wide = gap * (picks.length - 1);
+    coats.append(render(W, H, group => picks.forEach((p, i) => {
+      const mesh = animal('horse');
+      mesh.coatAt(0, coatFor('horse', p, 0.5));
+      mesh.rotation.y = side;
+      mesh.position.set(i * gap - wide / 2, 0, (i % 2) * 0.8);
+      group.add(mesh);
+    }), cam => {
+      cam.fov = 14;
+      cam.updateProjectionMatrix();
+      const dist = (wide / 2 + 1.5) / Math.tan(THREE.MathUtils.degToRad(7)) / (W / H);
+      cam.position.set(0, 1.2 + dist * 0.05, dist);
+      cam.lookAt(0, 1, 0);
+    }));
+    coats.append(Object.assign(document.createElement('p'), { textContent: HORSE_COATS.map(c => c.name).join(' · ') }));
+  }
   const grid = section('Hoofed', 'hoofed');
   for (const kind of kinds) {
     const { name, build } = HOOFED[kind];
