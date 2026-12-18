@@ -1186,9 +1186,8 @@ function move(dt: number) {
   if (paddling) {
     if (terrain.sample(player.x, player.y).wet <= 0) {
       // Run aground: step out, and the canoe stays at the water's edge.
-      const said = expedition.beach(from.x, from.y, paddler.heading);
+      expedition.beach(from.x, from.y, paddler.heading);
       landedFrom = expedition.canoes[expedition.canoes.length - 1] ?? null;
-      if (said) hud.say(said);
     }
   }
 

@@ -343,11 +343,10 @@ export class Expedition {
   }
 
   // Paddling onto dry land: the canoe is pulled up where the water ends.
-  beach(x: number, y: number, heading: number): string | null {
-    if (!this.hasCanoe) return null;
+  beach(x: number, y: number, heading: number) {
+    if (!this.hasCanoe) return;
     this.stats.canoes = 0;
     this.canoes.push({ x, y, heading, built: 1 });
-    return 'You pull the canoe up the bank.';
   }
 
   cancelAction() {

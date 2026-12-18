@@ -365,7 +365,7 @@ describe('Expedition', () => {
       expect(boat.travel(river.x, river.y, 0, false).usingCanoe).toBe(true);
       run(boat, river, 60);
       expect(boat.stats.wetPenalty).toBe(0);
-      expect(boat.beach(river.x, river.y, 0)).toMatch(/bank/);
+      boat.beach(river.x, river.y, 0);
       expect(boat.hasCanoe).toBe(false);
       expect(boat.canoes).toHaveLength(1);
       // Stepping back in.
