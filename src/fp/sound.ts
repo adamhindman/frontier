@@ -5,6 +5,7 @@
 
 export const soundTuning = { volume: 0.7 };
 
+export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp';
 export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
 // What's around you, for the ambient sound. Levels run from 0 to 1.
@@ -350,6 +351,97 @@ export class Sound {
         osc.start(t); osc.stop(t + len + 0.05);
       }
     }
+  }
+
+  // A hoof striking the ground some way off: a dull knock and a scuff of
+  // earth. heavy: 0 for a goat's light tread to 1 for a bison's.
+  hoof(pan: number, level: number, heavy: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.004) return;
+    const t = ctx.currentTime + 0.005 + Math.random() * 0.03, panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const osc = ctx.createOscillator(), g = ctx.createGain(), f = (150 - 95 * heavy) * rand(0.85, 1.15);
+    osc.frequency.setValueAtTime(f, t);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.55, t + 0.09);
+    g.gain.setValueAtTime((0.07 + 0.11 * heavy) * level, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1 + heavy * 0.05);
+    osc.connect(g).connect(panner);
+    osc.start(t); osc.stop(t + 0.18);
+    this.burst(t, 0.05, 'lowpass', 1000 - 500 * heavy, 0.05 * level, { pan });
+  }
+
+  // An animal's call. Voices are a buzz (a sawtooth, as from the throat)
+  // gliding in pitch, wavering and pulsing, through the mouth's resonances.
+  call(what: AnimalCall, pan: number, level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.01) return;
+    const t = ctx.currentTime + 0.01, v = level, p = rand(0.92, 1.08);
+    switch (what) {
+      case 'bleat':  // a sheep's baa: trembling, open-mouthed
+        this.voice(t, rand(0.55, 0.85), 330 * p, 290 * p, 0.13 * v, pan, { pulse: 0.7, beat: 21, wobble: 0.015, rate: 5, formants: [[780, 5], [1250, 6], [2600, 7]] });
+        break;
+      case 'goat':   // higher, more nasal, more broken
+        this.voice(t, rand(0.4, 0.6), 480 * p, 430 * p, 0.12 * v, pan, { pulse: 0.85, beat: 27, formants: [[650, 5], [1700, 6], [2900, 7]] });
+        break;
+      case 'bellow': // a bison's low, rolling growl
+        this.voice(t, rand(1.1, 1.6), 72 * p, 58 * p, 0.085 * v, pan, { pulse: 0.8, beat: 31, attack: 0.15, noise: 0.25, formants: [[260, 2.5], [520, 3], [900, 4]] });
+        break;
+      case 'grunt':  // a moose's short, deep grunt
+        this.voice(t, 0.28, 118 * p, 92 * p, 0.1 * v, pan, { pulse: 0.4, beat: 24, attack: 0.03, formants: [[320, 2.5], [720, 3]] });
+        break;
+      case 'whinny': // a neigh: high and shaking, falling, then a few lower breaths
+        this.voice(t, 1.2, 980 * p, 520 * p, 0.13 * v, pan, { wobble: 0.07, rate: 11, pulse: 0.3, beat: 11, attack: 0.08, formants: [[1250, 4], [2500, 5]] });
+        for (let i = 0; i < 3; i++) this.voice(t + 1.15 + i * 0.16, 0.13, 420 * p, 360 * p, 0.1 * v * (1 - i * 0.25), pan, { formants: [[900, 4], [1900, 5]] });
+        break;
+      case 'snort':  // a horse blowing through its nose: fluttering air
+        for (let i = 0; i < 12; i++) this.burst(t + i * 0.038, 0.05, 'bandpass', rand(600, 900), 0.16 * v * (1 - i / 14), { Q: 1.2, pan });
+        break;
+      case 'blow':   // a deer's alarm: one sharp whoosh through the nose
+        this.burst(t, 0.32, 'bandpass', 1600 * p, 0.2 * v, { Q: 0.9, attack: 0.008, sweepTo: 850, pan });
+        this.burst(t, 0.12, 'highpass', 3000, 0.05 * v, { pan });
+        break;
+      case 'stamp':  // a forefoot struck down, to warn
+        this.hoof(pan, v * 1.5, 0.35);
+        break;
+    }
+  }
+
+  private voice(at: number, length: number, from: number, to: number, level: number, pan: number,
+    o: { formants: [number, number][]; wobble?: number; rate?: number; pulse?: number; beat?: number; attack?: number; noise?: number }) {
+    const ctx = this.ctx!;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const end = at + length + 0.05;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + length);
+    const lfo = (rate: number, depth: number, into: AudioParam) => {
+      const l = ctx.createOscillator(), d = ctx.createGain();
+      l.frequency.value = rate; d.gain.value = depth;
+      l.connect(d).connect(into);
+      l.start(at); l.stop(end);
+    };
+    if (o.wobble) lfo(o.rate ?? 6, from * o.wobble, osc.frequency);
+    // Pulsing: the loudness beating at `beat` Hz, by `pulse` of it.
+    const trem = ctx.createGain();
+    trem.gain.value = 1 - (o.pulse ?? 0) / 2;
+    if (o.pulse) lfo(o.beat ?? 20, o.pulse / 2, trem.gain);
+    const env = ctx.createGain(), attack = o.attack ?? 0.04;
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(level, at + attack);
+    env.gain.setValueAtTime(level, at + Math.max(attack, length * 0.65));
+    env.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(trem).connect(env);
+    for (const [f, q] of o.formants) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      env.connect(bp).connect(panner);
+    }
+    osc.start(at); osc.stop(end);
+    if (o.noise) this.burst(at, length, 'bandpass', o.formants[0][0], level * o.noise * 0.3, { pan, attack });
   }
 
   // Called every frame with what's around you.

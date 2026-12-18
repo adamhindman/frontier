@@ -75,4 +75,69 @@ describe('herds', () => {
     expect(nearest(herd, px, at)).toBeGreaterThan(k.wary);
     expect(herd.z).toBeLessThan(at); // away north, the way you were walking them
   });
+
+  // A herd of the kind, alone on its home ground, and you `away` metres south of it.
+  const herdOf = (kind: string, biome: Biome) => {
+    for (let cx = 0; ; cx++) {
+      const plan = herdIn(flat(biome), 'test', cx, 0);
+      if (plan?.kind !== kind) continue;
+      const herds = new Herds(flat(biome), 'test');
+      // Only this cell's herd: live within 450 m, the next cells' herds are dropped.
+      herds.update(0, plan.x * M, plan.y * M, M, 1);
+      for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
+      const herd = herds.live.get(plan.id)!;
+      const step = (dt: number, px: number, pz: number) => {
+        herds.update(dt, px, pz, M, 1);
+        for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
+      };
+      return { herds, herd, step };
+    }
+  };
+  const HOME: Record<string, Biome> = { deer: 'forest', moose: 'swamp', bison: 'plains', horse: 'plains', sheep: 'hills', goat: 'mountains' };
+
+  it('bolt from their own distances: deer from far off, bison when you are nearly among them', () => {
+    const bolted = new Map<string, number>();
+    for (const kind of Object.keys(HOME)) {
+      const { herd, step } = herdOf(kind, HOME[kind]);
+      const px = herd.x;
+      let pz = herd.z + 250;
+      for (let t = 0; t < 400 * 20 && herd.mode !== 'flee'; t++) { pz -= 1.4 / 20; step(1 / 20, px, pz); }
+      bolted.set(kind, nearest(herd, px, pz));
+    }
+    expect(bolted.get('deer')!).toBeGreaterThan(bolted.get('horse')!);
+    expect(bolted.get('horse')!).toBeGreaterThan(bolted.get('sheep')!);
+    expect(bolted.get('sheep')!).toBeGreaterThan(bolted.get('bison')!);
+    expect(bolted.get('bison')!).toBeLessThan(35);
+    // Walking at deer puts them to flight well before they'd go for someone standing.
+    expect(bolted.get('deer')!).toBeGreaterThan(HERDS.deer.flight * 1.3);
+  });
+
+  it('settle if you keep your distance: bison soon graze again, deer keep watching', () => {
+    for (const [kind, settled] of [['bison', true], ['deer', false]] as const) {
+      const { herd, step } = herdOf(kind, HOME[kind]);
+      const k = HERDS[kind], px = herd.x;
+      // Walk up to just outside where lingering would put them to flight, and stand.
+      let pz = herd.z + k.wary + 20;
+      while (nearest(herd, px, pz) > (k.wary + k.flight) / 2 + 6) { pz -= 1.4 / 20; step(1 / 20, px, pz); }
+      for (let t = 0; t < 25 * 20; t++) step(1 / 20, px, pz);
+      expect(herd.mode, kind).toBe(settled ? 'calm' : 'wary');
+      if (settled) expect(herd.animals.filter(a => a.m.graze > 0.5).length).toBeGreaterThan(herd.animals.length / 2);
+    }
+  });
+
+  it('keep off tree trunks, and still get away through a wood', () => {
+    // A trunk 30 cm round every 5 m.
+    const trunk = (x: number, z: number, body: number) => Math.hypot(x - Math.round(x / 5) * 5, z - Math.round(z / 5) * 5) < 0.3 + body;
+    const { herds, herd, step } = herdOf('deer', 'forest');
+    herds.blocked = trunk;
+    const px = herd.x;
+    let pz = herd.z + 60, hits = 0;
+    for (let t = 0; t < 40 * 20; t++) {
+      if (t < 15 * 20) pz -= 1.4 / 20;
+      step(1 / 20, px, pz);
+      if (t > 20) hits += herd.animals.filter(a => trunk(a.x, a.z, a.body * 0.6)).length;
+    }
+    expect(hits).toBe(0);
+    expect(nearest(herd, px, pz)).toBeGreaterThan(HERDS.deer.wary);
+  });
 });

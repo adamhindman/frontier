@@ -55,6 +55,7 @@ const GLSL = /* glsl */ `
 `;
 
 const PLACE = new THREE.Matrix4();
+const TILT = new THREE.Euler();
 
 function createAnimalMaterial(kind: string, rig: Rig): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
@@ -114,8 +115,9 @@ export class AnimalMesh extends THREE.InstancedMesh {
   }
 
   // Stands animal i at (x, y, z), metres, facing `heading` (radians, 0 facing +z).
-  place(i: number, x: number, y: number, z: number, heading: number) {
-    PLACE.makeRotationY(heading).setPosition(x, y, z);
+  // At (x, y, z) facing `heading`, tilted nose-down by `pitch` and left side up by `roll`.
+  place(i: number, x: number, y: number, z: number, heading: number, pitch = 0, roll = 0) {
+    PLACE.makeRotationFromEuler(TILT.set(pitch, heading, roll, 'YXZ')).setPosition(x, y, z);
     this.setMatrixAt(i, PLACE);
     this.instanceMatrix.needsUpdate = true;
   }
@@ -149,7 +151,7 @@ export class Animals {
       const i = counts.get(a.kind) ?? 0;
       if (i >= MOST) continue;
       counts.set(a.kind, i + 1);
-      mesh.place(i, a.x, a.y, a.z, a.heading);
+      mesh.place(i, a.x, a.y, a.z, a.heading, a.pitch, a.roll);
       mesh.poseAt(i, pose(a.rig, a.m, this.pose));
       mesh.coatAt(i, a.coat);
     }

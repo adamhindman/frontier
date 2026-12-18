@@ -8,13 +8,16 @@
 // about its place in the herd and looking up now and then. Come within its
 // wary distance and they stop, heads up, and watch you; closer, or lingering
 // near, and they bolt together, away from you and round water, and run some
-// way before settling again.
+// way before settling again. Keep your distance and they graze again, still
+// watchful. How near they let you, how long they watch and how far they run
+// differ by kind (HERDS): deer are the quickest to go, bison the slowest.
+// Each animal steers round trunks, water and cliffs, and tilts with the ground.
 
 import type { Biome } from '../biomes';
 import { randomFrom } from './landmarks';
 import type { TerrainSample } from './terrain';
 import { buildHoofed, coatFor, type Rig } from './animalShapes';
-import { GALLOP, WALK, advance, motionAt, watch, type Motion } from './animalMotion';
+import { GALLOP, TROT, WALK, advance, motionAt, watch, type Motion } from './animalMotion';
 
 export const CELL = 60; // tiles
 const LIVE = 450;       // metres within which herds are alive
@@ -24,17 +27,36 @@ export interface HerdKind {
   size: [number, number];
   home: Partial<Record<Biome, number>>; // the chance of a herd in a cell whose spot is this country
   spread: number;       // metres between neighbours
+  // Temperament.
   wary: number;         // metres at which they stop and watch you
   flight: number;       // and bolt
+  pressed: number;      // how much further off they bolt if you come straight at them, at walking pace
+  patience: number;     // seconds they'll put up with you halfway between wary and flight
+  settle: number;       // seconds of you keeping your distance before they graze again, watched
+  lookout: number;      // the share of a grazing herd with its head up
   run: number;          // metres they run before settling
+  pace: number;         // how they run, in gaits (animalMotion's GALLOP, TROT)
+  lag: number;          // seconds the slowest is behind the first to bolt
+  climber: boolean;     // at home on steep ground
 }
 export const HERDS: Record<string, HerdKind> = {
-  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6, wary: 85, flight: 45, run: 260 },
-  moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0, wary: 55, flight: 25, run: 140 },
-  bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7, wary: 60, flight: 28, run: 200 },
-  horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6, wary: 75, flight: 40, run: 280 },
-  sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5, wary: 70, flight: 38, run: 150 },
-  goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5, wary: 70, flight: 32, run: 120 },
+  // Deer are the quickest to go, and go far, in great bounds.
+  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6,
+    wary: 110, flight: 55, pressed: 1.6, patience: 3, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false },
+  // A moose lets you nearer, watches a long while, and trots off.
+  moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0,
+    wary: 50, flight: 20, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false },
+  // Bison hardly mind you: they soon graze again, and lumber off late and not far.
+  bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7,
+    wary: 55, flight: 22, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false },
+  // Horses are watchful and run far, all together.
+  horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6,
+    wary: 90, flight: 45, pressed: 1.4, patience: 6, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false },
+  sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5,
+    wary: 75, flight: 38, pressed: 1.3, patience: 8, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true },
+  // Goats trust their crags: they bolt late and not far, uphill if they can.
+  goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
+    wary: 70, flight: 30, pressed: 1.2, patience: 8, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true },
 };
 
 export interface HerdTerrain {
@@ -78,6 +100,9 @@ export interface Animal {
   until: number;                   // seconds before it next changes its mind
   looking: number;                 // where it's glancing while grazing, + to its left
   leg: number;                     // its natural pace: speed = pace * leg
+  lag: number;                     // seconds it takes to bolt after the first
+  body: number;                    // metres from its middle that it keeps off tree trunks
+  pitch: number; roll: number;     // tilted with the ground: nose up, left side up (radians)
 }
 
 export interface Herd {
@@ -90,14 +115,23 @@ export interface Herd {
   since: number;                   // seconds in this mode
   away: [number, number];          // which way it's running, a unit vector
   ran: number;                     // metres run
+  near: number;                    // how far you are from the nearest of them, metres
+  closing: number;                 // how fast you're coming nearer, metres a second (smoothed)
+  still: number;                   // seconds since you last came nearer
+  suffer: number;                  // metres within which they no longer graze: `wary`, or nearer once they've settled with you about
   animals: Animal[];
 }
+
+// Trunks to keep off, if the herds are told of them: whether something `body`
+// metres round at (x, z) metres would touch one.
+export type Blocked = (x: number, z: number, body: number) => boolean;
 
 const rigs = new Map<string, Rig>();
 const rigOf = (kind: string) => { let r = rigs.get(kind); if (!r) rigs.set(kind, r = buildHoofed(kind).rig); return r; };
 
 export class Herds {
   readonly live = new Map<string, Herd>();
+  blocked: Blocked = () => false;
 
   constructor(private terrain: HerdTerrain, private seed: string) {}
 
@@ -133,10 +167,16 @@ export class Herds {
     return Math.hypot(t.height - s.height, u.height - s.height) / 4 < 0.6;
   }
 
+  // How steeply the ground rises going (fx, fz) from (x, z): metres up per metre.
+  private grade(x: number, z: number, fx: number, fz: number, m: number, vs: number) {
+    return (this.ground(x + fx * 1.5, z + fz * 1.5, m).height - this.ground(x - fx * 1.5, z - fz * 1.5, m).height) * vs / 3;
+  }
+
   private wake(plan: HerdPlan, m: number, vs: number): Herd {
     const rand = randomFrom(`herd-life:${this.seed}:${plan.id}`);
     const x = plan.x * m, z = plan.y * m;
-    const animals = plan.members.map((a): Animal => {
+    const kind = HERDS[plan.kind];
+    const animals = plan.members.map((a, i): Animal => {
       const rig = rigOf(a.kind), ax = x + a.dx, az = z + a.dy;
       const motion = motionAt(rand());
       motion.graze = 1;
@@ -144,25 +184,36 @@ export class Herds {
       return {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.ground(ax, az, m).height * vs,
         heading: rand() * Math.PI * 2, m: motion, slot: [a.dx, a.dy], until: rand() * 20, looking: 0,
-        leg: Math.sqrt(9.8 * rig.leg),
+        leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
       };
     });
-    return { plan, kind: HERDS[plan.kind], x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0, animals };
+    return {
+      plan, kind, x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0,
+      near: Infinity, closing: 0, still: 0, suffer: kind.wary, animals,
+    };
   }
 
   private step(herd: Herd, dt: number, px: number, pz: number, m: number, vs: number) {
-    const k = herd.kind, climber = herd.plan.kind === 'goat' || herd.plan.kind === 'sheep';
+    const k = herd.kind, climber = k.climber;
     const near = Math.min(...herd.animals.map(a => Math.hypot(a.x - px, a.z - pz)));
+    // How you're moving: coming nearer, or keeping your distance.
+    if (herd.near < Infinity) herd.closing += ((herd.near - near) / dt - herd.closing) * (1 - Math.exp(-dt * 2));
+    herd.near = near;
+    herd.still = herd.closing > 0.25 ? 0 : herd.still + dt;
     herd.since += dt;
     const become = (mode: Mode) => { herd.mode = mode; herd.since = 0; };
 
-    // What the herd as a whole does.
+    // What the herd as a whole does. Coming straight at them puts them to flight
+    // from further off; keeping your distance lets them settle, watchfully.
+    const flight = k.flight * (1 + (k.pressed - 1) * Math.min(1.6, Math.max(0, herd.closing / 1.4)));
     if (herd.mode === 'calm') {
-      if (near < k.wary) become('wary');
+      if (near < Math.min(herd.suffer, k.wary)) become('wary');
+      if (near > k.wary * 1.3) herd.suffer = k.wary; // you've gone: they forget you
     } else if (herd.mode === 'wary') {
-      if (near < k.flight || (herd.since > 6 && near < (k.wary + k.flight) / 2)) { become('flee'); herd.ran = 0; }
+      if (near < flight || (herd.since > k.patience && near < (k.wary + k.flight) / 2)) { become('flee'); herd.ran = 0; }
+      else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = near * 0.85; become('calm'); }
       else if (near > k.wary * 1.25 && herd.since > 5) become('calm');
-    } else if (herd.ran > k.run && near > k.wary * 1.4) become('calm');
+    } else if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; become('calm'); }
 
     // Its middle: drifting while calm, staying put while wary, running when fleeing.
     let speed = 0, dir: [number, number] = [Math.sin(herd.drift), Math.cos(herd.drift)];
@@ -179,7 +230,11 @@ export class Herds {
         herd.away = norm([herd.away[0] + (fx / d - herd.away[0]) * ease, herd.away[1] + (fz / d - herd.away[1]) * ease]);
       }
       dir = herd.away;
-      speed = Math.min(...herd.animals.map(a => a.leg)) * GALLOP * 0.85 * (herd.ran > k.run ? 0.5 : 1);
+      if (climber) { // up into the crags, if they can
+        const ux = this.grade(herd.x, herd.z, 1, 0, m, vs), uz = this.grade(herd.x, herd.z, 0, 1, m, vs);
+        if (Math.hypot(ux, uz) > 0.1) dir = norm([dir[0] + ux / Math.hypot(ux, uz) * 0.6, dir[1] + uz / Math.hypot(ux, uz) * 0.6]);
+      }
+      speed = Math.min(...herd.animals.map(a => a.leg)) * k.pace * 0.85 * (herd.ran > k.run ? 0.5 : 1);
       herd.ran += speed * dt;
     }
     if (speed > 0) {
@@ -201,7 +256,9 @@ export class Herds {
   }
 
   private stepAnimal(herd: Herd, a: Animal, dt: number, px: number, pz: number, m: number, vs: number, herdSpeed: number, climber: boolean) {
-    const k = herd.kind, mode = herd.mode, ease = (rate: number) => 1 - Math.exp(-dt * rate);
+    const k = herd.kind, ease = (rate: number) => 1 - Math.exp(-dt * rate);
+    // The slow to react keep watching a moment after the rest have gone.
+    const mode: Mode = herd.mode === 'flee' && herd.since < a.lag ? 'wary' : herd.mode;
     a.until -= dt;
     let tx = herd.x + a.slot[0], tz = herd.z + a.slot[1];
     let want = 0, graze = 0, alert = 0, lookAt = a.looking;
@@ -214,7 +271,8 @@ export class Herds {
           const reach = k.spread * Math.sqrt(herd.animals.length) * 0.6, t = Math.random() * Math.PI * 2, d = reach * Math.sqrt(Math.random());
           a.slot = [Math.cos(t) * d, Math.sin(t) * d];
         }
-        a.looking = r > 0.75 ? (Math.random() - 0.5) * 1.7 : 0; // within what the neck turns, so it doesn't shuffle round
+        // Some always keep watch: more of a deer herd than of bison.
+        a.looking = Math.random() < k.lookout ? (Math.random() - 0.5) * 1.7 : 0; // within what the neck turns, so it doesn't shuffle round
         a.until = 6 + Math.random() * 20;
       }
       const off = Math.hypot(tx - a.x, tz - a.z);
@@ -230,19 +288,50 @@ export class Herds {
       want = Math.max(0, herdSpeed + Math.max(-2, Math.min(3, behind * 0.4)));
     }
 
-    // Turn towards where it's going, then go, slower while still turning.
+    // Turn towards where it's going, round any trunk, water or drop in the way;
+    // then go, slower while still turning, and slower uphill.
     const dx = tx - a.x, dz = tz - a.z, moving = want > 0.1 && Math.hypot(dx, dz) > 0.5;
     if (moving) {
-      const turn = wrap(Math.atan2(dx, dz) - a.heading), most = (mode === 'flee' ? 3 : 1.6) * dt;
+      const ahead = Math.max(1.5, a.m.speed * 0.7);
+      const clear = (h: number) => {
+        const x = a.x + Math.sin(h) * ahead, z = a.z + Math.cos(h) * ahead;
+        return !this.blocked(x, z, a.body) && !this.blocked(a.x + Math.sin(h) * 0.7, a.z + Math.cos(h) * 0.7, a.body * 0.8)
+          && this.footing(x, z, m, climber);
+      };
+      let goal = Math.atan2(dx, dz);
+      // Which side to try first: the way it's already turning.
+      const side = wrap(goal - a.heading) >= 0 ? 1 : -1;
+      for (const swerve of [0, 0.4, 0.8, 1.2, 1.7, 2.3]) {
+        const h = [goal + side * swerve, goal - side * swerve].find(clear);
+        if (h !== undefined) { goal = h; break; }
+      }
+      const turn = wrap(goal - a.heading), most = (mode === 'flee' ? 3 : 1.6) * dt;
       a.heading = wrap(a.heading + Math.max(-most, Math.min(most, turn)));
       want *= Math.max(0.2, Math.cos(Math.min(Math.PI / 2, Math.abs(turn))));
+      const up = this.grade(a.x, a.z, Math.sin(a.heading), Math.cos(a.heading), m, vs);
+      if (up > 0) want *= Math.max(0.35, 1 - up * (climber ? 0.5 : 1.5));
     } else want = 0;
     a.m.speed += (want - a.m.speed) * ease(mode === 'flee' ? 3 : 2);
     const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
-    const nx = a.x + fx * a.m.speed * dt, nz = a.z + fz * a.m.speed * dt;
-    if (mode === 'flee' || this.footing(nx, nz, m, climber)) { a.x = nx; a.z = nz; }
-    else a.m.speed = 0;
+    // Into a trunk: it slips round it, or failing that stops (though one that
+    // woke up on a trunk may step off). Bolting, water and drops don't stop it
+    // (it's steering round them); grazing, they do.
+    const stuck = this.blocked(a.x, a.z, a.body * 0.7), step = a.m.speed * dt;
+    let moved = false;
+    for (const slip of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
+      const h = a.heading + slip, nx = a.x + Math.sin(h) * step * Math.cos(slip), nz = a.z + Math.cos(h) * step * Math.cos(slip);
+      if (!stuck && this.blocked(nx, nz, a.body * 0.7)) continue;
+      if (mode !== 'flee' && !this.footing(nx, nz, m, climber)) break;
+      a.x = nx; a.z = nz; moved = true;
+      if (slip) a.heading = wrap(a.heading + slip * Math.min(1, dt * 4));
+      break;
+    }
+    if (!moved) a.m.speed *= 0.5;
     a.y = this.ground(a.x, a.z, m).height * vs;
+    // Its body follows the lie of the ground, nose up a rise, a little across a slope.
+    const along = this.grade(a.x, a.z, fx, fz, m, vs), across = this.grade(a.x, a.z, fz, -fx, m, vs);
+    a.pitch += (-Math.atan(along) * 0.85 - a.pitch) * ease(6);
+    a.roll += (Math.atan(across) * 0.4 - a.roll) * ease(6);
 
     // Where it looks: at you if wary, about if grazing, ahead if running.
     if (mode === 'wary') {

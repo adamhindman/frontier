@@ -9,6 +9,7 @@ import { createModelObject } from './landmarkModels';
 import { HOOFED, HORSE_COATS, buildPerson, coatFor } from './animalShapes';
 import { AnimalMesh } from './animalModels';
 import { fishModel, raptorModel } from './wildlife';
+import { Sound, type AnimalCall } from './sound';
 import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, watch, type Motion } from './animalMotion';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -238,6 +239,25 @@ if (strip) {
     buttons.append(button);
   }
   show();
+  // Their calls, to listen to, at about 40 m; and hoofbeats of a herd going past.
+  const calls = document.createElement('div');
+  calls.style.marginTop = '6px';
+  calls.append('Calls: ');
+  const voice = new Sound();
+  const CALLS: [string, () => void][] = [
+    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp'] as AnimalCall[])
+      .map((c): [string, () => void] => [c, () => voice.call(c, 0, 0.6)]),
+    ...([['deer running', 0.3, 6.5], ['bison running', 1, 4.5], ['goats running', 0.08, 7]] as const)
+      .map(([name, heavy, rate]): [string, () => void] => [name, () => {
+        for (let i = 0; i < rate * 3; i++) setTimeout(() => voice.hoof(Math.sin(i / rate) * 0.5, 0.5 * (1 - Math.abs(i / (rate * 1.5) - 1)) + 0.1, heavy), i * 1000 / rate);
+      }]),
+  ];
+  for (const [name, play] of CALLS) {
+    const button = Object.assign(document.createElement('button'), { textContent: name });
+    button.onclick = () => { voice.start(); setTimeout(play, 50); };
+    calls.append(button);
+  }
+  buttons.after(calls);
   // Where the mouse points, on an upright plane a few metres in front of the
   // row: they turn to watch it, and back to the side when it leaves.
   const canvas = renderer.domElement, ray = new THREE.Raycaster(), facing = new THREE.Plane(new THREE.Vector3(0, 0, 1), -4);
