@@ -72,8 +72,7 @@ function hoofed(b: Builder, h: Hoofed) {
   const down: Point = [0, -Math.sin(h.headDrop), Math.cos(h.headDrop)];
   const skull = add(nape, [0, h.headRadius * 0.4, 0]);
   const tip = add(skull, down, h.head);
-  b.limb([skull, add(skull, down, h.head * 0.5), tip], [h.headRadius, h.headRadius * 0.85, h.headRadius * (h.muzzle ?? 0.6)], h.coat, 7, 0.04);
-  b.drum(tip[0], tip[1] - h.headRadius * 0.35, tip[2], h.headRadius * (h.muzzle ?? 0.6) * 0.8, h.headRadius * (h.muzzle ?? 0.6) * 0.5, h.headRadius * 0.3, HOOF, 6);
+  muzzled(b, skull, down, h.head, h.headRadius, h.muzzle ?? 0.8, h.coat);
   for (const side of [-1, 1]) {
     const eye = add(skull, down, h.head * 0.3);
     b.box(eye[0] + side * h.headRadius * 0.85, eye[1] + h.headRadius * 0.25, eye[2], 0.03, 0.03, 0.03, HOOF, false);
@@ -89,6 +88,27 @@ function hoofed(b: Builder, h: Hoofed) {
   h.extras?.(b, { skull, tip, radius: h.headRadius });
 }
 
+// A head from the skull along `along` (a unit vector), `length` long: deeper
+// than it is wide, full at the cheeks, narrowing a little to a blunt, rounded
+// muzzle `muzzle` times the head's radius, with a dark nose on the end.
+function muzzled(b: Builder, skull: Point, along: Point, length: number, r: number, muzzle: number, coat: string) {
+  const up: Point = [0, along[2], -along[1]]; // square to `along`, in the upright plane
+  // [share of the length, half-width, half-depth], the depth's middle dropping a little towards the jaw.
+  const profile = [[-0.05, 0.7, 0.75], [0.2, 1, 1], [0.45, 0.85, 0.95], [0.75, muzzle * 0.85, muzzle], [0.93, muzzle * 0.8, muzzle * 0.9], [1, muzzle * 0.55, muzzle * 0.6]];
+  const rings = profile.map(([t, w, d]) => {
+    const centre = add(add(skull, along, t * length), up, -r * 0.15 * t);
+    return Array.from({ length: 11 }, (_, k): Point => {
+      const a = k / 10 * Math.PI * 2;
+      return add(add(centre, [Math.cos(a) * w * r, 0, 0]), up, Math.sin(a) * d * r);
+    });
+  });
+  b.loft(rings, coat, 0.08);
+  // The blunt end, closed with the nose.
+  const end = add(add(skull, along, length), up, -r * 0.15);
+  b.posed(end, [Math.atan2(along[2], along[1]), 0, 0], () => // a disc facing along the head
+    b.blob(0, 0, 0, muzzle * r * 0.55, muzzle * r * 0.28, HOOF));
+}
+
 // A curve of limbs, for antler beams and horns: points relative to a start, mirrored for the left.
 function pair(b: Builder, start: Point, points: Point[], radii: number[], hex: string) {
   for (const side of [1, -1]) {
@@ -101,7 +121,7 @@ const ANTLER = '#c9b48e', HORN = '#2b2622';
 
 export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
   stag: { name: 'Red deer, stag', build: {
-    shoulder: 1.15, length: 1.25, depth: 0.54, width: 0.42, neck: 0.55, neckRise: 0.95, head: 0.36, headRadius: 0.1, headDrop: 0.55, ears: 0.15,
+    shoulder: 1.15, length: 1.25, depth: 0.54, width: 0.42, neck: 0.55, neckRise: 0.95, head: 0.36, headRadius: 0.11, muzzle: 0.72, headDrop: 0.55, ears: 0.15,
     leg: 0.05, coat: '#8a6446', belly: '#cbb79a', tail: { length: 0.12, radius: 0.04, hex: '#d8ccb6' },
     extras: (b, { skull, radius }) => {
       const at = add(skull, [radius * 0.5, radius * 0.7, -radius * 0.2]);
@@ -112,11 +132,11 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     },
   } },
   doe: { name: 'Red deer, hind', build: {
-    shoulder: 1.0, length: 1.1, depth: 0.48, width: 0.37, neck: 0.5, neckRise: 0.95, head: 0.32, headRadius: 0.085, headDrop: 0.55, ears: 0.16,
+    shoulder: 1.0, length: 1.1, depth: 0.48, width: 0.37, neck: 0.5, neckRise: 0.95, head: 0.32, headRadius: 0.095, muzzle: 0.72, headDrop: 0.55, ears: 0.16,
     leg: 0.045, coat: '#957052', belly: '#cbb79a', tail: { length: 0.1, radius: 0.035, hex: '#d8ccb6' },
   } },
   moose: { name: 'Moose, bull', build: {
-    shoulder: 1.95, length: 1.75, depth: 0.85, width: 0.72, hump: 0.22, neck: 0.42, neckRise: 0.5, head: 0.66, headRadius: 0.2, muzzle: 0.95, headDrop: 0.85, ears: 0.22,
+    shoulder: 1.95, length: 1.75, depth: 0.85, width: 0.72, hump: 0.22, neck: 0.42, neckRise: 0.5, head: 0.66, headRadius: 0.2, muzzle: 1.1, headDrop: 0.85, ears: 0.22,
     leg: 0.085, coat: '#3b2f26', shins: '#8d7f6c', tail: { length: 0.1, radius: 0.05 },
     extras: (b, { skull, radius }) => {
       // A short beam out to each side, then a broad palm cupped upwards,
@@ -138,7 +158,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     },
   } },
   bison: { name: 'Bison', build: {
-    shoulder: 1.8, length: 2.1, depth: 1.0, width: 0.9, hump: 0.45, neck: 0.32, neckRise: -0.1, head: 0.55, headRadius: 0.27, muzzle: 0.75, headDrop: 1.25, ears: 0.1,
+    shoulder: 1.8, length: 2.1, depth: 1.0, width: 0.9, hump: 0.45, neck: 0.32, neckRise: -0.1, head: 0.55, headRadius: 0.27, muzzle: 0.95, headDrop: 1.25, ears: 0.1,
     leg: 0.09, coat: '#5a4130', shins: '#3a2a1e', tail: { length: 0.45, radius: 0.035, hex: '#2e2119' },
     extras: (b, { skull, tip, radius }) => {
       // A shaggy cape over the shoulders and forelegs, a beard, short hooked horns.
@@ -158,7 +178,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     },
   } },
   sheep: { name: 'Bighorn sheep, ram', build: {
-    shoulder: 0.98, length: 1.0, depth: 0.52, width: 0.42, neck: 0.34, neckRise: 0.75, head: 0.3, headRadius: 0.095, headDrop: 0.6, ears: 0.09,
+    shoulder: 0.98, length: 1.0, depth: 0.52, width: 0.42, neck: 0.34, neckRise: 0.75, head: 0.3, headRadius: 0.1, muzzle: 0.85, headDrop: 0.6, ears: 0.09,
     leg: 0.05, coat: '#8c735a', belly: '#e3d9c6', tail: { length: 0.08, radius: 0.04 },
     extras: (b, { skull, radius }) => {
       b.blob(0, 0.74, -0.47, 0.13, 0.15, '#e3d9c6'); // the pale rump
@@ -172,7 +192,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
     },
   } },
   horse: { name: 'Wild horse', build: {
-    shoulder: 1.5, length: 1.5, depth: 0.66, width: 0.5, neck: 0.8, neckRise: 0.9, head: 0.6, headRadius: 0.12, muzzle: 0.75, headDrop: 1.15, ears: 0.13,
+    shoulder: 1.5, length: 1.5, depth: 0.66, width: 0.5, neck: 0.8, neckRise: 0.9, head: 0.6, headRadius: 0.13, muzzle: 0.85, headDrop: 1.15, ears: 0.13,
     leg: 0.06, coat: '#7a4b2e', shins: '#2e2420', tail: { length: 0.75, radius: 0.08, hex: '#231c18' },
     extras: b => {
       // The mane, standing along the top of the neck.
