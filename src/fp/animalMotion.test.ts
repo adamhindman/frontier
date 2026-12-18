@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { HOOFED, buildHoofed } from './animalShapes';
-import { GALLOP, POSE_SIZE, TROT, WALK, gaitMix, motionAt, pose } from './animalMotion';
+import { GALLOP, POSE_SIZE, TROT, WALK, gaitMix, motionAt, pose, watch } from './animalMotion';
 
 const rigs = Object.keys(HOOFED).map(kind => ({ kind, rig: buildHoofed(kind).rig }));
 const out = new Float32Array(POSE_SIZE);
@@ -38,6 +38,23 @@ describe('animal motion', () => {
         expect([4, 5, 6, 7].filter(k => out[k] > 0.05).length, `${kind} at ${i}`).toBeLessThanOrEqual(2);
       }
     }
+  });
+
+  it('turns to watch: the head for something near ahead, the body too for something behind', () => {
+    const near = motionAt();
+    for (let i = 0; i < 120; i++) watch(near, 0.6, 1 / 60);
+    expect(near.look).toBeCloseTo(0.6, 2);
+    expect(Math.abs(near.turn)).toBeLessThan(1e-6);
+
+    const behind = motionAt();
+    let heading = 0;
+    const target = 2.8; // nearly behind, to its left
+    for (let i = 0; i < 600; i++) {
+      watch(behind, target - heading, 1 / 60);
+      heading += behind.turn / 60;
+    }
+    expect(heading + behind.look).toBeCloseTo(target, 1);
+    expect(Math.abs(behind.look)).toBeLessThanOrEqual(0.9 + 1e-3);
   });
 
   it('brings the muzzle down to graze for all but the moose, which browses', () => {

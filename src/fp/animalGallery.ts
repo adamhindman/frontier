@@ -1,5 +1,5 @@
 // Draws the animals for animals.html: all of them side by side moving, with
-// buttons for each gait; then still, in profile and from three-quarters front,
+// buttons for each gait, turning to watch the mouse; then still, in profile and from three-quarters front,
 // with a person for scale. ?only=moose shows one large from the side, front and
 // above; ?strip=horse&gait=gallop shows one through a stride, frame by frame.
 
@@ -8,7 +8,7 @@ import { Environment, createGroundMaterial, createModelMaterial } from './enviro
 import { createModelObject } from './landmarkModels';
 import { HOOFED, buildPerson } from './animalShapes';
 import { AnimalMesh } from './animalModels';
-import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, type Motion } from './animalMotion';
+import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, watch, type Motion } from './animalMotion';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -43,11 +43,13 @@ function animal(kind: string, m: Motion = motionAt()): AnimalMesh {
   mesh.poseAt(0, pose(mesh.rig, m, scratch));
   return mesh;
 }
-const act = (mesh: AnimalMesh, name: string, m: Motion) => {
-  const a = ACTS[name];
+// Sets an animal doing `name`, easing into it over about a second (at once if
+// no dt). Watching something, it lifts its head from the grass.
+const act = (mesh: AnimalMesh, name: string, m: Motion, dt = Infinity, watching = false) => {
+  const a = ACTS[name], ease = 1 - Math.exp(-dt * 3);
   m.speed = a.pace * Math.sqrt(9.8 * mesh.rig.leg);
-  m.graze = a.graze ?? 0;
-  m.alert = a.alert ?? 0;
+  m.graze += ((watching ? 0 : a.graze ?? 0) - m.graze) * ease;
+  m.alert += ((a.alert ?? 0) - m.alert) * ease;
 };
 
 function render(width: number, height: number, place: (group: THREE.Group) => void, look: (camera: THREE.PerspectiveCamera) => void): HTMLCanvasElement {
@@ -182,13 +184,34 @@ if (strip) {
     buttons.append(button);
   }
   show();
+  // Where the mouse points, on an upright plane a few metres in front of the
+  // row: they turn to watch it, and back to the side when it leaves.
+  const canvas = renderer.domElement, ray = new THREE.Raycaster(), facing = new THREE.Plane(new THREE.Vector3(0, 0, 1), -4);
+  let pointer: THREE.Vector3 | null = null;
+  canvas.addEventListener('pointermove', e => {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+    pointer = ray.ray.intersectPlane(facing, new THREE.Vector3());
+  });
+  canvas.addEventListener('pointerleave', () => { pointer = null; });
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
   let last = performance.now();
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     meshes.forEach((mesh, i) => {
       const m = motions.get(row[i].kind)!;
-      act(mesh, current, m);
+      act(mesh, current, m, dt, !!pointer);
+      // Its bearing to the mouse, + to its left: facing +z turned by h, its
+      // left is (cos h, -sin h) and ahead (sin h, cos h).
+      const h = mesh.rotation.y;
+      let want = wrap(side - h);
+      if (pointer) {
+        const dx = pointer.x - mesh.position.x, dz = pointer.z - mesh.position.z;
+        want = Math.atan2(dx * Math.cos(h) - dz * Math.sin(h), dx * Math.sin(h) + dz * Math.cos(h));
+      }
+      watch(m, want, dt);
+      mesh.rotation.y += m.turn * dt;
       advance(m, mesh.rig, dt);
       mesh.poseAt(0, pose(mesh.rig, m, scratch));
     });

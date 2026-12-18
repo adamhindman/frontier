@@ -37,7 +37,7 @@ const GLSL = /* glsl */ `
       p = pitch(p, uJoints[${PART.leg} + leg * 2], -pose0[leg]);
     } else if (k == ${PART.neck} || k == ${PART.head}) {
       vec3 o = uJoints[${PART.neck}];
-      if (k == ${PART.head}) p = pitch(p, uJoints[${PART.head}], pose2.y);
+      if (k == ${PART.head}) p = yaw(pitch(p, uJoints[${PART.head}], pose2.y), uJoints[${PART.head}], pose3.w);
       float w = k == ${PART.head} ? 1.0 : smoothstep(-0.25, 1.0, dot(p - o, uReach) / uBend);
       p = yaw(p, o, pose2.z * w);
       p = pitch(p, o, pose2.x * w);

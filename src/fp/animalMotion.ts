@@ -6,7 +6,8 @@
 //   gallop the hind legs then the fore, the body rocking
 // blended by speed against the animal's size, so a goat trots where a moose
 // still walks. Grazing bows the neck until the muzzle meets the grass, and
-// chews; standing still, the tail flicks and the head turns now and then.
+// chews; standing still, the tail flicks now and then. `watch()` turns the
+// head towards something, and the body too if it's far round.
 
 import type { Rig } from './animalShapes';
 
@@ -16,7 +17,7 @@ import type { Rig } from './animalShapes';
 //   8     neck bow, + head down     9  head tip, + nose down
 //   10    neck turn, + to its left  11 tail, + lifted
 //   12    body rise, metres         13 body pitch, + nose down
-//   14    tail swish, radians       15 unused
+//   14    tail swish, radians       15 head turn at the nape, + to its left
 export const POSE_SIZE = 16;
 
 export interface Motion {
@@ -24,11 +25,31 @@ export interface Motion {
   speed: number;   // metres a second
   graze: number;   // 0 head up, 1 muzzle in the grass
   alert: number;   // 0 at ease, 1 head high, ears up, still
-  look: number;    // radians the head is turned, + to its left
+  look: number;    // radians the head is turned from straight ahead, + to its left
+  turn: number;    // radians a second the body is turning on the spot, + to its left
   time: number;    // seconds, for idle fidgets
 }
 
-export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, time: 0 });
+export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0 });
+
+// How far round an animal looks with its neck and head alone; past EASY it
+// would rather turn its body, at up to TURN_RATE radians a second.
+export const MOST_LOOK = 1.5, EASY_LOOK = 0.9, TURN_RATE = 1.4;
+const NECK_SHARE = 0.7; // of a look, the rest turning the head at the nape
+
+// Turns the head towards `want` (radians from straight ahead, + to its left),
+// easing round in about a third of a second, and if it's further round than
+// is easy, sets the body turning towards it (m.turn); the caller turns the
+// body by m.turn * dt, which brings `want` back within reach. On the move only
+// the head turns, and not so far.
+export function watch(m: Motion, want: number, dt: number, moving = m.speed > 0.1) {
+  const reach = moving ? EASY_LOOK * 0.6 : MOST_LOOK;
+  const target = Math.max(-reach, Math.min(reach, want));
+  m.look += (target - m.look) * (1 - Math.exp(-dt * 6));
+  const beyond = moving ? 0 : want - Math.max(-EASY_LOOK, Math.min(EASY_LOOK, want));
+  const turn = Math.max(-TURN_RATE, Math.min(TURN_RATE, beyond * 2.5));
+  m.turn += (turn - m.turn) * (1 - Math.exp(-dt * 5));
+}
 
 // Speed as a share of the natural pace of a leg this long (a Froude-like
 // number): about 0.5 is an easy walk, 1.3 a trot, 2.5 a gallop for any size.
@@ -82,7 +103,9 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
   // its share of that on the ground: less than the hip alone would, since the
   // shoulder blade swings too and the pasterns give.
   const stride = m.speed / cadence(rig, m.speed);
-  const reach = Math.min(0.5, 0.6 * Math.atan2(stride * duty / 2, rig.leg)) * moving;
+  // Turning on the spot, it shuffles round in small steps.
+  const stepping = smooth(0.1, 0.6, Math.abs(m.turn)) * (1 - moving);
+  const reach = Math.min(0.5, 0.6 * Math.atan2(stride * duty / 2, rig.leg)) * moving + 0.1 * stepping;
   for (let leg = 0; leg < 4; leg++) {
     const offset = mix.reduce((s, w, i) => s + w * gaits[i].offsets[leg], 0);
     const u = ((m.phase - offset) % 1 + 1) % 1;
@@ -98,7 +121,7 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
       const shaped = hind ? Math.max(0, (lifted - 0.4) / 0.6) : Math.min(1, lifted * 1.7);
       const s = lifted + (shaped - lifted) * bound;
       swing = reach * (-1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * s)));
-      fold = Math.sin(Math.PI * s) * moving * (0.35 + 0.45 * mix[1] + 0.75 * mix[2]) * (hind ? 0.7 : 1);
+      fold = Math.sin(Math.PI * s) * (moving * (0.35 + 0.45 * mix[1] + 0.75 * mix[2]) + 0.3 * stepping) * (hind ? 0.7 : 1);
     }
     out[at + leg] = swing + (hind ? -0.04 : 0.02) * mix[2] * moving; // in a gallop the fore legs reach, the hind tuck under
     out[at + 4 + leg] = fold;
@@ -127,7 +150,8 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
   const chew = graze > 0.9 ? Math.sin(m.time * 9) * 0.03 + Math.max(0, Math.sin(m.time * 0.7)) * 0.06 : 0;
   out[at + 8] = graze * rig.graze + moving * (0.05 * mix[0] * beat + 0.12 * mix[2] * Math.sin(m.phase * TAU + 0.3) + 0.05 * mix[2]) - alert * 0.22 + chew;
   out[at + 9] = graze * rig.tip - alert * 0.12;
-  out[at + 10] = m.look * (1 - moving * 0.8);
+  out[at + 10] = m.look * NECK_SHARE;
+  out[at + 15] = m.look * (1 - NECK_SHARE);
   // Grazing, one foreleg stands forward.
   out[at] += graze * 0.22;
   out[at + 2] -= graze * 0.04;
