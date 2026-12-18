@@ -9,6 +9,7 @@
 // every ruins built as that). near=road starts on a good stretch of the nearest
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
 // near=bridge, causeway or stones starts before the nearest of those on a road.
+// day=100 starts that many days in (100 is early summer, for fireflies).
 // near=herd (or herd:horse, deer, moose, bison, sheep, goat) starts `away`
 // (120) metres south of the nearest herd, facing it.
 // To see every landmark, open landmarks.html.
@@ -19,6 +20,7 @@ import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
+import { getSeasonLabel } from '../weather';
 import { createTerrain, drawnHeight, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
@@ -61,6 +63,7 @@ import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
 import { CELL as HERD_CELL, Herds, herdIn } from './herds';
 import { Animals } from './animalModels';
+import { Wildlife } from './wildlife';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -122,6 +125,7 @@ const expedition = new Expedition(terrain, save?.expedition);
 // A canoe needs a few trees within 50 m; with trees turned off, the biome decides.
 const CANOE_TREE_REACH = 50; // metres
 expedition.treesNear = (x, y) => settings.trees ? trees.countNear(x, y, CANOE_TREE_REACH / settings.metresPerTile) : null;
+if (params.has('day')) expedition.stats.daysTraveled = num('day', 0) + expedition.hour / 24;
 if (params.has('hour')) expedition.hour = num('hour', 9);
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();
@@ -368,6 +372,8 @@ function leavePrint(ground: Ground) {
   footprints.add(new THREE.Vector3(x, h(0, 0), z), yaw, normal, kind, clock);
 }
 const sound = new Sound();
+const wildlife = new Wildlife(terrain, seed, sound);
+scene.add(wildlife.group);
 // Browsers allow sound only after a click or a key.
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), true);
 
@@ -976,7 +982,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -990,7 +996,7 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
-gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = on; if (!on) herds.clear(); });
+gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = wildlife.group.visible = on; if (!on) { herds.clear(); wildlife.clear(); } });
 gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
 gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
 gui.add(debrisTuning, 'amount', 0, 4, 0.25).name('rocks and wood').onFinishChange(() => debris.clear());
@@ -1383,6 +1389,7 @@ function tick(now: number) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
     herds.update(dt, feetX, feetY, m, settings.verticalScale);
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
+    wildlife.update(dt, clock, { x: feetX, z: feetY, yaw, m, vs: settings.verticalScale, hour: expedition.hour, season: getSeasonLabel(expedition.stats.daysTraveled), weather: weather.type });
   }
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));

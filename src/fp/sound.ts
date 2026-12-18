@@ -302,6 +302,56 @@ export class Sound {
     for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
   }
 
+  // A fish rising: a small hollow plop and a splash. pan -1 to 1, level 0 to 1.
+  plop(pan: number, level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.01) return;
+    const t = ctx.currentTime + 0.005, panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.setValueAtTime(rand(500, 800), t);
+    osc.frequency.exponentialRampToValueAtTime(rand(1100, 1500), t + 0.05);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.18 * level, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(g).connect(panner);
+    osc.start(t); osc.stop(t + 0.12);
+    this.burst(t + 0.01, 0.18, 'bandpass', 2600, 0.06 * level, { sweepTo: 1200, pan });
+  }
+
+  // A hawk's or eagle's cry, far off: a high, harsh scream falling away
+  // (kee-eeer), the eagle's thinner and more broken.
+  cry(eagle: boolean, pan: number, level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.01) return;
+    const t0 = ctx.currentTime + 0.005, panner = ctx.createStereoPanner();
+    panner.pan.value = pan;
+    panner.connect(this.master);
+    const calls = eagle ? 3 + Math.floor(rand(0, 3)) : 1;
+    for (let i = 0; i < calls; i++) {
+      const t = t0 + i * (eagle ? 0.16 : 0), len = eagle ? 0.12 : rand(1.4, 2);
+      const top = eagle ? rand(2800, 3200) : rand(3000, 3400), bottom = eagle ? top * 0.85 : rand(1800, 2200);
+      // A rough edge: two detuned tones and a buzz of noise.
+      for (const detune of [0, 18]) {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.detune.value = detune;
+        osc.frequency.setValueAtTime(top * 0.92, t);
+        osc.frequency.linearRampToValueAtTime(top, t + len * 0.15);
+        osc.frequency.exponentialRampToValueAtTime(bottom, t + len);
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass'; f.frequency.value = top; f.Q.value = 2;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.03 * level, t + len * 0.1);
+        g.gain.setValueAtTime(0.03 * level, t + len * 0.5);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        osc.connect(f).connect(g).connect(panner);
+        osc.start(t); osc.stop(t + len + 0.05);
+      }
+    }
+  }
+
   // Called every frame with what's around you.
   update(dt: number, s: Surroundings) {
     const ctx = this.ctx;

@@ -8,6 +8,7 @@ import { Environment, createGroundMaterial, createModelMaterial } from './enviro
 import { createModelObject } from './landmarkModels';
 import { HOOFED, HORSE_COATS, buildPerson, coatFor } from './animalShapes';
 import { AnimalMesh } from './animalModels';
+import { raptorModel } from './wildlife';
 import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, watch, type Motion } from './animalMotion';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -164,6 +165,28 @@ if (strip) {
       cam.lookAt(0, 1, 0);
     }));
     coats.append(Object.assign(document.createElement('p'), { textContent: HORSE_COATS.map(c => c.name).join(' · ') }));
+  }
+  if (!only) {
+    // Hawk and eagle, as you'd see them overhead, and from the side with wings beating up.
+    const birds = section('Hawk and eagle', 'birds');
+    const W = 1400, H = 320;
+    birds.append(render(W, H, group => {
+      [false, true].forEach((eagle, i) => {
+        for (const [k, from] of [[0, 'below'], [1, 'side']] as const) {
+          const { object, wings } = raptorModel(eagle, material);
+          object.position.set((i * 2 + k) * 2.4 - 3.6, 1.6, 0);
+          if (from === 'below') object.rotation.set(-Math.PI / 2 + 0.25, 0, 0.15); // seen from beneath, a little banked
+          else { object.rotation.set(0, -Math.PI / 2, 0); wings[0].rotation.z = 0.6; wings[1].rotation.z = -0.6; }
+          group.add(object);
+        }
+      });
+    }, cam => {
+      cam.fov = 30;
+      cam.updateProjectionMatrix();
+      cam.position.set(0, 1.6, 6.5);
+      cam.lookAt(0, 1.6, 0);
+    }));
+    birds.append(Object.assign(document.createElement('p'), { textContent: 'hawk from below · hawk from the side · eagle from below · eagle from the side' }));
   }
   const grid = section('Hoofed', 'hoofed');
   for (const kind of kinds) {
