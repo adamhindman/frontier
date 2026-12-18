@@ -5,7 +5,8 @@
 
 export const soundTuning = { volume: 0.7 };
 
-export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp';
+export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp'
+  | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr';
 export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
 // What's around you, for the ambient sound. Levels run from 0 to 1.
@@ -403,6 +404,33 @@ export class Sound {
         break;
       case 'stamp':  // a forefoot struck down, to warn
         this.hoof(pan, v * 1.5, 0.35);
+        break;
+      case 'quack':  // a mallard: one to five nasal quacks, each a little lower and softer
+        for (let i = 0, n = 1 + Math.floor(rand(0, 5)); i < n; i++) {
+          const fall = 1 - i * 0.05;
+          this.voice(t + i * rand(0.2, 0.26), rand(0.12, 0.16), 310 * p * fall, 250 * p * fall, 0.1 * v * (1 - i * 0.13), pan,
+            { pulse: 0.5, beat: 55, attack: 0.015, formants: [[1050, 4], [2300, 5], [3300, 6]] });
+        }
+        break;
+      case 'honk':   // a Canada goose: ha-onk, rising then falling, once or a few times
+        for (let i = 0, n = 1 + Math.floor(rand(0, 3)); i < n; i++) {
+          const at = t + i * rand(0.38, 0.5), q = p * rand(0.94, 1.06);
+          this.voice(at, 0.08, 330 * q, 440 * q, 0.09 * v, pan, { attack: 0.02, pulse: 0.3, beat: 45, formants: [[820, 4], [1650, 5], [2700, 6]] });
+          this.voice(at + 0.07, 0.2, 440 * q, 320 * q, 0.11 * v, pan, { attack: 0.01, pulse: 0.3, beat: 45, formants: [[820, 4], [1650, 5], [2700, 6]] });
+        }
+        break;
+      case 'caw':    // a crow: two to four harsh, falling caws
+        for (let i = 0, n = 2 + Math.floor(rand(0, 3)); i < n; i++)
+          this.voice(t + i * rand(0.45, 0.6), rand(0.28, 0.36), 580 * p, 440 * p, 0.09 * v, pan,
+            { pulse: 0.6, beat: 70, attack: 0.02, noise: 0.5, formants: [[1150, 3], [1900, 4], [2900, 5]] });
+        break;
+      case 'flurry': // a flock of small birds bursting up: a whirr of wings and a few sharp chips
+        for (let i = 0; i < 22; i++) this.burst(t + i * 0.022 + rand(0, 0.015), 0.03, 'bandpass', rand(1800, 3200), 0.05 * v * (1 - i / 26), { Q: 0.8, pan });
+        for (let i = 0; i < 4; i++) this.voice(t + rand(0, 0.6), 0.035, rand(4600, 5400), rand(3800, 4400), 0.04 * v, pan, { attack: 0.004, formants: [[4800, 2]] });
+        break;
+      case 'whirr':  // ducks' wings beating hard as they rise off the water
+        for (let i = 0; i < 12; i++) this.burst(t + i * 0.13 + rand(0, 0.02), 0.08, 'lowpass', 1100, 0.09 * v * (1 - i / 13), { attack: 0.02, pan });
+        this.burst(t, 0.3, 'bandpass', 1500, 0.06 * v, { Q: 0.6, sweepTo: 700, pan }); // the splash of the take-off
         break;
     }
   }

@@ -11,7 +11,8 @@
 // near=bridge, causeway or stones starts before the nearest of those on a road.
 // day=100 starts that many days in (100 is early summer, for fireflies).
 // near=herd (or herd:horse, deer, moose, bison, sheep, goat) starts `away`
-// (120) metres south of the nearest herd, facing it.
+// (120) metres south of the nearest herd, facing it. near=birds (or
+// birds:duck, goose, crow, sparrow) `away` (70) metres from a flock, on land.
 // To see every landmark, open landmarks.html.
 
 import './fonts';
@@ -65,6 +66,8 @@ import { CELL as HERD_CELL, Herds, herdIn } from './herds';
 import { Animals } from './animalModels';
 import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
+import { BIRDS, Flocks, flockIn } from './birds';
+import { Birds } from './birdModels';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -314,6 +317,27 @@ if (/^herd(:|$)/.test(params.get('near') ?? '')) {
     if (!params.has('yaw')) yaw = 0;
   }
 }
+if (/^birds(:|$)/.test(params.get('near') ?? '')) {
+  // The nearest flock of a kind (duck by default), `away` metres off on dry ground, facing it.
+  const kind = params.get('near')!.split(':')[1] || 'duck', k = BIRDS[kind];
+  const pcx = Math.floor(player.x / k.cell), pcy = Math.floor(player.y / k.cell);
+  let best: { x: number; y: number } | null = null;
+  for (let r = 0; r <= 40 && !best; r++) for (let cy = pcy - r; cy <= pcy + r && !best; cy++) for (let cx = pcx - r; cx <= pcx + r && !best; cx++) {
+    if (Math.max(Math.abs(cx - pcx), Math.abs(cy - pcy)) !== r) continue;
+    best = flockIn(terrain, seed, kind, cx, cy);
+  }
+  // Out on the water it may be further to the shore.
+  for (let away = num('away', 70) / settings.metresPerTile, found = false; best && !found && away < 200; away *= 1.2) {
+    for (let a = 0; a < Math.PI * 2; a += 0.2) {
+      const x = best.x + Math.sin(a) * away, y = best.y + Math.cos(a) * away;
+      if (terrain.sample(x, y).wet > -0.2) continue;
+      player.x = x; player.y = y;
+      if (!params.has('yaw')) yaw = Math.atan2(-(best.x - x), -(best.y - y));
+      found = true;
+      break;
+    }
+  }
+}
 if (/^road(:|$)/.test(params.get('near') ?? '')) {
   const want = Number(params.get('near')!.split(':')[1] ?? 1);
   for (let radius = 200, found = false; !found && radius < 2000; radius *= 1.6) {
@@ -375,6 +399,14 @@ function leavePrint(ground: Ground) {
 }
 const sound = new Sound();
 const wildlife = new Wildlife(terrain, seed, sound), herdSound = new HerdSound(sound);
+const flocks = new Flocks(terrain, seed), birds = new Birds();
+scene.add(birds.group);
+// A bird's call, heard from where you are: geese carry furthest.
+flocks.onCall = (what, x, z) => {
+  const m = settings.metresPerTile, dx = x - player.x * m, dz = z - player.y * m, d = Math.hypot(dx, dz) || 1;
+  const far = what === 'honk' ? 500 : what === 'flurry' ? 80 : 280;
+  sound.call(what, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d * 0.8, Math.max(0, 1 - d / far) ** 1.6);
+};
 scene.add(wildlife.group);
 // Browsers allow sound only after a click or a key.
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => sound.start(), true);
@@ -984,7 +1016,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); herdSound.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -998,7 +1030,7 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
-gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = wildlife.group.visible = on; if (!on) { herds.clear(); herdSound.clear(); wildlife.clear(); } });
+gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = wildlife.group.visible = birds.group.visible = on; if (!on) { herds.clear(); herdSound.clear(); flocks.clear(); birds.update([], 0, 0, 0); wildlife.clear(); } });
 gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
 gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
 gui.add(debrisTuning, 'amount', 0, 4, 0.25).name('rocks and wood').onFinishChange(() => debris.clear());
@@ -1392,6 +1424,8 @@ function tick(now: number) {
     herds.update(dt, feetX, feetY, m, settings.verticalScale);
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
     herdSound.update(dt, herds.live.values(), feetX, feetY, yaw);
+    flocks.update(dt, feetX, feetY, m, settings.verticalScale, getSeasonLabel(expedition.stats.daysTraveled).includes('Winter'));
+    birds.update(flocks.live.values(), feetX, feetY, Math.min(settings.viewDistance, 600));
     wildlife.update(dt, clock, { x: feetX, z: feetY, yaw, m, vs: settings.verticalScale, hour: expedition.hour, season: getSeasonLabel(expedition.stats.daysTraveled), weather: weather.type });
   }
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)

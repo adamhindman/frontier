@@ -9,6 +9,8 @@ import { createModelObject } from './landmarkModels';
 import { HOOFED, HORSE_COATS, buildPerson, coatFor } from './animalShapes';
 import { AnimalMesh } from './animalModels';
 import { fishModel, raptorModel } from './wildlife';
+import { BIRD_MODELS, buildBird } from './birdShapes';
+import { BirdMesh } from './birdModels';
 import { Sound, type AnimalCall } from './sound';
 import { GALLOP, POSE_SIZE, TROT, WALK, advance, motionAt, pose, watch, type Motion } from './animalMotion';
 
@@ -197,6 +199,29 @@ if (strip) {
       cam.lookAt(0, 1.6, 0);
     }));
     birds.append(Object.assign(document.createElement('p'), { textContent: 'hawk from below · hawk from the side · eagle from below · eagle from the side · trout leaping (twice life size)' }));
+
+    // Water and land birds, each at rest, wings up and wings down, all drawn a metre long.
+    const flock = section('Ducks, geese, crows and sparrows', 'flock');
+    flock.append(render(1400, 380, group => {
+      BIRD_MODELS.forEach((model, i) => {
+        const poses: [number, number, number][] = [[0, 1, 0], [1.0, 0, -0.1], [-0.45, 0, 0.1]]; // flap, fold, pitch
+        poses.forEach(([flap, fold, pitch], k) => {
+          const mesh = new BirdMesh(model, 1), shape = buildBird(model);
+          mesh.place(0, 0, 0, 0, 0, pitch, 0, flap, fold);
+          mesh.count = 1;
+          mesh.scale.setScalar(1 / shape.length);
+          mesh.position.set(i * 2.2 - 4.4, k === 0 ? 0 : 1.1 + (k - 1) * 1.1, 0);
+          mesh.rotation.y = -0.9;
+          group.add(mesh);
+        });
+      });
+    }, cam => {
+      cam.fov = 30;
+      cam.updateProjectionMatrix();
+      cam.position.set(0, 2.8, 8.5);
+      cam.lookAt(0, 1.1, 0);
+    }));
+    flock.append(Object.assign(document.createElement('p'), { textContent: `${BIRD_MODELS.join(' · ')}: at rest, wings up, wings down (each a metre long)` }));
   }
   const grid = section('Hoofed', 'hoofed');
   for (const kind of kinds) {
