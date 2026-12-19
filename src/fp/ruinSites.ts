@@ -1248,6 +1248,13 @@ export class RuinSites {
     return o ? { ...o.userData as { ruinsId: string; stage?: number; artifact?: string }, distance: hit.distance } : null;
   }
 
+  // The site whose stones a ray meets first, if any.
+  siteUnder(ray: THREE.Raycaster): string | null {
+    const meshes = [...this.sites].map(([id, s]) => ({ id, mesh: s.mesh }));
+    const hit = ray.intersectObjects(meshes.map(s => s.mesh), true)[0];
+    return meshes.find(s => s.mesh === hit?.object)?.id ?? null;
+  }
+
   // Takes the artifact away, once picked up.
   removeArtifact(id: string) {
     const s = this.sites.get(id);

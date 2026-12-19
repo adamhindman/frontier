@@ -933,7 +933,7 @@ function touchStop(stop: { id: string; name: string }) {
 
 // --- Renown: finds sighted through the spyglass, and discovered up close ---
 const DISCOVER_REACH = 15; // metres from your eye to a landmark you can discover
-const SIGHT_ANGLE = 0.35;  // of the field of view: how near the middle of the glass a find must be
+const SIGHT_RADIUS = 33;   // pixels from the middle of the glass a find may be: a circle three times as wide as the crosshair (#spyglass in index.html)
 const SIGHT_SIZE = 0.04;   // of the view's height: how big a landmark must look to make out
 const GUESS = 0.08;        // of the distance: how far out you may judge where a sighting lies
 
@@ -1023,17 +1023,19 @@ function findUnder(sx: number, sy: number): Sighting | null {
   return fresh(peak && naturalFind(peak));
 }
 
-// Landmarks and peaks near the middle of the glass, landmarks big enough to
-// make out, and the lake under the crosshair.
+// Landmarks and peaks by the crosshair, landmarks big enough to make out, and
+// the lake under it.
 function sightFinds() {
   const m = settings.metresPerTile, forward = camera.getWorldDirection(new THREE.Vector3()), fov = THREE.MathUtils.degToRad(camera.fov);
+  const aimedAt = landmarkModels.pick(crosshairRay())?.id;
   for (const l of landmarkModels.shownNow) {
     const find = landmarkFind(l);
     if (renown.find(find.id)) continue;
-    const h = heightOf(l), at = new THREE.Vector3(l.x * m, waterOrGround(l.x * m, l.y * m) + h * 0.6, l.y * m);
+    const h = heightOf(l), foot = new THREE.Vector3(l.x * m, waterOrGround(l.x * m, l.y * m), l.y * m);
+    const at = foot.clone().setY(foot.y + h * 0.6), top = foot.clone().setY(foot.y + h);
     const d = at.distanceTo(camera.position);
     if (d > sightRange() || h / d < SIGHT_SIZE * fov) continue;
-    if (forward.angleTo(at.clone().sub(camera.position)) > fov * SIGHT_ANGLE || !canSee(camera.position, at, groundAt)) continue;
+    if (l.id !== aimedAt && !(isByCrosshair(foot, top) && canSee(camera.position, at, groundAt))) continue;
     sight(find, d);
   }
   const hit = groundUnder();
@@ -1042,7 +1044,7 @@ function sightFinds() {
     if (lake && !renown.find(lake.id)) sight(naturalFind(lake), hit.distance);
     return;
   }
-  // A peak, with its top near the middle of the glass and in sight. The
+  // A peak, with its top by the crosshair and in sight. The
   // crosshair often falls on the foothills before it, so look beyond them too.
   const range = sightRange(), flat = forward.clone().setY(0).normalize();
   const probes = hit ? [1, 1.3, 1.7, 2.2, 3].map(k => hit.distance * k) : [0.2, 0.35, 0.5, 0.7, 0.9].map(k => k * range);
@@ -1054,7 +1056,7 @@ function sightFinds() {
     if (!peak || renown.find(peak.id)) continue;
     const top = groundPoint(peak.x, peak.y);
     top.y += 3;
-    if (forward.angleTo(top.clone().sub(camera.position)) > fov * SIGHT_ANGLE || !canSee(camera.position, top, groundAt)) continue;
+    if (!isByCrosshair(top) || !canSee(camera.position, top, groundAt)) continue;
     sight(naturalFind(peak), top.distanceTo(camera.position));
     return;
   }
@@ -1144,21 +1146,36 @@ function groundUnder(screenX = innerWidth / 2, screenY = innerHeight / 2) {
 // middle of the view is often a patch of grass below what you're looking at.
 const GLASS_NEAR = 60; // metres
 function aimGlass() {
+  const things = [ruins.group, landmarkModels.group, roadCrossings.group, canoes.group, fires.group];
+  if (crosshairRay().intersectObjects(things, true).length === 0) pitch = raiseGaze(camera.position, yaw, pitch, GLASS_NEAR, groundAt);
+}
+
+// Along the crosshair, as far as the ground it falls on.
+function crosshairRay(): THREE.Raycaster {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(0, 0), camera);
   ray.far = groundUnder()?.distance ?? sightRange();
-  const things = [ruins.group, landmarkModels.group, roadCrossings.group, canoes.group, fires.group];
-  if (ray.intersectObjects(things, true).length === 0) pitch = raiseGaze(camera.position, yaw, pitch, GLASS_NEAR, groundAt);
+  return ray;
 }
 
-// Anything notable near the middle of the glass, with nothing in the way?
+// Whether a point, or any of an upright line from foot to top, is drawn within
+// SIGHT_RADIUS of the crosshair.
+function isByCrosshair(foot: THREE.Vector3, top = foot): boolean {
+  const ends = [foot, top].map(p => p.clone().applyMatrix4(camera.matrixWorldInverse));
+  if (ends.some(p => p.z > -camera.near)) return false; // behind you
+  const [a, b] = ends.map(p => p.applyMatrix4(camera.projectionMatrix)).map(p => new THREE.Vector3(p.x * innerWidth / 2, p.y * innerHeight / 2, 0));
+  const middle = new THREE.Vector3();
+  return new THREE.Line3(a, b).closestPointToPoint(middle, true, new THREE.Vector3()).length() <= SIGHT_RADIUS;
+}
+
+// Anything notable by the crosshair, with nothing in the way?
 function lookForSites() {
-  const forward = camera.getWorldDirection(new THREE.Vector3());
+  const aimedAt = ruins.siteUnder(crosshairRay());
   for (const { id } of journey.sites) {
     const peak = ruins.peak(id);
     if (!peak || peak.distanceTo(camera.position) > sightRange()) continue;
-    const angle = THREE.MathUtils.radToDeg(forward.angleTo(peak.clone().sub(camera.position)));
-    if (angle > camera.fov * SIGHT_ANGLE || !canSee(camera.position, peak, groundAt)) continue;
+    const foot = peak.clone().setY(Math.min(peak.y, groundAt(peak.x, peak.z)));
+    if (id !== aimedAt && !(isByCrosshair(foot, peak) && canSee(camera.position, peak, groundAt))) continue;
     const message = journey.spot(id);
     if (message) hud.say(withRenown(message, creditPlace(id)));
   }
