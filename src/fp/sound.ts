@@ -306,6 +306,50 @@ export class Sound {
     for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
   }
 
+  // Your stomach. Recordings of real ones aren't tones but small bubbles
+  // popping in a hollow, 20 to 50 a second at uneven gaps, each ringing for a
+  // moment and coming in heaves. (A steady tone sounds like a motor, a low buzz
+  // like the other end, and high or rising bubbles like you're ill.) A growl is
+  // a louder rumble. Returns how many seconds it lasts, even if there's no
+  // sound to hear it by.
+  stomach(noise: 'rumble' | 'growl'): number {
+    const lasts = 1.3, from = 190, to = 150; // seconds, and what it rings at as it sinks away, in Hz
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return lasts;
+    const rate = 12000, buffer = ctx.createBuffer(1, Math.ceil((lasts + 0.2) * rate), rate), d = buffer.getChannelData(0);
+    const wave = rand(0, 6), tune = rand(0.92, 1.08);
+    for (let t = 0.01; t < lasts;) {
+      const p = t / lasts, heave = 0.5 + 0.5 * Math.sin(wave + 17 * t + 2 * Math.sin(7 * t));
+      const swell = Math.min(1, p * 8) * Math.min(1, (1 - p) * 3) * (0.45 + 0.55 * heave);
+      const turn = 2 * Math.PI * tune * (from + (to - from) * p) * rand(0.82, 1.2), deep = rand(0.33, 0.42);
+      const ring = 0.024 * rand(0.7, 1.4), size = swell * (0.25 + 0.75 * Math.random() ** 1.5), at = Math.floor(t * rate);
+      for (let i = 0; i < ring * 6 * rate && at + i < d.length; i++) {
+        const s = i / rate;
+        d[at + i] += size * Math.min(1, s / 0.003) * Math.exp(-s / ring) * (Math.sin(turn * s) + Math.sin(turn * s * deep));
+      }
+      t += 0.007 - Math.log(1 - Math.random()) / (26 * (0.6 + 0.8 * heave));
+    }
+    const src = ctx.createBufferSource(), gain = ctx.createGain();
+    src.buffer = buffer;
+    gain.gain.value = (noise === 'growl' ? 0.28 : 0.16) / d.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    src.connect(gain).connect(this.master);
+    src.start();
+    return lasts;
+  }
+
+  // A few mouthfuls, chewed and swallowed.
+  eat() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, bites = 6;
+    for (let i = 0; i < bites; i++) {
+      const at = t + i * 0.27 + rand(0, 0.04);
+      this.burst(at, 0.12, 'bandpass', rand(700, 1100), 0.3, { Q: 1.2, attack: 0.02, sweepTo: 350 });
+      this.burst(at + 0.11, 0.06, 'bandpass', rand(1500, 2300), 0.09, { Q: 2, attack: 0.01 });
+    }
+    this.burst(t + bites * 0.27 + 0.15, 0.16, 'bandpass', 260, 0.4, { Q: 5, attack: 0.03, sweepTo: 520 });
+  }
+
   // Raw meat laid on hot stone.
   sear() {
     const ctx = this.ctx;

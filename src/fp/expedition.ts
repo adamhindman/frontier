@@ -3,6 +3,7 @@
 // DOM or Three.js, so it can be tested headlessly.
 
 import { BIOMES, type Biome } from '../biomes';
+import { afterSteak, hungerStage, Stomach, type StomachNoise } from '../hunger';
 import {
   createStats, updateStats, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
@@ -103,6 +104,7 @@ export class Expedition {
   private actionOrigin = { x: 0, y: 0 };
   private building: Canoe | null = null;
   private harvesting: Carcass | null = null;
+  private stomach: Stomach;
 
   // Trees standing within reach of (x, y), for building a canoe. Set by the
   // game; without it, or when it returns null, the biome's timber decides.
@@ -110,6 +112,8 @@ export class Expedition {
   // Whether you stand on stonework here, such as a ford, dry above any water.
   dryFooting: ((x: number, y: number) => boolean) | null = null;
 
+  // Called when your stomach makes itself heard.
+  onStomach: ((noise: StomachNoise) => void) | null = null;
   // Called when an animal has been harvested.
   onHarvested: ((carcass: Carcass) => void) | null = null;
   // Called when you take up what was cooking, because its fire is out or
@@ -123,6 +127,7 @@ export class Expedition {
       if (key in saved) (fresh as unknown as Record<string, unknown>)[key] = saved[key];
     }
     this.stats = { ...fresh, activeAction: null };
+    this.stomach = new Stomach(this.stats.hunger);
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
     this.ashes = save?.ashes ?? [];
     this.camp = save?.camp ?? null;
@@ -297,6 +302,20 @@ export class Expedition {
     this.onStoneCleared?.(left);
   }
 
+  // ── Eating ──
+
+  eatRefusal(): string | null {
+    if (this.action) return 'Your hands are busy.';
+    return hungerStage(this.stats.hunger) === 'fed' ? 'You’re not hungry.' : null;
+  }
+
+  // Eats a cooked steak. The game takes it from your pack.
+  eat(): string | null {
+    const refusal = this.eatRefusal();
+    if (!refusal) this.stats.hunger = afterSteak(this.stats.hunger);
+    return refusal;
+  }
+
   // Time passing at the fires.
   private burn(days: number) {
     for (const f of this.fires) {
@@ -315,6 +334,7 @@ export class Expedition {
     stats.warmth = lose(stats.warmth, SWEPT.warmth);
     stats.wetPenalty = WET_PENALTY_SOAKED;
     stats.daysTraveled += days;
+    stats.hunger += SWEPT.hours;
     this.burn(days);
   }
 
@@ -508,6 +528,8 @@ export class Expedition {
     const days = stats.daysTraveled - startDays;
     if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
     if (harvest) stats.energy = Math.max(0, stats.energy - days * 24 * HARVEST_ENERGY);
+    const noise = this.stomach.update(stats.hunger, days, dt, stats.activeAction?.id === 'rest');
+    if (noise) this.onStomach?.(noise);
     this.burn(days);
     // Fires burn out quietly, and the camp stays.
     for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.goOut(f);

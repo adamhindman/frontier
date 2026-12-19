@@ -21,7 +21,7 @@ npm test         # run tests
 | `R` | Rest, or sleep after dark |
 | `B` | Build a canoe wherever a few trees stand nearby, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
-| `E` | Name ruins you have reached |
+| `E` | Eat a cooked steak |
 | `N` | Compass and miles-walked counter (`T` resets it) |
 | `Q` | Journal: letters and known places |
 | `M` | Sketch map, and your bearings |

@@ -1,4 +1,5 @@
 import type { BiomeProperties } from "./biomes";
+import { growHungry, hungerHealthLoss, weakness, WEAKNESS } from "./hunger";
 import type { WeatherEffects, WeatherEvent } from "./weather";
 export type { WeatherEffects } from "./weather";
 
@@ -27,6 +28,7 @@ export interface PlayerStats {
   worklightOn: boolean;     // the lantern is lit
   wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard)
   wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
+  hunger: number;           // hours since you were full (see hunger.ts)
 }
 
 export const SECONDS_PER_DAY    = 120;
@@ -79,6 +81,7 @@ export function createStats(): PlayerStats {
     worklightOn: false,
     wetPenalty: 0,
     wetHoursExposure: 0,
+    hunger: 0,
   };
 }
 
@@ -134,6 +137,9 @@ export function updateStats(
       gameDays = (delta * totalDays) / realSecs;
     }
 
+    stats.hunger = growHungry(stats.hunger, gameDays, stats.activeAction?.id === 'rest');
+    const weak = weakness(stats.hunger), chill = 1 + WEAKNESS.cold * weak;
+
     // Wet condition: gained from heavy rain/thunderstorm exposure while
     // walking, or from standing in water unprotected; makes the world feel
     // colder than it is (see effectiveAmbientTempF below) until it dries off.
@@ -179,7 +185,7 @@ export function updateStats(
       const coldFactor = effectiveAmbientTempF < WARMTH_COMFORT_F
         ? (WARMTH_COMFORT_F - effectiveAmbientTempF) / WARMTH_COMFORT_F
         : 0;
-      const drain = gameDays * coldFactor * WARMTH_DRAIN_PER_DAY_MAX * (weatherEffects?.warmthDrainMult ?? 1);
+      const drain = gameDays * coldFactor * WARMTH_DRAIN_PER_DAY_MAX * (weatherEffects?.warmthDrainMult ?? 1) * chill;
       const gain  = gameDays * WARMTH_RESTORE_PER_DAY_MAX * 10; // campfire provides strong boost
       // A lit fire warms you instantly rather than drifting up — snap straight into the Warm range.
       stats.warmth = Math.min(90, Math.max(81, Math.max(0, stats.warmth - drain + gain)));
@@ -188,7 +194,7 @@ export function updateStats(
       stats.warmth = Math.min(82, Math.max(81, stats.warmth + gameDays * WARMTH_RESTORE_PER_DAY_MAX * 4));
     } else if (effectiveAmbientTempF < WARMTH_COMFORT_F) {
       const coldFactor = (WARMTH_COMFORT_F - effectiveAmbientTempF) / WARMTH_COMFORT_F;
-      const drainMult  = weatherEffects?.warmthDrainMult ?? 1;
+      const drainMult  = (weatherEffects?.warmthDrainMult ?? 1) * chill;
       stats.warmth = Math.max(0, stats.warmth - gameDays * coldFactor * WARMTH_DRAIN_PER_DAY_MAX * drainMult);
     } else {
       const warmFactor = Math.min(1, (effectiveAmbientTempF - WARMTH_COMFORT_F) / 35);
@@ -217,9 +223,12 @@ export function updateStats(
         stats.health - gameDays * HEALTH_DRAIN_NO_ENERGY_PER_DAY,
       );
 
-    // Health recovers while you have energy left; resting in a shelter speeds it.
+    const starvation = hungerHealthLoss(stats.hunger);
+    stats.health = Math.max(0, stats.health - gameDays * starvation);
+
+    // Health recovers while you have energy left and aren't hungry; resting in a shelter speeds it.
     const shelterRestBonus = (warming === 'shelter' && stats.activeAction?.id === 'rest') ? 3 : 1;
-    if (stats.energy > 0 && stats.health > 0 && stats.health < 100) {
+    if (!starvation && stats.energy > 0 && stats.health > 0 && stats.health < 100) {
       stats.health = Math.min(100, stats.health + gameDays * HEALTH_REGEN_PER_DAY * shelterRestBonus);
     }
 
@@ -227,7 +236,7 @@ export function updateStats(
       stats.activeAction.progressDays += gameDays;
 
       if (stats.activeAction.id === 'rest') {
-        stats.energy = Math.min(100, stats.energy + gameDays * REST_ENERGY_GAIN_PER_DAY * (stats.activeAction.energyMultiplier ?? 1));
+        stats.energy = Math.min(100, stats.energy + gameDays * REST_ENERGY_GAIN_PER_DAY * (stats.activeAction.energyMultiplier ?? 1) * (1 - WEAKNESS.poorSleep * weak));
 
         if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
           stats.daysTraveledSinceRest = 0; // any completed rest clears fatigue

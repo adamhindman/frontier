@@ -11,7 +11,7 @@ npm run shot       # screenshots (needs `npm run dev -- --port 5199`; see script
 
 ## What this is
 
-A browser first-person expedition game (Three.js, Vite, TypeScript). The player crosses a procedurally generated, infinite continent, following letters of directions from ruin to ruin towards an ancient capital, while staying rested and warm. The page is `index.html`, and the game is in `src/fp/`. The world is the same for the same seed. Most of it is recomputed rather than saved, so changing terrain, the landmark library or the planner changes games already in progress.
+A browser first-person expedition game (Three.js, Vite, TypeScript). The player crosses a procedurally generated, infinite continent, following letters of directions from ruin to ruin towards an ancient capital, while staying rested, warm and fed. The page is `index.html`, and the game is in `src/fp/`. The world is the same for the same seed. Most of it is recomputed rather than saved, so changing terrain, the landmark library or the planner changes games already in progress.
 
 - **Tile space**: horizontal units, Y southward. A tile is `METRES_PER_TILE` (6) metres. Heights are in metres, with sea level at 0. Some names still say "tile" from an old 2D version.
 - `src/`: DOM-free, unit-tested rules. Noise fields, biomes (to add a property, extend `BiomeProperties` and fill in every entry), player stats, survival, weather, ruin placement and names, quests, and `worldQueries.ts`.
@@ -39,6 +39,7 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 - `rifle.ts` (handling, `rifleTuning`), `rifleModel.ts` (the model, drawn by its own camera on layer 1, over the world), `gunsmoke.ts` and `animalHits.ts`: hunting. `fireRifle()` in `main.ts` finds what the ball strikes. Hits are tested against the animal's model as posed, so `posed()` in `animalHits.ts` must match the shader in `animalModels.ts`. `WOUNDS` in `herds.ts` says what each hit does; a wounded animal becomes a herd of its own, and kills aren't saved. Any new light in the scene must be there before `rifleView.lightWith()`.
 - `harvest.ts`: what each animal gives (`HARVEST`; a new animal needs an entry) as `meat` and `pelts` in the pack, not told apart by species, and how long it takes. `expedition.ts` times it (`startHarvest`), `harvest()` in `main.ts` starts it when you click a carcass, and `remains.ts` draws the bones and blood left. Remains aren't saved.
 - `cooking.ts`: steaks on the flat stone in a campfire's ring, raw, then cooked, then burnt, on the game's clock (so resting burns them). Clicking the stone lays one, if you have meat; clicking a steak takes it. They're kept in their `Campfire` in `expedition.ts`, so they're saved. When the fire goes out or you leave it, `onStoneCleared` puts all but the burnt back in the pack. `steakModel.ts` has the stone and steak, and `campfires.ts` draws and picks them.
+- `../hunger.ts`: hunger, as hours since you were full (`stats.hunger`), its stages, what weakness does (`WEAKNESS`) and what a steak is worth. It has no meter: `Stomach` says when your stomach rumbles or growls (`sound.stomach`). `eat()` in `main.ts` (E) eats cooked meat. Conditions such as wet, hungry and starving are icons in the vitals panel (`showConditions` in `hud.ts`).
 - `trees.ts`, `grass.ts`, `debris.ts`: ground cover. Nothing here is saved.
 - `environment.ts`: the sky (`SKY_KEYS`, `skyAt()`), and the ground and plant materials. `sound.ts`: all sound, synthesised with Web Audio.
 - `renown.ts`: the score. Finds (landmarks, lone peaks (off the route only if snow-capped), large lakes, ruins, the capital) are sighted through the spyglass for part of their worth, and discovered up close for the rest, and named then. `naturalFinds.ts` finds peaks and lakes anywhere. Wired up in `main.ts` (`sightFinds`, `findUnder`, `creditPlace`).
@@ -46,4 +47,4 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 
 ## Not built yet
 
-Bears, eating, using pelts, blood trails, shooting birds, finding more cartridges, settlements, rivals, structures other than camps and canoes, and the robot and coil artifacts. Possible later for roads: faster going on them, and one to the capital.
+Bears, using pelts, blood trails, shooting birds, finding more cartridges, settlements, rivals, structures other than camps and canoes, and the robot and coil artifacts. Possible later for roads: faster going on them, and one to the capital.

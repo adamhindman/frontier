@@ -394,6 +394,34 @@ describe('Expedition', () => {
     });
   });
 
+  describe('hunger', () => {
+    it('is heard, put off by eating, and saved', () => {
+      const e = create(10), heard: string[] = [];
+      e.onStomach = n => heard.push(n);
+      e.stats.hunger = 24;
+      run(e, plains, 10);
+      expect(heard).toEqual(['growl']);
+      expect(e.eat()).toBeNull();
+      expect(e.stats.hunger).toBeCloseTo(12.4, 1);
+      expect(new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave()))).stats.hunger).toBe(e.stats.hunger);
+    });
+
+    it('refuses food you don’t need, or while your hands are busy', () => {
+      const e = create(10);
+      expect(e.eat()).toMatch(/not hungry/);
+      e.stats.hunger = 30;
+      e.startRest(plains.x, plains.y);
+      expect(e.eat()).toMatch(/busy/);
+      expect(e.stats.hunger).toBe(30);
+    });
+
+    it('starts full in a save from before there was hunger', () => {
+      const save = JSON.parse(JSON.stringify(create().toSave()));
+      delete save.stats.hunger;
+      expect(new Expedition(terrain, save).stats.hunger).toBe(0);
+    });
+  });
+
   describe('harvesting', () => {
     const kill = (kind = 'doe') => ({ kind, harvested: 0 });
     const start = (hour = 10) => {

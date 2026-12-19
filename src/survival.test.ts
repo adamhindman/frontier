@@ -31,6 +31,14 @@ describe('getTravel', () => {
     expect(land.effectiveBiome.energyDrainPerTile).toBeCloseTo(BIOMES.plains.energyDrainPerTile * 2.75);
   });
 
+  it('slows and tires the starved on foot, but not in a canoe', () => {
+    const starved = { ...light(), hunger: 100 };
+    const t = getTravel(starved, 'plains', calm, { slopeMult: 1 });
+    expect(t.speed).toBeCloseTo(0.75);
+    expect(t.effectiveBiome.energyDrainPerTile).toBeCloseTo(BIOMES.plains.energyDrainPerTile * 1.5);
+    expect(getTravel({ ...starved, canoes: 1 }, 'shallow_water', calm, { slopeMult: 1 }).speed).toBe(1.5);
+  });
+
   it('slows in blizzards and when deep wading', () => {
     expect(getTravel(light(), 'plains', getWeatherEffects(weather('blizzard', 3)), { slopeMult: 1 }).speed).toBeCloseTo(0.3);
     expect(getTravel(light(), 'shallow_water', calm, { slopeMult: 1, deepWading: true }).speed)

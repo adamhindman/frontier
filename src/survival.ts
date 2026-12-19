@@ -2,6 +2,7 @@
 // Three.js, no module state.
 
 import { BIOMES, type Biome, type BiomeProperties } from './biomes';
+import { weakness, WEAKNESS } from './hunger';
 import { isDaylight, type ActiveAction, type PlayerStats } from './playerStats';
 import type { WeatherEffects, WeatherEvent } from './weather';
 
@@ -23,9 +24,10 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
   const carryingCanoe = !inWater && stats.canoes > 0;
 
   const nightBootsMult = stats.nightBoots > 0 && !isDaylight(stats.daysTraveled) && !usingCanoe ? 1.5 : 1;
+  const weak = weakness(stats.hunger); // it tells on your legs, not in a canoe
 
   const speed =
-    (usingCanoe ? 1.5 : props.speedMultiplier * (carryingCanoe ? 0.45 : 1)) *
+    (usingCanoe ? 1.5 : props.speedMultiplier * (carryingCanoe ? 0.45 : 1) * (1 - WEAKNESS.slower * weak)) *
     weather.moveMult *
     nightBootsMult *
     opts.slopeMult *
@@ -35,7 +37,7 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
   const slopeEnergyMult = inWater ? 1 : Math.max(1, 2 - opts.slopeMult);
   const energyDrainPerTile = usingCanoe
     ? 0.1
-    : props.energyDrainPerTile * (carryingCanoe ? 2.75 : 1) * slopeEnergyMult;
+    : props.energyDrainPerTile * (carryingCanoe ? 2.75 : 1) * slopeEnergyMult * (1 + WEAKNESS.effort * weak);
   const effectiveBiome: BiomeProperties = { ...props, energyDrainPerTile };
 
   return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, nightBootsMult };

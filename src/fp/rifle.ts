@@ -14,7 +14,12 @@ const AIM = 0.35;    // seconds from your side to your eye
 const RECOIL = 0.45; // seconds after a shot that it stays at your eye
 
 // How steady you are, for how much the aim wanders.
-export interface Steadiness { winded: number; tired: boolean; moving: number } // 0 to 1, and as a share of a walk
+export interface Steadiness {
+  winded: number; // 0 to 1
+  tired: boolean;
+  weak: number;   // from hunger, 0 to 1
+  moving: number; // as a share of a walk
+}
 
 export type RifleSound = 'ram' | 'cock';
 
@@ -81,8 +86,8 @@ export class Rifle {
   }
 
   // Where the aim wanders to at `time` seconds, in radians: [left, up].
-  wander(time: number, { winded, tired, moving }: Steadiness): [number, number] {
-    const size = 0.0011 * rifleTuning.sway * this.aimed * (1 + 4 * winded + (tired ? 1.5 : 0) + 3 * moving);
+  wander(time: number, { winded, tired, weak, moving }: Steadiness): [number, number] {
+    const size = 0.0011 * rifleTuning.sway * this.aimed * (1 + 4 * winded + (tired ? 1.5 : 0) + 3 * weak + 3 * moving);
     return [size * (Math.sin(time * 0.9) + 0.5 * Math.sin(time * 2.1 + 1)), size * (Math.sin(time * 1.3 + 2) + 0.4 * Math.sin(time * 2.9))];
   }
 }

@@ -16,13 +16,15 @@
 // birds:duck, goose, crow, sparrow) `away` (70) metres from a flock, on land.
 // rifle starts with it in your hands. kill lays the nearest animal dead just in
 // front of you, to harvest; with near=herd:bison, say, a bison. meat=5 puts
-// that much in your pack, to cook.
+// that much in your pack, to cook, and cooked=3 that much ready to eat.
+// hungry=30 starts you that many hours from your last full meal (see hunger.ts).
 // To see every landmark, open landmarks.html.
 
 import './fonts';
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
+import { weakness } from '../hunger';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { getSeasonLabel } from '../weather';
@@ -147,6 +149,7 @@ const CANOE_TREE_REACH = 50; // metres
 expedition.treesNear = (x, y) => settings.trees ? trees.countNear(x, y, CANOE_TREE_REACH / settings.metresPerTile) : null;
 if (params.has('day')) expedition.stats.daysTraveled = num('day', 0) + expedition.hour / 24;
 if (params.has('hour')) expedition.hour = num('hour', 9);
+if (params.has('hungry')) expedition.stats.hunger = num('hungry', 24);
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();
 const campModel = new CampModel();
@@ -205,7 +208,7 @@ const sketch = new Sketch(save?.sketch);
 const renown = new Renown(save?.renown);
 const inventory = new Inventory(save?.inventory);
 inventory.add('cartridges', Math.max(0, STARTING_GEAR.cartridges! - inventory.count('cartridges'))); // for now, filled up each time you load the game
-if (params.has('meat')) inventory.add('meat', Number(params.get('meat')) || 1);
+for (const item of ['meat', 'cooked'] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
@@ -515,6 +518,7 @@ function act(code: string) {
   if (code === 'KeyK') { toggleMouseLook(); return; }
   if (code === 'KeyI') { hud.togglePack(); syncMouse(); return; }
   if (code === 'Digit1') { handleRifle(); return; }
+  if (code === 'KeyE') { eat(); return; }
   const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
@@ -852,6 +856,22 @@ expedition.onStoneCleared = ({ raw, cooked }) => {
   inventory.add('meat', raw);
   inventory.add('cooked', cooked);
   persist();
+};
+
+// Eats a cooked steak from your pack, on the move if you like.
+function eat() {
+  if (player.fly) return;
+  const refusal = expedition.eatRefusal() ?? (inventory.has('cooked') ? null
+    : inventory.has('meat') ? 'Your meat is raw. Cook it on the stone by a campfire first.' : 'You’ve nothing to eat.');
+  if (refusal) { hud.say(refusal); return; }
+  inventory.take('cooked');
+  expedition.eat();
+  sound.eat();
+  persist();
+}
+expedition.onStomach = noise => {
+  const seconds = sound.stomach(noise);
+  if (noise === 'growl') hud.nameHunger(seconds);
 };
 
 // Smoke off what's burnt. Returns how loud the rest is cooking, 0 to 1.
@@ -1361,6 +1381,7 @@ gui.add(rifleTuning, 'sway', 0, 4, 0.1).name('rifle sway');
 gui.add(rifleTuning, 'fov', 25, 70, 1).name('rifle aim view (°)');
 gui.add(settings, 'viewDistance', 800, 8000, 100).name('view distance (m)').onFinishChange(applyScale);
 gui.add(expedition, 'hour', 0, 23.75, 0.25).name('hour of day').decimals(2).listen();
+gui.add(expedition.stats, 'hunger', 0, 96, 1).name('hours since full').decimals(0).listen();
 gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain', 'thunderstorm', 'blizzard'].flatMap(w => [1, 2, 3].map(i => w + i))])
   .onChange(applyWeatherSetting);
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
@@ -1719,7 +1740,7 @@ function tick(now: number) {
   }
   if (rifle.raised > 0) {
     const [left, up] = rifle.wander(clock, {
-      winded, tired: expedition.stats.energy < 25, moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed),
+      winded, tired: expedition.stats.energy < 25, weak: weakness(expedition.stats.hunger), moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed),
     });
     camera.rotation.y += left;
     camera.rotation.x += up + rifle.kick * 0.03;
@@ -1811,7 +1832,7 @@ function tick(now: number) {
   rifleView.draw(renderer, scene, camera);
   hud.update(now, {
     rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready',
-    x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
+    x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly, paused: isPaused(),
     milesCounted,
     surveying: surveying ? '' : null,
   });

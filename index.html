@@ -25,8 +25,15 @@
       #top { position: absolute; top: 0; left: 0; }
       #clock { font-size: 17px; }
       #vitals { position: absolute; left: 0; bottom: 0; padding: 10px 14px; border-radius: 6px; background: #0006; }
-      #vitals div { display: grid; grid-template-columns: 62px 120px auto; gap: 10px; align-items: center; }
-      #vitals em { font-style: normal; min-width: 96px; }
+      #vitals > div { display: grid; grid-template-columns: 62px 120px 96px; gap: 10px; align-items: center; }
+      #vitals em { font-style: normal; }
+      /* What ails you: icons down the panel's right edge, each named beside it for a while at times. */
+      #conditions { position: absolute; right: 12px; top: 10px; bottom: 10px; display: grid; grid-template-rows: repeat(3, 1fr); align-items: center; }
+      .condition { position: relative; color: #a9d3ee; }
+      .condition.hungry { color: #f1e8d4; }
+      .condition.starving { color: #ff6f4e; }
+      .condition svg { display: block; width: 20px; height: 20px; fill: currentColor; filter: drop-shadow(0 1px 2px #000c); }
+      .condition span { position: absolute; left: calc(100% + 20px); top: 50%; transform: translateY(-50%); padding: 2px 10px; border-radius: 4px; background: #0008; opacity: 0; }
       #vitals .low { color: #ff9d85; }
       #hud i { display: block; height: 6px; border-radius: 3px; background: #fff3; overflow: hidden; }
       #hud b { display: block; height: 100%; background: #f1e8d4; }
@@ -51,8 +58,10 @@
       #journal-tabs button.active { background: #f1e8d4; color: #222; text-shadow: none; }
       #pack { position: absolute; top: 56px; right: 0; width: 340px; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 12px; }
       #pack div { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
-      #pack em { font-style: normal; color: #ffd98a; }
+      #pack em { font-style: normal; color: #ffd98a; justify-self: end; }
       #pack span { opacity: 0.75; }
+      #pack button { padding: 4px 12px; align-self: center; }
+      #pack button span { opacity: 1; }
       #cartridges { position: absolute; right: 0; bottom: 60px; text-align: right; }
       #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
@@ -134,7 +143,7 @@
         <button id="counter" title="Distance walked. Click to start again from zero."><kbd>T</kbd><span id="counter-miles"></span> · reset</button>
         <svg viewBox="-100 -112 200 212"><g id="compass-card"></g><path class="sight" d="M0 -90 L-8 -110 L8 -110 Z"/></svg>
       </div>
-      <div id="vitals"></div>
+      <div id="vitals"><section id="conditions"></section></div>
       <div id="menu">
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
         <button id="rifle-button"><kbd>1</kbd>Rifle</button>

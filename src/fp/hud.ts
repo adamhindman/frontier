@@ -1,6 +1,7 @@
 // First-person HUD: vitals, clock and weather, prompts and messages. Markup and
 // styles live in index.html.
 
+import { hungerStage } from '../hunger';
 import { isDaylight, getWarmthLabel } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
@@ -14,6 +15,11 @@ import { type Renown } from './renown';
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
 const NOTICE = { fadeIn: 0.25, fadeOut: 2 }; // seconds
+const NAMED = 5; // seconds a condition's icon has its name beside it
+const ICONS = {
+  wet: '<path d="M12 2C12 2 5 10.5 5 15a7 7 0 0 0 14 0C19 10.5 12 2 12 2Z"/>',
+  bowl: '<path d="M1.5 10h21c0 5-2.6 8.3-6.5 9.6V22H8v-2.4C4.1 18.3 1.5 15 1.5 10Z"/><ellipse cx="12" cy="8" rx="10.5" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+};
 const CANOE_LABELS: Record<CanoeOption, string> = {
   build: 'Build canoe', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
 };
@@ -23,6 +29,7 @@ export interface HudState {
   headingDeg: number;
   milesCounted: number; // since the counter was last reset
   flying: boolean;
+  paused: boolean;
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
   rifle: 'away' | 'ready' | 'aiming';
 }
@@ -102,6 +109,32 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const health = bar('Health'), energy = bar('Energy'), warmth = bar('Warmth');
 
+  // What ails you, as icons that stack from the top. Wet is named as it comes,
+  // and hunger after each growl: hungerNamedIn is how long until that one ends.
+  let ailing = '', hungerNamedIn: number | null = null;
+  function nameCondition(el: Element, delay = 0) {
+    const span = el.querySelector('span')!;
+    span.getAnimations().forEach(a => a.cancel());
+    span.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: NAMED * 1000, delay: delay * 1000 });
+  }
+  type Condition = [kind: string, icon: keyof typeof ICONS, name: string];
+  function showConditions(now: Condition[]) {
+    const kinds = now.map(([kind]) => kind).join();
+    if (kinds === ailing) return;
+    ailing = kinds;
+    const old = new Map([...$('conditions').children].map(el => [(el as HTMLElement).dataset.kind!, el]));
+    $('conditions').replaceChildren(...now.map(([kind, icon, name]) => {
+      const had = old.get(kind);
+      if (had) return had;
+      const el = document.createElement('div');
+      el.className = `condition ${kind}`;
+      el.dataset.kind = kind;
+      el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}</span>`;
+      if (kind === 'wet') nameCondition(el);
+      return el;
+    }));
+  }
+
   const messages: { el: HTMLElement; until: number }[] = [];
   let updatedAt = -1;
   const labels = new Map<string, HTMLElement>();
@@ -159,11 +192,24 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
+  let packShows = '';
   function fillPack() {
-    $('pack').replaceChildren(...inventory.contents.map(({ item, name, note, count }) => {
+    // Rebuilt only when something changed, or a click on Eat could miss.
+    const { contents } = inventory, refusal = expedition.eatRefusal(), shows = JSON.stringify([contents, refusal]);
+    if (shows === packShows) return;
+    packShows = shows;
+    $('pack').replaceChildren(...contents.map(({ item, name, note, count }) => {
       const el = document.createElement('div');
       // You only ever have the one rifle, so it goes uncounted.
       el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`], ['span', note]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
+      if (item === 'cooked') {
+        const eat = document.createElement('button');
+        eat.innerHTML = '<kbd>E</kbd>Eat';
+        eat.classList.toggle('unavailable', refusal !== null);
+        eat.addEventListener('mousedown', e => e.preventDefault());
+        eat.addEventListener('click', () => controls.act('KeyE'));
+        el.append(eat);
+      }
       return el;
     }));
   }
@@ -209,8 +255,10 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         { opacity: 0 },
       ], total * 1000);
     },
-    // Keeps the notice from running out while the game is paused.
-    holdNotice(on: boolean) { for (const a of $('notice').getAnimations()) if (on) a.pause(); else a.play(); },
+    // Keeps the notice, and the names of conditions, from running out while the game is paused.
+    holdNotice(on: boolean) {
+      for (const a of [$('notice'), $('conditions')].flatMap(el => el.getAnimations({ subtree: true }))) if (on) a.pause(); else a.play();
+    },
 
     update(now: number, s: HudState) {
       while (messages.length && messages[0].until < now) messages.shift()!.el.remove();
@@ -235,7 +283,18 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       updatedAt = now;
       health(stats.health / 100, `${Math.round(stats.health)}`);
       energy(stats.energy / 100, `${Math.round(stats.energy)}`);
-      warmth(stats.warmth / 100, getWarmthLabel(stats.warmth) + (stats.wetPenalty > 0 ? ', wet' : ''));
+      warmth(stats.warmth / 100, getWarmthLabel(stats.warmth));
+      const stage = hungerStage(stats.hunger);
+      const conditions: Condition[] = [];
+      if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
+      if (stage === 'hungry') conditions.push(['hungry', 'bowl', 'Hungry']);
+      if (stage === 'starving') conditions.push(['starving', 'bowl', 'Starving']);
+      if (!s.paused) {
+        showConditions(conditions);
+        const hunger = $('conditions').querySelector('.hungry, .starving');
+        if (hunger && hungerNamedIn !== null) nameCondition(hunger, hungerNamedIn);
+        hungerNamedIn = null;
+      }
 
       const grounded = s.flying ? 'Land first (F).' : null;
       camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
@@ -270,6 +329,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const hurt = Math.max(0, 1 - stats.health / 40), cold = Math.max(0, 1 - stats.warmth / 40);
       $('edges').style.boxShadow = `inset 0 0 18vmin rgba(150,10,10,${hurt * 0.7}), inset 0 0 24vmin rgba(190,220,255,${cold * 0.65})`;
     },
+
+    // Names the hunger icon in so many seconds, once the growl that's starting has ended.
+    nameHunger(seconds: number) { hungerNamedIn = seconds; },
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
     // Whether something that needs the cursor is up.

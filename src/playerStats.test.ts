@@ -131,6 +131,29 @@ describe('updateStats health', () => {
     expect(stats.health).toBeGreaterThan(50);
   });
 
+  it('stops healing and slowly fails when hungry, and faster when starving', () => {
+    const after = (hunger: number) => {
+      const stats = { ...createStats(), health: 50, hunger };
+      updateStats(stats, SECONDS_PER_DAY / 24, 0, plainsBiome);
+      return stats.health - 50;
+    };
+    expect(after(15)).toBeGreaterThan(0);
+    expect(after(30)).toBeCloseTo(-5 / 24);
+    expect(after(60)).toBeCloseTo(-25 / 24);
+  });
+
+  it('takes about six days to starve, waking and sleeping', () => {
+    const stats = createStats();
+    while (stats.health > 0 && stats.daysTraveled < 20) {
+      stats.activeAction = stats.daysTraveled % 1 < 6 / 24 || stats.daysTraveled % 1 > 20 / 24
+        ? { id: 'rest', label: 'Resting', durationDays: 1, progressDays: 0 } : null;
+      updateStats(stats, stats.activeAction ? 1.5 / 24 : SECONDS_PER_DAY / 24, 0, plainsBiome);
+      stats.energy = 100;
+    }
+    expect(stats.daysTraveled - 9 / 24).toBeGreaterThan(5.5);
+    expect(stats.daysTraveled - 9 / 24).toBeLessThan(7);
+  });
+
   it('suffers from exhaustion', () => {
     const stats = createStats();
     stats.daysTraveled = 12 / 24;
