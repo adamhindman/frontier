@@ -869,10 +869,7 @@ function eat() {
   sound.eat();
   persist();
 }
-expedition.onStomach = noise => {
-  const seconds = sound.stomach(noise);
-  if (noise === 'growl') hud.nameHunger(seconds);
-};
+expedition.onStomach = noise => hud.stomachNoise(sound.stomach(noise));
 
 // Smoke off what's burnt. Returns how loud the rest is cooking, 0 to 1.
 function tendSteaks(dt: number): number {

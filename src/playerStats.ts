@@ -226,7 +226,7 @@ export function updateStats(
     const starvation = hungerHealthLoss(stats.hunger);
     stats.health = Math.max(0, stats.health - gameDays * starvation);
 
-    // Health recovers while you have energy left and aren't hungry; resting in a shelter speeds it.
+    // Health recovers while you have energy left and aren't starving; resting in a shelter speeds it.
     const shelterRestBonus = (warming === 'shelter' && stats.activeAction?.id === 'rest') ? 3 : 1;
     if (!starvation && stats.energy > 0 && stats.health > 0 && stats.health < 100) {
       stats.health = Math.min(100, stats.health + gameDays * HEALTH_REGEN_PER_DAY * shelterRestBonus);

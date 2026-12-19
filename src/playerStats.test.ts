@@ -131,7 +131,7 @@ describe('updateStats health', () => {
     expect(stats.health).toBeGreaterThan(50);
   });
 
-  it('stops healing and slowly fails when hungry, and faster when starving', () => {
+  it('stops healing and slowly fails when starving, and faster when wasting', () => {
     const after = (hunger: number) => {
       const stats = { ...createStats(), health: 50, hunger };
       updateStats(stats, SECONDS_PER_DAY / 24, 0, plainsBiome);

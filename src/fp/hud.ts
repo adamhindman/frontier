@@ -109,13 +109,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const health = bar('Health'), energy = bar('Energy'), warmth = bar('Warmth');
 
-  // What ails you, as icons that stack from the top. Wet is named as it comes,
-  // and hunger after each growl: hungerNamedIn is how long until that one ends.
-  let ailing = '', hungerNamedIn: number | null = null;
-  function nameCondition(el: Element, delay = 0) {
+  // What ails you, as icons that stack from the top. Wet is named as it comes.
+  // Hunger waits for your stomach: its icon comes, or turns red, once the first
+  // noise of its stage has ended, and it's named after every noise.
+  const hungerLevel = () => ({ fed: 0, hungry: 1, starving: 2, wasting: 2 })[hungerStage(expedition.stats.hunger)];
+  let ailing = '', hungerShown = hungerLevel();
+  let noiseEndsIn: number | null = null; // seconds, not counting while paused
+  function nameCondition(el: Element) {
     const span = el.querySelector('span')!;
     span.getAnimations().forEach(a => a.cancel());
-    span.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: NAMED * 1000, delay: delay * 1000 });
+    span.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], NAMED * 1000);
   }
   type Condition = [kind: string, icon: keyof typeof ICONS, name: string];
   function showConditions(now: Condition[]) {
@@ -280,20 +283,22 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('compass-card').setAttribute('transform', `rotate(${-s.headingDeg})`);
 
       if (now - updatedAt < 150) return;
+      const passed = (now - updatedAt) / 1000;
       updatedAt = now;
       health(stats.health / 100, `${Math.round(stats.health)}`);
       energy(stats.energy / 100, `${Math.round(stats.energy)}`);
       warmth(stats.warmth / 100, getWarmthLabel(stats.warmth));
-      const stage = hungerStage(stats.hunger);
-      const conditions: Condition[] = [];
-      if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
-      if (stage === 'hungry') conditions.push(['hungry', 'bowl', 'Hungry']);
-      if (stage === 'starving') conditions.push(['starving', 'bowl', 'Starving']);
       if (!s.paused) {
+        const heard = noiseEndsIn !== null && (noiseEndsIn -= passed) <= 0;
+        if (heard) noiseEndsIn = null;
+        hungerShown = heard ? hungerLevel() : Math.min(hungerShown, hungerLevel()); // eating shows at once
+        const conditions: Condition[] = [];
+        if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
+        if (hungerShown === 1) conditions.push(['hungry', 'bowl', 'Hungry']);
+        if (hungerShown === 2) conditions.push(['starving', 'bowl', 'Starving']);
         showConditions(conditions);
         const hunger = $('conditions').querySelector('.hungry, .starving');
-        if (hunger && hungerNamedIn !== null) nameCondition(hunger, hungerNamedIn);
-        hungerNamedIn = null;
+        if (heard && hunger) nameCondition(hunger);
       }
 
       const grounded = s.flying ? 'Land first (F).' : null;
@@ -330,8 +335,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('edges').style.boxShadow = `inset 0 0 18vmin rgba(150,10,10,${hurt * 0.7}), inset 0 0 24vmin rgba(190,220,255,${cold * 0.65})`;
     },
 
-    // Names the hunger icon in so many seconds, once the growl that's starting has ended.
-    nameHunger(seconds: number) { hungerNamedIn = seconds; },
+    // Your stomach has begun a noise this long. When it ends, the hunger icon is brought up to date and named.
+    stomachNoise(seconds: number) { noiseEndsIn = seconds; },
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
     // Whether something that needs the cursor is up.

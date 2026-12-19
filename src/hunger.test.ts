@@ -1,16 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { afterSteak, growHungry, hungerHealthLoss, hungerStage, HUNGRY, PECKISH, STARVING, Stomach, weakness } from './hunger';
+import { afterSteak, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, Stomach, WASTING, weakness } from './hunger';
 
 describe('hunger', () => {
-  it('goes from fed to starving', () => {
-    expect([0, PECKISH, HUNGRY, STARVING, 500].map(hungerStage)).toEqual(['fed', 'peckish', 'hungry', 'starving', 'starving']);
+  it('goes from fed to wasting', () => {
+    expect([0, HUNGRY, STARVING, WASTING, 500].map(hungerStage)).toEqual(['fed', 'hungry', 'starving', 'wasting', 'wasting']);
   });
 
-  it('weakens you only once you are hungry, and then steadily', () => {
-    expect([0, PECKISH, HUNGRY].map(weakness)).toEqual([0, 0, 0]);
-    expect(weakness(STARVING)).toBeCloseTo(0.5);
+  it('weakens you only once you are starving, and then steadily', () => {
+    expect([0, HUNGRY, STARVING].map(weakness)).toEqual([0, 0, 0]);
+    expect(weakness(WASTING)).toBeCloseTo(0.5);
     expect(weakness(500)).toBe(1);
-    expect([PECKISH, HUNGRY, STARVING].map(hungerHealthLoss)).toEqual([0, 5, 25]);
+    expect([HUNGRY, STARVING, WASTING].map(hungerHealthLoss)).toEqual([0, 5, 25]);
   });
 
   it('grows at half the pace while you rest', () => {
@@ -18,10 +18,10 @@ describe('hunger', () => {
     expect(growHungry(0, 1, true)).toBe(12);
   });
 
-  it('is put off half a day by a steak, and the first always ends starving', () => {
+  it('is put off half a day by a steak, and the first always stops you wasting', () => {
     expect(afterSteak(30)).toBe(18);
     expect(afterSteak(5)).toBe(0);
-    expect(hungerStage(afterSteak(500))).toBe('hungry');
+    expect(hungerStage(afterSteak(500))).toBe('starving');
   });
 });
 
@@ -33,37 +33,37 @@ describe('Stomach', () => {
     return heard;
   }
 
-  it('is quiet when fed, rumbles when peckish and growls when hungry', () => {
+  it('is quiet when fed, rumbles when hungry and growls when starving', () => {
     expect(listen(new Stomach(0), 0, 11)).toEqual([]);
     expect(new Set(listen(new Stomach(0), 11, 12))).toEqual(new Set(['rumble']));
-    expect(new Set(listen(new Stomach(HUNGRY), HUNGRY, 40))).toEqual(new Set(['growl']));
+    expect(new Set(listen(new Stomach(STARVING), STARVING, 40))).toEqual(new Set(['growl']));
   });
 
   it('is heard as soon as a stage begins', () => {
-    expect(new Stomach(0).update(PECKISH, 0, 0.1, false)).toBe('rumble');
-    expect(new Stomach(PECKISH).update(HUNGRY, 0, 0.1, false)).toBe('growl');
+    expect(new Stomach(0).update(HUNGRY, 0, 0.1, false)).toBe('rumble');
+    expect(new Stomach(HUNGRY).update(STARVING, 0, 0.1, false)).toBe('growl');
   });
 
   it('announces a new stage soon after another noise, but not over it', () => {
     const s = new Stomach(0);
-    expect(s.update(PECKISH, 0, 0.1, false)).toBe('rumble');
-    expect(s.update(HUNGRY, 0, 1, false)).toBeNull();
-    expect(s.update(HUNGRY, 0, 4, false)).toBe('growl');
+    expect(s.update(HUNGRY, 0, 0.1, false)).toBe('rumble');
+    expect(s.update(STARVING, 0, 1, false)).toBeNull();
+    expect(s.update(STARVING, 0, 4, false)).toBe('growl');
   });
 
   it('keeps until you wake', () => {
     const s = new Stomach(0);
-    expect(listen(s, HUNGRY, 10, true)).toEqual([]);
-    expect(s.update(HUNGRY + 10, 0, 0.1, false)).toBe('growl');
+    expect(listen(s, STARVING, 10, true)).toEqual([]);
+    expect(s.update(STARVING + 10, 0, 0.1, false)).toBe('growl');
   });
 
   it('does not run together when the day speeds by', () => {
-    expect(listen(new Stomach(HUNGRY - 1), HUNGRY, 8, false, 1.25).length).toBe(1); // 10 seconds
+    expect(listen(new Stomach(STARVING - 1), STARVING, 8, false, 1.25).length).toBe(1); // 10 seconds
   });
 
   it('falls quiet once you have eaten', () => {
-    const s = new Stomach(HUNGRY);
-    listen(s, HUNGRY, 5);
+    const s = new Stomach(STARVING);
+    listen(s, STARVING, 5);
     expect(listen(s, 0, 11)).toEqual([]);
   });
 });
