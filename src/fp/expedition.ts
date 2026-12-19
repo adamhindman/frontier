@@ -12,6 +12,8 @@ import {
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
 import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, type WeatherEvent } from '../weather';
+import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
+import { HARVEST, type Carcass } from './harvest';
 import type { Terrain } from './terrain';
 
 // Real seconds per game day. playerStats.ts counts 120; on foot that would put
@@ -24,6 +26,7 @@ const REST_PACE = 0.35;
 // Building a canoe is a day's work, but you watch it go by like a rest.
 const CANOE_SECONDS = 10; // real seconds for a whole canoe
 const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking a mile and a half
+const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour it takes
 const TOO_TIRED = 10;     // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
@@ -50,10 +53,12 @@ export interface Campfire {
   litDays: number | null;    // game days since lit; null while being built
   burnDays: number;
   on?: Ashes;                // while being built, the old fire it's built on, back if you stop
+  turned?: number;           // which way from the middle its flat stone lies, in radians from east to south
+  steaks?: Steak[];          // cooking on the stone
 }
 
 // What's left of a campfire put out or burned out: cold, charred wood. In tiles.
-export interface Ashes { x: number; y: number }
+export interface Ashes { x: number; y: number; turned?: number }
 const MOST_ASHES = 100;      // the oldest are forgotten after this many
 const RELIGHT = 0.5;         // tiles, 3 m: a new fire this near where an old one burned is built in its place
 
@@ -97,12 +102,19 @@ export class Expedition {
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
   private actionOrigin = { x: 0, y: 0 };
   private building: Canoe | null = null;
+  private harvesting: Carcass | null = null;
 
   // Trees standing within reach of (x, y), for building a canoe. Set by the
   // game; without it, or when it returns null, the biome's timber decides.
   treesNear: ((x: number, y: number) => number | null) | null = null;
   // Whether you stand on stonework here, such as a ford, dry above any water.
   dryFooting: ((x: number, y: number) => boolean) | null = null;
+
+  // Called when an animal has been harvested.
+  onHarvested: ((carcass: Carcass) => void) | null = null;
+  // Called when you take up what was cooking, because its fire is out or
+  // you've left it. Burnt steaks are left behind.
+  onStoneCleared: ((left: { raw: number; cooked: number }) => void) | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -226,7 +238,9 @@ export class Expedition {
     this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
     this.camp = { ...layout, fire: fireDays === null ? null : { x: fx, y: fy }, made: false };
     if (fireDays === null) return null;
-    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, ...(on ? { on } : {}) });
+    // Its flat stone is on your side, or where the old fire's was.
+    const turned = on ? on.turned : Math.atan2(y - fy, x - fx);
+    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, ...(on ? { on } : {}) });
     if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
@@ -242,20 +256,66 @@ export class Expedition {
 
   private goOut(fire: Campfire): boolean {
     if (fire.litDays === null || !this.fires.includes(fire)) return false;
+    this.clearStone(fire);
     this.fires = this.fires.filter(f => f !== fire);
-    this.ashes = [...this.ashes, { x: fire.x, y: fire.y }].slice(-MOST_ASHES);
+    this.ashes = [...this.ashes, { x: fire.x, y: fire.y, turned: fire.turned }].slice(-MOST_ASHES);
     return true;
+  }
+
+  // ── Cooking ──
+
+  cookRefusal(fire: Campfire): string | null {
+    if (fire.litDays === null || !this.fires.includes(fire)) return 'There’s no fire here to cook on.';
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (this.action) return 'Your hands are busy.';
+    return freePlace(fire.steaks ?? []) === null ? 'There’s no more room on the stone.' : null;
+  }
+
+  // Lays a raw steak on a fire's stone, as near as there's room to the place wanted.
+  cook(fire: Campfire, place = 0): string | null {
+    const refusal = this.cookRefusal(fire);
+    if (refusal) return refusal;
+    const steaks = fire.steaks ?? [];
+    fire.steaks = [...steaks, { place: freePlace(steaks, place)!, days: 0 }];
+    return null;
+  }
+
+  // Takes a steak off the stone, and says how it was done. Raw, it stays there.
+  // Null if it's already gone: it's still drawn until the next frame.
+  takeSteak(fire: Campfire, steak: Steak): Doneness | null {
+    if (!fire.steaks?.includes(steak)) return null;
+    const done = doneness(steak);
+    if (done !== 'raw') fire.steaks = fire.steaks?.filter(s => s !== steak);
+    return done;
+  }
+
+  private clearStone(fire: Campfire) {
+    if (!fire.steaks?.length) return;
+    const count = (d: Doneness) => fire.steaks!.filter(s => doneness(s) === d).length;
+    const left = { raw: count('raw'), cooked: count('cooked') };
+    fire.steaks = [];
+    this.onStoneCleared?.(left);
+  }
+
+  // Time passing at the fires.
+  private burn(days: number) {
+    for (const f of this.fires) {
+      if (f.litDays === null) continue;
+      f.litDays += days;
+      for (const s of f.steaks ?? []) s.days += days;
+    }
   }
 
   // A river swept you under, and you come round on its bank some time later.
   sweepUnder() {
     this.cancelAction();
+    for (const f of this.fires) this.clearStone(f);
     const { stats } = this, days = SWEPT.hours / 24;
     stats.health = lose(stats.health, SWEPT.health);
     stats.warmth = lose(stats.warmth, SWEPT.warmth);
     stats.wetPenalty = WET_PENALTY_SOAKED;
     stats.daysTraveled += days;
-    for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
+    this.burn(days);
   }
 
   // Surveying stops the clock.
@@ -349,8 +409,23 @@ export class Expedition {
     this.canoes.push({ x, y, heading, built: 1 });
   }
 
+  // ── Harvesting ──
+
+  // Sets to work on an animal you've killed, or takes it up again.
+  startHarvest(x: number, y: number, carcass: Carcass): string | null {
+    if (this.harvesting === carcass) return null;
+    const refusal = this.hasCanoe ? 'You need both hands for the canoe.' : this.unfitToWork(x, y);
+    if (refusal) return refusal;
+    const days = HARVEST[carcass.kind].hours / 24;
+    this.begin(x, y, { id: 'harvest', label: 'Harvesting', durationDays: days, progressDays: carcass.harvested * days });
+    this.harvesting = carcass;
+    return null;
+  }
+
   cancelAction() {
     const work = this.stats.activeAction;
+    if (work?.id === 'harvest' && this.harvesting) this.harvesting.harvested = Math.min(1, work.progressDays / work.durationDays);
+    this.harvesting = null;
     if (work?.id === 'build_canoe' && this.building) {
       this.building.built = Math.min(1, work.progressDays / work.durationDays);
     }
@@ -397,12 +472,13 @@ export class Expedition {
     if (stats.activeAction && Math.hypot(x - this.actionOrigin.x, y - this.actionOrigin.y) > 0.25) this.cancelAction();
 
     if (this.camp?.made && !this.isInCamp(x, y)) this.camp = null;
+    for (const f of this.fires) if (Math.hypot(f.x - x, f.y - y) > STONE_LEFT) this.clearStone(f);
 
     if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
       this.cancelAction();
       messages.push('Too cold to sleep. You wake up freezing.');
     }
-    const unfit = stats.activeAction?.id === 'build_canoe' ? this.unfitToWork(x, y) : null;
+    const unfit = stats.activeAction?.id === 'build_canoe' || stats.activeAction?.id === 'harvest' ? this.unfitToWork(x, y) : null;
     if (unfit) {
       this.cancelAction();
       messages.push(unfit.replace(' to work.', ' to keep working.'));
@@ -417,10 +493,12 @@ export class Expedition {
     const before = stats.activeAction;
     const startDays = stats.daysTraveled;
     // updateStats() converts real time using its own day length, except while
-    // resting, when it sets its own pace, and building a canoe, when the day
-    // speeds by.
+    // resting, when it sets its own pace, and building a canoe or harvesting,
+    // when the day speeds by.
+    const harvest = before?.id === 'harvest' && this.harvesting ? HARVEST[this.harvesting.kind] : null;
     const ruleDelta = before?.id === 'rest' ? dt * REST_PACE
       : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
+      : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     updateStats(
       stats, ruleDelta, tilesMoved, biome, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
@@ -429,7 +507,8 @@ export class Expedition {
 
     const days = stats.daysTraveled - startDays;
     if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
-    for (const f of this.fires) if (f.litDays !== null) f.litDays += days;
+    if (harvest) stats.energy = Math.max(0, stats.energy - days * 24 * HARVEST_ENERGY);
+    this.burn(days);
     // Fires burn out quietly, and the camp stays.
     for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.goOut(f);
 
@@ -440,6 +519,11 @@ export class Expedition {
           ? 'The canoe is finished. Press B to carry it.'
           : 'It’s too dark to work. The canoe will wait for morning.');
         this.building = null;
+      } else if (before.id === 'harvest' && this.harvesting) {
+        const carcass = this.harvesting;
+        this.harvesting = null;
+        carcass.harvested = 1;
+        this.onHarvested?.(carcass);
       } else if (before.id === 'build_campfire') {
         for (const f of this.fires) { f.litDays ??= 0; delete f.on; }
         if (this.camp) this.camp.made = true;

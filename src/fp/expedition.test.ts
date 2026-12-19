@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
+import { HARVEST } from './harvest';
 import { createTerrain } from './terrain';
 import type { WeatherEvent, WeatherType } from '../weather';
 
@@ -57,7 +58,7 @@ describe('Expedition', () => {
     e.fires[0].burnDays = 0;
     expect(run(e, plains, 0.1)).not.toContain('A campfire has burned out.');
     expect(e.fires).toHaveLength(0);
-    expect(e.ashes).toEqual([fire]);
+    expect(e.ashes).toMatchObject([fire]);
     expect(e.isInCamp(plains.x, plains.y)).toBe(true); // the bed is still there
   });
 
@@ -124,7 +125,7 @@ describe('Expedition', () => {
     expect(e.douse(fire)).toBe(false);
     expect(e.fires).toHaveLength(0);
     expect(e.isByFire(plains.x, plains.y)).toBe(false);
-    expect(e.ashes).toEqual([{ x: fire.x, y: fire.y }]);
+    expect(e.ashes).toEqual([{ x: fire.x, y: fire.y, turned: fire.turned }]);
     const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
     expect(loaded.ashes).toEqual(e.ashes);
     camp(loaded, plains);
@@ -390,6 +391,55 @@ describe('Expedition', () => {
       const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
       expect(loaded.canoes).toEqual(e.canoes);
       expect(loaded.hasCanoe).toBe(true);
+    });
+  });
+
+  describe('harvesting', () => {
+    const kill = (kind = 'doe') => ({ kind, harvested: 0 });
+    const start = (hour = 10) => {
+      const e = create(hour), done: unknown[] = [];
+      e.onHarvested = c => done.push(c);
+      return { e, done };
+    };
+
+    it('takes time and effort, longer for a bigger animal, by day or night', () => {
+      const took = (kind: string, hour: number) => {
+        const { e, done } = start(hour), carcass = kill(kind), before = e.stats.daysTraveled, energy = e.stats.energy;
+        expect(e.startHarvest(plains.x, plains.y, carcass)).toBeNull();
+        let seconds = 0;
+        run(e, plains, 60, () => { seconds += 0.05; return done.length > 0; });
+        expect(done).toEqual([carcass]);
+        expect([carcass.harvested, e.action]).toEqual([1, null]);
+        expect((e.stats.daysTraveled - before) * 24).toBeCloseTo(HARVEST[kind].hours, 1);
+        expect(e.stats.energy).toBeLessThan(energy);
+        return seconds;
+      };
+      expect(took('bison', 10)).toBeGreaterThan(took('rabbit', 10) * 3);
+      expect(took('doe', 23)).toBeCloseTo(HARVEST.doe.seconds, 0);
+    });
+
+    it('is broken off by walking away, and taken up where you left it', () => {
+      const { e, done } = start(), carcass = kill(), half = HARVEST.doe.seconds / 2;
+      e.startHarvest(plains.x, plains.y, carcass);
+      run(e, plains, half);
+      run(e, { x: plains.x + 1, y: plains.y }, 0.1);
+      expect(e.action).toBeNull();
+      expect(carcass.harvested).toBeCloseTo(0.5, 1);
+      run(e, plains, 20);
+      expect(done).toEqual([]);
+      e.startHarvest(plains.x, plains.y, carcass);
+      run(e, plains, half + 0.5);
+      expect(done).toEqual([carcass]);
+    });
+
+    it('is refused when you’re worn out or carrying a canoe', () => {
+      const { e } = start();
+      e.stats.energy = 5;
+      expect(e.startHarvest(plains.x, plains.y, kill())).toMatch(/tired/);
+      e.stats.energy = 80;
+      e.stats.canoes = 1;
+      expect(e.startHarvest(plains.x, plains.y, kill())).toMatch(/canoe/);
+      expect(e.action).toBeNull();
     });
   });
 });

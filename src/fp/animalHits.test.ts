@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import type { Biome } from '../biomes';
-import { hitAnimal } from './animalHits';
+import { fallenUnder, hitAnimal, middleOf } from './animalHits';
 import { HERDS, Herds, WOUNDS, type Animal, type Herd, type HerdTerrain } from './herds';
 import { Solids } from './solids';
 
@@ -135,5 +135,22 @@ describe('animals that are shot at', () => {
     while (herd.animals.length) herds.wound(herd, herd.animals[0], 'heart', 0, -1, x, z);
     pass(herds, x, z, 5);
     expect([herd.animals.length, herd.fallen.length, herds.live.get(herd.plan.id)]).toEqual([0, all, herd]);
+  });
+
+  it('can be picked out once they’ve come to rest, and taken away', () => {
+    for (const kind of Object.keys(HERDS)) {
+      const { herds, herd, a, x, z } = herdOf(kind);
+      const look = (far: number) => {
+        const at = middleOf(a), from = new THREE.Vector3(at.x, at.y + 1.6, at.z + 1.5);
+        return fallenUnder(herds.live.values(), from, at.clone().sub(from).normalize(), far);
+      };
+      expect(look(3.5), kind).toBeNull(); // alive
+      herds.wound(herd, a, 'head', 0, -1, x, z);
+      expect(look(3.5), kind).toBeNull(); // still falling
+      pass(herds, x, z, 4);
+      expect(look(3.5), kind).toBe(a);
+      expect(look(0.5), kind).toBeNull();
+      expect([herds.take(a), herds.take(a), herd.fallen.length, look(3.5)]).toEqual([true, false, 0, null]);
+    }
   });
 });

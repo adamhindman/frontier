@@ -22,6 +22,7 @@ export interface Surroundings {
   still: number;      // lake water nearby
   surf: number;       // the sea nearby
   fire: number;       // a lit campfire nearby
+  frying: number;     // meat on its stone
   hour: number;
   tempF: number;
   wooded: number;     // trees about, for birdsong
@@ -117,6 +118,7 @@ export class Sound {
     this.bed('downpour', 'lowpass', 900, 0.5, this.pink);  // heavy rain's roar
     this.bed('fire', 'lowpass', 320, 0.6, this.pink);        // the flames' soft roar
     this.bed('sizzle', 'bandpass', 2600, 0.8, this.pink);    // sap hissing in the wood
+    this.bed('frying', 'highpass', 3800, 0.5);
   }
 
   private bed(name: string, type: BiquadFilterType, frequency: number, Q: number, buffer = this.noise) {
@@ -302,6 +304,15 @@ export class Sound {
     this.burst(t, 2.2, 'highpass', 2600, 0.16, { attack: 0.05, sweepTo: 5000 });
     this.burst(t, 0.7, 'bandpass', 900, 0.12, { attack: 0.04, sweepTo: 400 });
     for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
+  }
+
+  // Raw meat laid on hot stone.
+  sear() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.07, 'lowpass', 500, 0.2);
+    this.burst(t + 0.03, 1.3, 'highpass', 3600, 0.08, { attack: 0.06 });
   }
 
   // The rifle fired: the snap of the lock, the crack and boom of the charge,
@@ -621,6 +632,12 @@ export class Sound {
     this.fade('fire', s.fire * 0.06 * (1 + 0.35 * this.flicker), 0.12);
     this.beds.get('fire')!.filter.frequency.setTargetAtTime(280 + 90 * this.flicker, now, 0.15);
     this.fade('sizzle', s.fire * 0.06 * (1 + 0.5 * Math.sin(now * 0.37) * Math.sin(now * 1.3)), 0.5);
+
+    // Meat on the stone: a thin, wavering sizzle, with spits of fat.
+    this.fade('frying', s.frying * 0.018 * (1 + 0.3 * Math.sin(now * 2.3) * Math.sin(now * 0.9)), 0.25);
+    if (Math.random() < s.frying * 9 * dt) {
+      this.burst(now + Math.random() * dt, rand(0.01, 0.04), 'highpass', rand(3000, 6500), s.frying * rand(0.02, 0.07), { pan: rand(-0.2, 0.2) });
+    }
 
     // Thunder, a moment after each flash.
     if (s.storm && s.flash > 0.5 && this.lastFlash <= 0.5) {

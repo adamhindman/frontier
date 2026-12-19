@@ -1,6 +1,6 @@
 // Powder smoke: a bank of white puffs thrown out of the muzzle, which slow,
 // swell, and hang in the air before they drift off and thin out. Also the
-// flash, and the dirt a ball kicks up. All are soft round sprites, drawn as
+// flash, the dirt a ball kicks up, and the smoke off burnt meat. All are soft round sprites, drawn as
 // instances of one quad facing the camera.
 
 import * as THREE from 'three';
@@ -107,6 +107,15 @@ export class Gunsmoke {
       const v = dir.clone().multiplyScalar(-rand(0.2, 1.2)).add(new THREE.Vector3(rand(-1, 1), rand(0.6, 3.4), rand(-1, 1))).multiplyScalar(size);
       this.add({ at: at.clone(), v, life: rand(0.5, 1.3), from: 0.05 * size, to: rand(0.2, 0.5) * size, swell: 4, alpha: 0.5, drag: 2.5, weight: 3 * size, tint });
     }
+  }
+
+  // A wisp of dark smoke off something burning.
+  wisp(at: THREE.Vector3) {
+    const grey = rand(0.25, 0.4);
+    this.add({
+      at: at.clone().add(new THREE.Vector3(rand(-0.05, 0.05), 0.03, rand(-0.05, 0.05))), v: new THREE.Vector3(rand(-0.05, 0.05), rand(0.5, 0.8), rand(-0.05, 0.05)),
+      life: rand(1.2, 2.2), from: 0.025, to: rand(0.12, 0.22), swell: 1.2, alpha: 0.4, drag: 0.9, tint: [grey, grey, grey],
+    });
   }
 
   // Every frame. wind: 0 to 1 and more; daylight: 0 to 1.

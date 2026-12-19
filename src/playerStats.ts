@@ -241,8 +241,8 @@ export function updateStats(
             stats.activeAction = null;
           }
         }
-      } else if (stats.activeAction.id === 'build_campfire') {
-        // Campfire can be built at night.
+      } else if (stats.activeAction.id === 'build_campfire' || stats.activeAction.id === 'harvest') {
+        // These can be done at night.
         if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
           stats.activeAction = null;
         }

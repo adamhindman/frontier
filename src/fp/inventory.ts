@@ -5,6 +5,9 @@
 export const ITEMS = {
   rifle: { name: 'Flintlock rifle', note: 'Long in the barrel, true, and slow to load.' },
   cartridges: { name: 'Cartridges', note: 'Powder and ball, twisted up in paper. One to a shot.' },
+  meat: { name: 'Meat', note: 'Raw, from what you’ve hunted.' },
+  cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire.' },
+  pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up.' },
 } as const;
 export type Item = keyof typeof ITEMS;
 

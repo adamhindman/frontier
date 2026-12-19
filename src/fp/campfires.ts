@@ -1,19 +1,23 @@
-// Campfire models: a ring of stones, stacked logs and shader flames; and, once
-// put out, charred ends of logs fallen in on a bed of ash. One shared
+// Campfire models: a ring of stones, one of them flat-topped for cooking on,
+// stacked logs and shader flames; and, once put out, charred ends of logs
+// fallen in on a bed of ash. Also the steaks on the flat stone. One shared
 // point light follows the nearest lit fire, because adding a light per fire
 // would force every material to recompile.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Steak } from './cooking';
 import type { Ashes, Campfire } from './expedition';
+import { FLAT_STONE, placeNearest, SteakModel, STONE_BOX } from './steakModel';
 
 const LOGS = mergeGeometries(Array.from({ length: 6 }, (_, i) =>
   new THREE.CylinderGeometry(0.045, 0.06, 0.75, 6)
     .translate(0, 0.3, 0).rotateZ(0.75).translate(0.36, 0, 0).rotateY(i * Math.PI / 3 + 0.2)))!;
-const STONES = mergeGeometries(Array.from({ length: 11 }, (_, i) => {
+// The flat stone is towards +x, and the rest run round from one side of it to the other.
+const STONES = mergeGeometries([FLAT_STONE, ...Array.from({ length: 10 }, (_, i) => {
   const s = 0.1 + ((i * 7) % 5) * 0.012;
-  return new THREE.DodecahedronGeometry(s).rotateY(i).translate(0.58, 0.04, 0).rotateY(i * Math.PI * 2 / 11);
-}))!;
+  return new THREE.DodecahedronGeometry(s).rotateY(i).translate(0.58, 0.04, 0).rotateY(Math.PI * (0.26 + i * 1.48 / 9));
+})])!;
 const FLAMES = mergeGeometries([0, 1, 2].map(i =>
   new THREE.PlaneGeometry(0.75, 1.15).translate(0, 0.6, 0).rotateY(i * Math.PI / 3)))!;
 
@@ -71,6 +75,7 @@ const REMAINS = (() => {
 })();
 
 const HEART = new THREE.Vector3(0, 0.35, 0), CLICK_RADIUS = 0.65; // metres: where a click takes hold of a fire
+const STEAK_CLICK = 0.17; // metres from the middle of a steak: past its edges, so a near miss doesn't put the fire out
 
 export class CampfireSprites {
   readonly group = new THREE.Group();
@@ -78,6 +83,7 @@ export class CampfireSprites {
   private coldMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private light = new THREE.PointLight('#ff8a3c', 0, 30, 1.6);
   private models = new Map<Campfire, THREE.Group>();
+  private steaks = new Map<Steak, { fire: Campfire; model: SteakModel }>();
   private time = { value: 0 };
   private logMat   = new THREE.MeshLambertMaterial({ color: '#4a3524' });
   private stoneMat = new THREE.MeshLambertMaterial({ color: '#7b7770', flatShading: true });
@@ -114,6 +120,54 @@ export class CampfireSprites {
     return found;
   }
 
+  // The steak a ray passes nearest the middle of, within its reach.
+  pickSteak(ray: THREE.Raycaster): { fire: Campfire; steak: Steak } | null {
+    let found: { fire: Campfire; steak: Steak } | null = null, nearest = STEAK_CLICK;
+    for (const [steak, { fire }] of this.steaks) {
+      const at = this.steakAt(steak)!, off = ray.ray.distanceToPoint(at);
+      if (off < nearest && at.distanceTo(ray.ray.origin) <= ray.far) { nearest = off; found = { fire, steak }; }
+    }
+    return found;
+  }
+
+  // The lit fire whose flat stone a ray meets first, within its reach, and the
+  // place for a steak nearest where it does.
+  pickStone(ray: THREE.Raycaster): { fire: Campfire; place: number } | null {
+    let found: { fire: Campfire; place: number } | null = null, nearest = ray.far;
+    for (const [fire, model] of this.models) {
+      if (fire.litDays === null) continue;
+      model.updateWorldMatrix(true, false);
+      const local = ray.ray.clone().applyMatrix4(model.matrixWorld.clone().invert());
+      const at = local.intersectBox(STONE_BOX, new THREE.Vector3()), d = at?.distanceTo(local.origin) ?? Infinity;
+      if (at && d < nearest) { nearest = d; found = { fire, place: placeNearest(at.z) }; }
+    }
+    return found;
+  }
+
+  // Where a steak lies, in world metres.
+  steakAt(steak: Steak): THREE.Vector3 | null {
+    return this.steaks.get(steak)?.model.group.getWorldPosition(new THREE.Vector3()) ?? null;
+  }
+
+  // Lays out what's on each fire's stone.
+  private serve(fires: Campfire[]) {
+    for (const [steak, { fire, model }] of this.steaks) {
+      if (fires.includes(fire) && fire.steaks?.includes(steak)) continue;
+      model.group.removeFromParent();
+      model.dispose();
+      this.steaks.delete(steak);
+    }
+    for (const fire of fires) for (const steak of fire.steaks ?? []) {
+      let shown = this.steaks.get(steak);
+      if (!shown) {
+        shown = { fire, model: new SteakModel(steak.place) };
+        this.models.get(fire)!.add(shown.model.group);
+        this.steaks.set(steak, shown);
+      }
+      shown.model.update(steak.days);
+    }
+  }
+
   // place() converts a tile position to world metres on the ground.
   update(fires: Campfire[], ashes: Ashes[], time: number, eye: THREE.Vector3, place: (x: number, y: number) => THREE.Vector3) {
     this.time.value = time;
@@ -126,6 +180,7 @@ export class CampfireSprites {
         this.cold.set(a, mesh);
       }
       mesh.position.copy(place(a.x, a.y));
+      mesh.rotation.y = -(a.turned ?? 0);
     }
     for (const [fire, model] of this.models) {
       if (!fires.includes(fire)) { this.group.remove(model); this.models.delete(fire); }
@@ -140,6 +195,7 @@ export class CampfireSprites {
         this.models.set(fire, model);
       }
       model.position.copy(place(fire.x, fire.y));
+      model.rotation.y = -(fire.turned ?? 0);
       // Dies down over its last tenth.
       const strength = fire.litDays === null ? 0 : Math.min(1, 0.35 + (1 - fire.litDays / fire.burnDays) * 6.5);
       model.children[2].visible = strength > 0;
@@ -151,6 +207,7 @@ export class CampfireSprites {
         this.light.intensity = strength * (26 + Math.sin(time * 11) * 2.5 + Math.sin(time * 17.3) * 2.5);
       }
     }
+    this.serve(fires);
     if (nearest === Infinity) this.light.intensity = 0;
   }
 }

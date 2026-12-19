@@ -14,7 +14,9 @@
 // starts `away` (120, or 40 for rabbits) metres south of the nearest herd or
 // warren, facing it. near=birds (or
 // birds:duck, goose, crow, sparrow) `away` (70) metres from a flock, on land.
-// rifle starts with it in your hands.
+// rifle starts with it in your hands. kill lays the nearest animal dead just in
+// front of you, to harvest; with near=herd:bison, say, a bison. meat=5 puts
+// that much in your pack, to cook.
 // To see every landmark, open landmarks.html.
 
 import './fonts';
@@ -30,7 +32,7 @@ import { Trees, treeTuning } from './trees';
 import { Grass, grassTuning } from './grass';
 import { Debris, debrisTuning } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
-import { Expedition, type Canoe } from './expedition';
+import { Expedition, type Campfire, type Canoe } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
 import { CampModel } from './campModel';
@@ -67,7 +69,7 @@ import { Solids } from './solids';
 import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
-import { CELL as HERD_CELL, HERDS, Herds, WARREN_CELL, herdIn, warrenIn, warrenLawns } from './herds';
+import { CELL as HERD_CELL, HERDS, Herds, type Animal, WARREN_CELL, herdIn, warrenIn, warrenLawns } from './herds';
 import { Animals } from './animalModels';
 import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
@@ -77,7 +79,10 @@ import { Inventory, STARTING_GEAR } from './inventory';
 import { Rifle, rifleTuning } from './rifle';
 import { RifleView } from './rifleModel';
 import { Gunsmoke } from './gunsmoke';
-import { hitAnimal } from './animalHits';
+import { fallenUnder, hitAnimal, middleOf } from './animalHits';
+import { doneness } from './cooking';
+import { HARVEST } from './harvest';
+import { Remains } from './remains';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -181,9 +186,9 @@ const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, ra
     && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
 });
 scene.add(debris.group);
-const herds = new Herds(terrain, seed), animals = new Animals();
+const herds = new Herds(terrain, seed), animals = new Animals(), remains = new Remains();
 herds.blocked = (x, z, body) => settings.trees && trees.blocks(x / settings.metresPerTile, z / settings.metresPerTile, body, settings.metresPerTile);
-scene.add(animals.group);
+scene.add(animals.group, remains.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
 const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
@@ -200,6 +205,7 @@ const sketch = new Sketch(save?.sketch);
 const renown = new Renown(save?.renown);
 const inventory = new Inventory(save?.inventory);
 inventory.add('cartridges', Math.max(0, STARTING_GEAR.cartridges! - inventory.count('cartridges'))); // for now, filled up each time you load the game
+if (params.has('meat')) inventory.add('meat', Number(params.get('meat')) || 1);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
@@ -608,6 +614,48 @@ function fireRifle() {
   persist();
 }
 
+// --- Harvesting what you've killed ---
+const HARVEST_REACH = 3.5; // metres from your eye
+
+// The dead animal under the pointer (screen position), if in reach and you're not at work on one.
+function carcassUnder(sx: number, sy: number) {
+  if (player.fly || !settings.animals || expedition.action?.id === 'harvest') return null;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
+  return fallenUnder(herds.live.values(), ray.ray.origin, ray.ray.direction, HARVEST_REACH);
+}
+
+function harvest(animal: Animal) {
+  const s = terrain.sample(player.x, player.y);
+  const deep = s.wet > 0 && !onStone(player.x, player.y) && (s.waterLevel - s.height) * settings.verticalScale > WADING;
+  const refusal = deep ? 'The water’s too deep to work in.' : expedition.startHarvest(player.x, player.y, animal);
+  if (refusal) hud.say(refusal);
+}
+
+// Done: the meat and pelt go in your pack, and bones and blood are left where it lay.
+expedition.onHarvested = carcass => {
+  const animal = carcass as Animal, { meat, pelts } = HARVEST[animal.kind];
+  if (!herds.take(animal)) return;
+  const { x, z } = middleOf(animal), m = settings.metresPerTile;
+  inventory.add('meat', meat);
+  inventory.add('pelts', pelts);
+  remains.add({ x, z, heading: animal.heading, side: animal.side, size: animal.rig.shoulder }, herds.surface!, isWater(x / m, z / m));
+  persist();
+};
+
+// For testing: the nearest animal, dead at your feet.
+let toKill = params.has('kill');
+function layOneDead() {
+  const m = settings.metresPerTile, x = player.x * m, z = player.y * m;
+  const all = [...herds.live.values()].flatMap(herd => herd.animals.filter(a => a.under < 0).map(a => ({ herd, a, d: Math.hypot(a.x - x, a.z - z) })));
+  const nearest = all.sort((p, q) => p.d - q.d)[0];
+  if (!nearest) return;
+  toKill = false;
+  const { herd, a } = nearest;
+  Object.assign(a, { x: x - Math.sin(yaw) * 2, z: z - Math.cos(yaw) * 2, heading: yaw + Math.PI / 2 });
+  herds.wound(herd, a, 'head', -Math.sin(yaw), -Math.cos(yaw), x, z);
+}
+
 // --- Reaching places on the quest ---
 function reachQuestPlace(at: Arrival) {
   const { stats } = expedition;
@@ -760,11 +808,62 @@ function settle(dt: number) {
 // --- Campfires ---
 // The lit campfire under the pointer (screen position), if in reach.
 function fireAt(sx: number, sy: number) {
-  if (player.fly) return null;
+  return player.fly ? null : fires.pick(reachFor(sx, sy));
+}
+
+function reachFor(sx: number, sy: number): THREE.Raycaster {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, -(sy / innerHeight) * 2 + 1), camera);
   ray.far = REACH;
-  return fires.pick(ray);
+  return ray;
+}
+
+// --- Cooking ---
+const DOUBLE_CLICK = 700;     // ms after laying or taking a steak: a second click there mustn't lay another, or, once it's taken, put the fire out
+const FRYING_EARSHOT = 12;    // metres
+let steakTakenAt = -Infinity, laid = { place: -1, at: -Infinity };
+const steakUnder = (sx: number, sy: number) => player.fly ? null : fires.pickSteak(reachFor(sx, sy));
+const stoneUnder = (sx: number, sy: number) => player.fly ? null : fires.pickStone(reachFor(sx, sy));
+const cookRefusal = (fire: Campfire) => inventory.has('meat') ? expedition.cookRefusal(fire) : 'You’ve no raw meat to cook.';
+
+// Lays a steak on the flat stone by a fire, where you clicked it.
+function cook({ fire, place }: NonNullable<ReturnType<typeof stoneUnder>>) {
+  const now = performance.now();
+  if (now - steakTakenAt < DOUBLE_CLICK || (place === laid.place && now - laid.at < DOUBLE_CLICK)) return;
+  const refusal = cookRefusal(fire);
+  if (refusal) { hud.say(refusal); return; }
+  laid = { place, at: now };
+  inventory.take('meat');
+  expedition.cook(fire, place);
+  sound.sear();
+  persist();
+}
+
+// Done, it goes in your pack. Burnt, it's thrown away. Raw, it's left to cook.
+function takeSteak({ fire, steak }: NonNullable<ReturnType<typeof steakUnder>>) {
+  const done = expedition.takeSteak(fire, steak);
+  if (done === null || done === 'raw') return;
+  steakTakenAt = performance.now();
+  if (done === 'cooked') inventory.add('cooked');
+  persist();
+}
+
+expedition.onStoneCleared = ({ raw, cooked }) => {
+  inventory.add('meat', raw);
+  inventory.add('cooked', cooked);
+  persist();
+};
+
+// Smoke off what's burnt. Returns how loud the rest is cooking, 0 to 1.
+function tendSteaks(dt: number): number {
+  let loud = 0;
+  for (const f of expedition.fires) for (const s of f.steaks ?? []) {
+    const at = fires.steakAt(s);
+    if (!at) continue;
+    if (doneness(s) === 'burnt') { if (Math.random() < dt * 7) smoke.wisp(at); }
+    else loud += 0.5 * Math.max(0, 1 - at.distanceTo(camera.position) / FRYING_EARSHOT);
+  }
+  return Math.min(1, loud);
 }
 
 // --- Stops on the way ---
@@ -1171,8 +1270,14 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 // Whether a click at a screen point would do something.
-const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)
-  || fireAt(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
+const isClickable = (x: number, y: number) => {
+  if (pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)) return true;
+  const steak = steakUnder(x, y);
+  if (steak) return doneness(steak.steak) !== 'raw';
+  const stone = stoneUnder(x, y);
+  if (stone) return cookRefusal(stone.fire) === null;
+  return fireAt(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
+};
 
 // The reticle: a dot that opens into a ring over anything you can click.
 const reticle = document.getElementById('reticle')!;
@@ -1214,8 +1319,15 @@ view.addEventListener('pointerup', e => {
   if (thing?.stage !== undefined) readCarving(thing.ruinsId, thing.stage);
   else if (thing?.artifact) takeArtifact(thing.ruinsId);
   else {
-    const fire = fireAt(sx, sy), stop = fire ? null : stopUnder(sx, sy), find = fire || stop ? null : findUnder(sx, sy);
-    if (fire && expedition.douse(fire)) { sound.douse(); persist(); }
+    // Steaks, then the stone they're on, before the fire right beside them.
+    const steak = steakUnder(sx, sy), stone = steak ? null : stoneUnder(sx, sy);
+    if (steak) { takeSteak(steak); return; }
+    if (stone) { cook(stone); return; }
+    const again = performance.now() - steakTakenAt < DOUBLE_CLICK;
+    const fire = fireAt(sx, sy), carcass = fire ? null : carcassUnder(sx, sy);
+    const stop = fire || carcass ? null : stopUnder(sx, sy), find = fire || carcass || stop ? null : findUnder(sx, sy);
+    if (fire && !again && expedition.douse(fire)) { sound.douse(); persist(); }
+    if (carcass) harvest(carcass);
     if (stop) touchStop(stop);
     if (find) discover(find);
   }
@@ -1237,7 +1349,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); remains.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -1254,7 +1366,7 @@ gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain',
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
-gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = wildlife.group.visible = birds.group.visible = on; if (!on) { herds.clear(); herdSound.clear(); flocks.clear(); birds.update([], 0, 0, 0); wildlife.clear(); } });
+gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = remains.group.visible = wildlife.group.visible = birds.group.visible = on; if (!on) { herds.clear(); herdSound.clear(); flocks.clear(); birds.update([], 0, 0, 0); wildlife.clear(); } });
 gui.add(grassTuning, 'density', 0.1, 3, 0.1).name('grass density').onFinishChange(() => grass.clear());
 gui.add(grassTuning, 'reach', 20, 120, 5).name('grass reach (m)');
 gui.add(debrisTuning, 'amount', 0, 4, 0.25).name('rocks and wood').onFinishChange(() => debris.clear());
@@ -1553,10 +1665,11 @@ function updateDebug() {
     `seed ${seed} · ${Math.round(fps)} fps · ${renderer.info.render.triangles.toLocaleString()} triangles`;
 }
 
-// Grass around you, flattened underfoot, and none through your camp, campfires or canoes.
+// Grass around you, flattened underfoot, and none through your camp, campfires, canoes or what's left of a kill.
 function updateGrass(wind: number, budgetMs: number) {
   const m = settings.metresPerTile;
-  const bare = [...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 0.7 }));
+  const bare = [...expedition.fires, ...expedition.ashes].map(f => ({ x: f.x * m, z: f.y * m, r: 1 }));
+  bare.push(...remains.bare);
   for (const c of expedition.canoes) for (const along of [-1.8, -0.9, 0, 0.9, 1.8]) {
     bare.push({ x: c.x * m - Math.sin(c.heading) * along, z: c.y * m - Math.cos(c.heading) * along, r: 0.6 });
   }
@@ -1661,6 +1774,7 @@ function tick(now: number) {
   if (settings.animals) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
     herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour);
+    if (toKill) layOneDead();
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
     herdSound.update(dt, herds, feetX, feetY, yaw, m, expedition.hour);
     flocks.update(dt, feetX, feetY, m, settings.verticalScale, getSeasonLabel(expedition.stats.daysTraveled).includes('Winter'));
@@ -1679,6 +1793,7 @@ function tick(now: number) {
     storm: weather.type === 'thunderstorm',
     flash: weatherFx.sky.flash,
     fire: Math.max(0, 1 - nearestFire / 25),
+    frying: tendSteaks(dt),
     hour: expedition.hour,
     tempF,
     winded: gasping,

@@ -16,7 +16,8 @@
 // A shot puts every herd in earshot to flight (startle). An animal that's hit
 // (wound) drops dead, or leaves the others as a herd of its own, slowed and
 // perhaps bleeding to death. The dead lie where they fell until you've gone,
-// and like the rest are whole again when you come back.
+// and like the rest are whole again when you come back. Harvested, one's gone
+// (take), and remains.ts draws what's left.
 //
 // Rabbits live in warrens instead, on a finer grid and alive only nearer you:
 // they feed out from their burrows, up to 20 m by day and 30 m at dusk, the
@@ -226,6 +227,7 @@ export interface Animal {
   lame: boolean;
   fall: number;                    // seconds since it dropped dead
   side: number;                    // which way it falls: 1 onto its right, -1 onto its left
+  harvested: number;               // the share of the work of harvesting it done (harvest.ts)
 }
 
 export interface Herd {
@@ -363,6 +365,15 @@ export class Herds {
     if (!herd.animals.length) { herd.mode = 'calm'; herd.howling = -1; }
   }
 
+  // Takes away one of the dead, harvested. False if it isn't there any more.
+  take(a: Animal): boolean {
+    for (const herd of this.live.values()) if (herd.fallen.includes(a)) {
+      herd.fallen = herd.fallen.filter(o => o !== a);
+      return true;
+    }
+    return false;
+  }
+
   // Falling: its legs give, it topples onto its side, sliding on a little if it was running.
   private topple(a: Animal, dt: number, m: number, vs: number) {
     const takes = 0.3 + 0.45 * Math.sqrt(a.rig.shoulder); // seconds: longer for a bigger animal
@@ -420,7 +431,7 @@ export class Herds {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.standAt(ax, az, m, vs),
         heading: rand() * Math.PI * 2, m: motion, slot: [ax - x, az - z], until: rand() * 20, looking: 0,
         leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
-        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1,
+        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0,
       };
     });
     const holes = (plan.holes ?? []).map(({ dx, dy }): [number, number, number] => [x + dx, this.standAt(x + dx, z + dy, m, vs), z + dy]);

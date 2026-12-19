@@ -67,14 +67,21 @@ function posed(p: THREE.Vector3, k: number, rig: Rig, at: Float32Array): THREE.V
 const POSE = new Float32Array(POSE_SIZE);
 const PLACE = new THREE.Matrix4(), TILT = new THREE.Euler();
 
+const placeOf = (a: Animal) => PLACE.makeRotationFromEuler(TILT.set(a.pitch, a.heading, a.roll, 'YXZ')).setPosition(a.x, a.y, a.z);
+
+// The middle of an animal's body, in metres, as it stands or lies.
+export function middleOf(a: Animal): THREE.Vector3 {
+  const at = posed(new THREE.Vector3(...a.rig.joints[PART.body]), PART.body, a.rig, pose(a.rig, a.m, POSE));
+  return at.applyMatrix4(placeOf(a));
+}
+
 // Where on one animal a ball travelling along `ray` (dir a unit vector) strikes, if it does.
 function strike(a: Animal, ray: THREE.Ray, far: number): { zone: Zone; distance: number } | null {
   const body = bodyOf(a.kind), { points, part, paint, rig } = body;
   const toward = new THREE.Vector3(a.x, a.y, a.z).sub(ray.origin), along = toward.dot(ray.direction);
   if (along < -body.reach || along > far + body.reach || toward.lengthSq() - along * along > body.reach ** 2) return null;
 
-  PLACE.makeRotationFromEuler(TILT.set(a.pitch, a.heading, a.roll, 'YXZ')).setPosition(a.x, a.y, a.z);
-  const local = ray.clone().applyMatrix4(PLACE.clone().invert());
+  const local = ray.clone().applyMatrix4(placeOf(a).clone().invert());
   pose(rig, a.m, POSE);
   const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], at = new THREE.Vector3();
   let distance = far, struck = -1;
@@ -107,6 +114,21 @@ export function hitAnimal(herds: Iterable<Herd>, from: THREE.Vector3, dir: THREE
     if (animal.under >= 0) continue;
     const hit = strike(animal, ray, best?.distance ?? far);
     if (hit) best = { herd, animal, ...hit };
+  }
+  return best;
+}
+
+// The dead animal you're looking at, within `far` metres, once it has come to
+// rest. Near enough to its middle will do, or a rabbit would be hard to pick out.
+const NEAR_ENOUGH = 0.3; // metres
+export function fallenUnder(herds: Iterable<Herd>, from: THREE.Vector3, dir: THREE.Vector3, far: number): Animal | null {
+  const ray = new THREE.Ray(from, dir);
+  let best: Animal | null = null, nearest = far;
+  for (const herd of herds) for (const a of herd.fallen) {
+    if (a.m.limp < 1 || Math.hypot(a.x - from.x, a.z - from.z) > far + 3) continue;
+    const middle = middleOf(a), along = middle.distanceTo(from);
+    const d = strike(a, ray, nearest)?.distance ?? (along < nearest && ray.distanceToPoint(middle) < NEAR_ENOUGH ? along : Infinity);
+    if (d < nearest) { best = a; nearest = d; }
   }
   return best;
 }

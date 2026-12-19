@@ -160,9 +160,10 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   }
 
   function fillPack() {
-    $('pack').replaceChildren(...inventory.contents.map(({ name, note, count }) => {
+    $('pack').replaceChildren(...inventory.contents.map(({ item, name, note, count }) => {
       const el = document.createElement('div');
-      el.append(...[['strong', name], ['em', count > 1 ? `${count}` : ''], ['span', note]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
+      // You only ever have the one rifle, so it goes uncounted.
+      el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`], ['span', note]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
       return el;
     }));
   }
