@@ -5,7 +5,7 @@
 import type { Inventory } from './inventory';
 
 export const rifleTuning = {
-  reload: 3,  // seconds from one shot until you could aim the next
+  reload: 6, // seconds from one shot until you could aim the next
   fov: 40,    // the view down the barrel, degrees
   sway: 1,    // how much the aim wanders
 };
