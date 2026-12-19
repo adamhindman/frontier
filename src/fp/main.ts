@@ -725,7 +725,7 @@ function noticeStops(now: number) {
   stopsCheckedAt = now;
   const stop = journey.stopAt(player.x, player.y, isWater);
   if (stop && journey.see(stop.id)) {
-    hud.say(`You’ve come to ${stop.name}, ${stop.words}.`);
+    hud.say(`You’ve come to ${stop.name}, ${stop.words}. You sketch it on your map.`);
     persist();
   }
 }
