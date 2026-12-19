@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Biome } from '../biomes';
-import { HERDS, Herds, herdIn, packAwake, type HerdTerrain } from './herds';
+import { HERDS, Herds, herdIn, packAwake, warrenIn, type HerdTerrain } from './herds';
 
 // Level, dry ground, all of one country.
 const flat = (biome: Biome): HerdTerrain => ({
@@ -20,7 +20,7 @@ describe('herds', () => {
       }
       for (const kind of kinds.keys()) expect(HERDS[kind].home[biome], `${kind} in ${biome}`).toBeGreaterThan(0);
       const share = [...kinds.values()].reduce((a, b) => a + b, 0) / cells;
-      const chance = Object.values(HERDS).reduce((s, h) => s + (h.home[biome] ?? 0), 0);
+      const chance = Object.values(HERDS).filter(h => !h.warren).reduce((s, h) => s + (h.home[biome] ?? 0), 0);
       expect(share).toBeGreaterThan(chance * 0.85);
       expect(share).toBeLessThan(chance * 1.15);
     }
@@ -47,7 +47,7 @@ describe('herds', () => {
   const herdNear = () => {
     const herds = new Herds(flat('plains'), 'test');
     herds.update(0, 0, 0, M, 1);
-    const herd = [...herds.live.values()].find(h => h.plan.kind !== 'bison' && !h.kind.pack)!;
+    const herd = [...herds.live.values()].find(h => h.plan.kind !== 'bison' && !h.kind.pack && !h.kind.warren)!;
     return { herds, herd };
   };
   const nearest = (herd: ReturnType<typeof herdNear>['herd'], px: number, pz: number) =>
@@ -183,5 +183,93 @@ describe('herds', () => {
     expect(watched).toBeGreaterThan(45);
     expect(closest).toBeGreaterThan(25);
     expect(upAndAway).toBe(true);
+  });
+
+  it('rabbits live in warrens in open country, never in the mountains, each with its burrows', () => {
+    const count = (biome: Biome) => {
+      let n = 0;
+      for (let c = 0; c < 400; c++) {
+        const plan = warrenIn(flat(biome), 'test', c, 7);
+        if (!plan) continue;
+        n++;
+        expect(plan.kind).toBe('rabbit');
+        expect(plan.holes!.length).toBeGreaterThanOrEqual(HERDS.rabbit.warren!.holes[0]);
+      }
+      return n;
+    };
+    expect(count('plains')).toBeGreaterThan(80);
+    expect(count('mountains')).toBe(0);
+    // And warrens don't take the place of herds.
+    for (let c = 0; c < 200; c++) expect(herdIn(flat('plains'), 'test', c, 3)?.kind).not.toBe('rabbit');
+  });
+
+  // A warren alone, and you `away` metres south of it.
+  const warrenNear = () => {
+    for (let cx = 0; ; cx++) {
+      const plan = warrenIn(flat('plains'), 'test', cx, 0);
+      if (!plan || plan.members.length < 3) continue;
+      const herds = new Herds(flat('plains'), 'test');
+      const step = (dt: number, px: number, pz: number, hour = 12) => {
+        herds.update(dt, px, pz, M, 1, hour);
+        for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
+      };
+      step(0, plan.x * M, plan.y * M);
+      return { herd: herds.live.get(plan.id)!, step };
+    }
+  };
+
+  it('rabbits feed out up to 20 m from their burrows by day, and further at dusk', () => {
+    const range = (hour: number) => {
+      const { herd, step } = warrenNear();
+      const far: number[] = [];
+      // Well off, so they're at ease, for half an hour.
+      for (let t = 0; t < 1800 * 10; t++) {
+        step(1 / 10, herd.x + 140, herd.z, hour);
+        if (t % 50 === 0) for (const a of herd.animals) far.push(Math.min(...herd.holes.map(([x, , z]) => Math.hypot(a.x - x, a.z - z))));
+      }
+      expect(herd.mode).toBe('calm');
+      far.sort((a, b) => a - b);
+      return { most: far[far.length - 1], typical: far.reduce((s, d) => s + d, 0) / far.length };
+    };
+    const day = range(12), dusk = range(20);
+    expect(day.most).toBeGreaterThan(14);
+    expect(day.most).toBeLessThan(20 + 3);
+    expect(dusk.most).toBeGreaterThan(22);
+    expect(dusk.most).toBeLessThan(30 + 3);
+    expect(dusk.typical).toBeGreaterThan(day.typical * 1.15); // half as far again, on average
+  });
+
+  it('rabbits sit tight till you are close, dash down their burrows, and come up again once you have gone', () => {
+    const { herd, step } = warrenNear();
+    const px = herd.x;
+    let pz = herd.z + 60, bolted = Infinity;
+    // Walk in: they sit up to watch, then run for it.
+    for (let t = 0; t < 60 * 20 && herd.animals.some(a => a.under < 0); t++) {
+      if (nearest(herd, px, pz) > 4) pz -= 1.4 / 20;
+      step(1 / 20, px, pz);
+      if (herd.mode === 'wary') expect(herd.animals.filter(a => a.under < 0).every(a => a.m.speed < 0.5 || a.m.alert > 0)).toBe(true);
+      if (herd.mode === 'flee' && bolted === Infinity) bolted = nearest(herd, px, pz);
+    }
+    expect(bolted).toBeLessThan(HERDS.rabbit.wary);
+    expect(bolted).toBeGreaterThan(5);
+    // Every one went down a burrow.
+    expect(herd.animals.every(a => a.under >= 0)).toBe(true);
+    for (const a of herd.animals) {
+      const [x, , z] = herd.holes[a.hole];
+      expect(Math.hypot(a.x - x, a.z - z)).toBeLessThan(0.01);
+    }
+    // While you stand among the burrows, they stay down.
+    for (let t = 0; t < 120 * 20; t++) step(1 / 20, herd.x, herd.z + 3);
+    expect(herd.animals.every(a => a.under >= 0)).toBe(true);
+    // Go away, and after a while they're up and feeding again, one by one.
+    const out: number[] = [];
+    for (let t = 0; t < 120 * 20; t++) {
+      step(1 / 20, herd.x, herd.z + 70);
+      out.push(herd.animals.filter(a => a.under < 0).length);
+    }
+    expect(herd.mode).toBe('calm');
+    expect(out[out.length - 1]).toBe(herd.animals.length);
+    expect(new Set(out).size).toBeGreaterThan(2); // not all at once
+    expect(herd.animals.some(a => a.m.graze > 0.5)).toBe(true);
   });
 });

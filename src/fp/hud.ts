@@ -5,6 +5,7 @@ import { isDaylight, getWarmthLabel } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
+import type { Inventory } from './inventory';
 import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
@@ -23,6 +24,7 @@ export interface HudState {
   milesCounted: number; // since the counter was last reset
   flying: boolean;
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
+  rifle: 'away' | 'ready' | 'aiming';
 }
 
 // A name floating over a place in the world.
@@ -47,7 +49,7 @@ function compassCard(): string {
   return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
 }
 
-export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -67,7 +69,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const camp = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
@@ -157,6 +159,23 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
+  function fillPack() {
+    $('pack').replaceChildren(...inventory.contents.map(({ name, note, count }) => {
+      const el = document.createElement('div');
+      el.append(...[['strong', name], ['em', count > 1 ? `${count}` : ''], ['span', note]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
+      return el;
+    }));
+  }
+
+  // The journal, map and pack take turns: opening one closes the others.
+  const PANELS = ['journal', 'map-panel', 'pack'];
+  function togglePanel(id: string) {
+    const opening = $(id).hidden;
+    for (const p of PANELS) $(p).hidden = p !== id || !opening;
+    setNoticeAside(opening);
+    return opening;
+  }
+
   // A notice gets out of the way of the journal or map when you open one, and
   // comes back if you close it in time. A new one shows over either.
   function setNoticeAside(aside: boolean) { $('notice').style.visibility = aside ? 'hidden' : ''; }
@@ -230,6 +249,14 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (!$('map-panel').hidden) fillMap();
       $('journal-button').classList.toggle('active', !$('journal').hidden);
       $('map-button').classList.toggle('active', !$('map-panel').hidden);
+      if (!$('pack').hidden) fillPack();
+      $('pack-button').classList.toggle('active', !$('pack').hidden);
+      $('rifle-button').hidden = !inventory.has('rifle');
+      $('rifle-button').classList.toggle('active', s.rifle !== 'away');
+      $('rifle-button').classList.toggle('unavailable', !inventory.has('cartridges'));
+      const left = inventory.count('cartridges');
+      $('cartridges').hidden = s.rifle === 'away';
+      $('cartridges').textContent = `${left} cartridge${left === 1 ? '' : 's'}${s.rifle === 'ready' ? ' · right-click to aim' : ''}`;
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
       $('counter-miles').textContent = `${s.milesCounted.toFixed(1)} mi`;
@@ -245,18 +272,11 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
     toggleCompass() { $('compass').hidden = !$('compass').hidden; },
     // Whether something that needs the cursor is up.
-    isPanelOpen: () => !$('journal').hidden || !$('map-panel').hidden,
-    // The journal and the map take turns: opening one closes the other.
-    toggleJournal() {
-      $('journal').hidden = !$('journal').hidden;
-      setNoticeAside(!$('journal').hidden);
-      if (!$('journal').hidden) $('map-panel').hidden = true;
-    },
+    isPanelOpen: () => PANELS.some(p => !$(p).hidden),
+    toggleJournal() { togglePanel('journal'); },
+    togglePack() { if (togglePanel('pack')) fillPack(); },
     toggleMap() {
-      $('map-panel').hidden = !$('map-panel').hidden;
-      setNoticeAside(!$('map-panel').hidden);
-      if ($('map-panel').hidden) return;
-      $('journal').hidden = true;
+      if (!togglePanel('map-panel')) return;
       map.centre();
       fillMap();
     },

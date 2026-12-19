@@ -30,9 +30,10 @@ export interface Motion {
   time: number;    // seconds, for idle fidgets
   rest: number;    // 0 standing, 1 lying down: forelegs out in front, hind legs folded under
   howl: number;    // 0 not, 1 muzzle raised to the sky
+  limp: number;    // 0 alive, 1 dead and slack, for herds.ts to lay on its side
 }
 
-export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0, rest: 0, howl: 0 });
+export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0, rest: 0, howl: 0, limp: 0 });
 
 // How far round an animal looks with its neck and head alone; past EASY it
 // would rather turn its body, at up to TURN_RATE radians a second.
@@ -80,7 +81,10 @@ const GAITS: Gait[] = [
 // Goats and sheep bound instead of galloping: the hind legs push off together,
 // a long leap, the fore legs land together and the hind come under them.
 const BOUND: Gait = { offsets: [0.55, 0.58, 0, 0.03], duty: 0.2 };
-const gaitsOf = (rig: Rig) => rig.bounds ? [GAITS[0], GAITS[1], BOUND] : GAITS;
+// A rabbit never walks: slowly it lollops, the fore paws down one after the
+// other, then the hind feet together reaching past them.
+const HOP: Gait = { offsets: [0.5, 0.6, 0, 0.02], duty: 0.42 };
+const gaitsOf = (rig: Rig) => rig.hops ? [HOP, HOP, BOUND] : rig.bounds ? [GAITS[0], GAITS[1], BOUND] : GAITS;
 // A rise and fall through part of the stride, from `start` to `end`.
 const arc = (phase: number, start: number, end: number) => {
   const u = (phase - start) / (end - start);
@@ -95,6 +99,12 @@ export function gaitMix(p: number): number[] {
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 const TAU = Math.PI * 2;
+// A rabbit's crouch and sitting up: radians at each joint, + swinging the foot
+// forward or folding; the body lowered or raised, as a share of the leg; tilted nose-up.
+export const HUNCH = { shoulder: 0.1, knee: 0.3, hip: 0.6, hock: 1.4, drop: 0.3 };
+export const SIT = { shoulder: -0.1, knee: 0.5, hip: 0.4, hock: 0.3, rise: 0, tilt: 0.45 };
+// A dead animal's pose: legs half folded, each a little differently, the neck and head fallen.
+const SLACK = [0.12, 0.45, -0.1, 0.3, 0.45, 0.75, 0.3, 0.55, 0.45, 0.25, 0, -0.2, 0, 0, 0, 0];
 
 export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Array {
   out.fill(0, at, at + POSE_SIZE);
@@ -178,8 +188,22 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
     out[at + 9] += down * 0.1;
     out[at + 11] -= rest * 0.4; // the tail laid along the ground
   }
+  // A rabbit at rest crouches, hind feet drawn up under its haunches; alert,
+  // it sits up on them, the front lifted, forepaws hanging, head held level.
+  if (rig.hops) {
+    const hunch = 1 - moving, sit = hunch * m.alert;
+    for (let leg = 0; leg < 4; leg++) {
+      const hind = leg >= 2;
+      out[at + leg] += hunch * (hind ? HUNCH.hip : HUNCH.shoulder) + sit * (hind ? SIT.hip : SIT.shoulder);
+      out[at + 4 + leg] += hunch * (hind ? HUNCH.hock : HUNCH.knee) + sit * (hind ? SIT.hock : SIT.knee);
+    }
+    out[at + 12] += rig.leg * (-HUNCH.drop * hunch + SIT.rise * sit);
+    out[at + 13] -= SIT.tilt * sit;
+    out[at + 8] += SIT.tilt * sit * 0.9;
+  }
   // Howling: the muzzle raised to the sky.
   out[at + 8] -= m.howl * 0.4;
   out[at + 9] -= m.howl * 0.75;
+  if (m.limp > 0) for (let i = 0; i < POSE_SIZE; i++) out[at + i] += m.limp * (SLACK[i] - out[at + i]);
   return out;
 }

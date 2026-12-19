@@ -166,6 +166,14 @@ export class Flocks {
     if (dt > 0) for (const flock of this.live.values()) this.step(flock, dt, px, pz, m, vs);
   }
 
+  // A shot, from (x, z) metres: every flock within `radius` takes off.
+  startle(x: number, z: number, radius: number, m: number) {
+    for (const flock of this.live.values()) {
+      if (flock.mode !== 'rest' && flock.mode !== 'wary') continue;
+      if (flock.birds.some(b => Math.hypot(b.x - x, b.z - z) < radius)) this.takeOff(flock, x, z, m);
+    }
+  }
+
   private ground(x: number, z: number, m: number) { return this.terrain.sample(x / m, z / m); }
   // The surface under (x, z): water where there's water, else the ground.
   private surface(x: number, z: number, m: number, vs: number) {

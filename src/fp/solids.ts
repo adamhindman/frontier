@@ -16,6 +16,7 @@ export interface Block {
   top?: 'ridge' | 'point'; // drawn narrowing to a ridge along its width, like a gabled roof, or to a point
 }
 
+interface Spot { x: number; y: number; z: number }
 interface Entry { blocks: Block[]; footholds: Block[]; x: number; z: number; radius: number }
 
 // Local offset to world, matching THREE's rotateY.
@@ -85,6 +86,31 @@ export class Solids {
       return (near && standing(near.x, near.z)) ?? standing(px + dx * 0.4, pz + dz * 0.4) ?? edge;
     }
     return null;
+  }
+
+  // How far a ball flies from `from` along `dir` (a unit vector) before it
+  // strikes something, if it does within `far` metres.
+  strike(from: Spot, dir: Spot, far: number): number | null {
+    let nearest = far;
+    for (const e of this.entries.values()) {
+      // Passing it by entirely?
+      const ex = e.x - from.x, ez = e.z - from.z, level = Math.hypot(dir.x, dir.z) || 1e-6;
+      if (Math.abs(ex * dir.z - ez * dir.x) / level > e.radius || Math.hypot(ex, ez) - e.radius > nearest) continue;
+      for (const b of e.blocks) {
+        const [x, z] = turn(from.x - b.x, from.z - b.z, -b.rot), [dx, dz] = turn(dir.x, dir.z, -b.rot);
+        const size = b.round ? 0.45 : 0.5; // a column's corners are rounded off
+        // In and out between each pair of faces.
+        let into = 0, out = nearest;
+        for (const [p, d, lo, hi] of [[x, dx, -b.w * size, b.w * size], [z, dz, -b.d * size, b.d * size], [from.y, dir.y, b.y0, b.y1]]) {
+          if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) out = -1; continue; }
+          const s = (lo - p) / d, t = (hi - p) / d;
+          into = Math.max(into, Math.min(s, t));
+          out = Math.min(out, Math.max(s, t));
+        }
+        if (into < out && into > 0) nearest = into;
+      }
+    }
+    return nearest < far ? nearest : null;
   }
 
   // Whether something stands on the ground here, or so low over it that nothing would grow.

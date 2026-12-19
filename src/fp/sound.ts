@@ -5,7 +5,7 @@
 
 export const soundTuning = { volume: 0.7 };
 
-export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'woof'
+export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'thump' | 'woof'
   | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr';
 export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
@@ -304,6 +304,51 @@ export class Sound {
     for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
   }
 
+  // The rifle fired: the snap of the lock, the crack and boom of the charge,
+  // and the report rolling back off the country.
+  shot() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, go = t + 0.03;
+    this.burst(t, 0.03, 'highpass', 3000, 0.3);
+    this.burst(go, 0.09, 'highpass', 900, 1.6, { attack: 0.001 });
+    this.burst(go, 0.35, 'lowpass', 2400, 1.8, { attack: 0.001, sweepTo: 180 });
+    this.thud(go, 130, 34, 0.5, 1.5);
+    this.burst(go + 0.02, 1.3, 'lowpass', 420, 1.6, { attack: 0.01, sweepTo: 70, buffer: this.brown });
+    for (const [after, level] of [[0.28, 0.34], [0.55, 0.22], [0.95, 0.13], [1.5, 0.07]]) {
+      this.burst(go + after + rand(0, 0.08), 1.1, 'lowpass', 650, level, { attack: 0.07, sweepTo: 130, pan: rand(-0.7, 0.7), buffer: this.pink });
+    }
+  }
+
+  // Loading it: the ramrod driven home, then the cock drawn back, ready.
+  ram() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    for (const after of [0, 0.32]) {
+      this.burst(t + after, 0.2, 'bandpass', 2300, 0.05, { Q: 3, attack: 0.06, sweepTo: 3400 });
+      this.thud(t + after + 0.2, 300, 170, 0.05, 0.07);
+    }
+  }
+  cock() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    for (const after of [0, 0.09]) {
+      this.burst(t + after, 0.02, 'bandpass', 3600, 0.22, { Q: 2, attack: 0.001 });
+      this.thud(t + after, 520, 300, 0.03, 0.07);
+    }
+  }
+
+  // A ball striking home in an animal `delay` seconds from now: a flat slap. pan -1 to 1, level 0 to 1.
+  slap(delay: number, pan: number, level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005 + delay;
+    this.burst(t, 0.09, 'lowpass', 1100, 0.9 * level, { attack: 0.002, sweepTo: 300, pan });
+    this.burst(t, 0.03, 'bandpass', 1900, 0.4 * level, { attack: 0.001, pan });
+  }
+
   // A fish rising: a small hollow plop and a splash. pan -1 to 1, level 0 to 1.
   plop(pan: number, level: number) {
     const ctx = this.ctx;
@@ -451,6 +496,10 @@ export class Sound {
         break;
       case 'stamp':  // a forefoot struck down, to warn
         this.hoof(pan, v * 1.5, 0.35);
+        break;
+      case 'thump':  // a rabbit drumming a hind foot, small but deep: once, or twice
+        this.hoof(pan, v * 0.6, 0.75);
+        if (Math.random() < 0.4) setTimeout(() => this.hoof(pan, v * 0.45, 0.75), 160);
         break;
       case 'quack':  // a mallard: one to five nasal quacks, each a little lower and softer
         for (let i = 0, n = 1 + Math.floor(rand(0, 5)); i < n; i++) {

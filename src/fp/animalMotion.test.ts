@@ -3,6 +3,7 @@ import { HOOFED, buildHoofed } from './animalShapes';
 import { GALLOP, POSE_SIZE, TROT, WALK, gaitMix, motionAt, pose, watch } from './animalMotion';
 
 const rigs = Object.keys(HOOFED).map(kind => ({ kind, rig: buildHoofed(kind).rig }));
+const walkers = rigs.filter(r => !r.rig.hops);
 const out = new Float32Array(POSE_SIZE);
 
 describe('animal motion', () => {
@@ -14,14 +15,35 @@ describe('animal motion', () => {
   });
 
   it('stands square when still and at ease', () => {
-    for (const { rig } of rigs) {
+    for (const { rig } of walkers) {
       const m = motionAt(0.3);
       expect([...pose(rig, m, out)].every(v => v === 0)).toBe(true);
     }
   });
 
+  it('a rabbit crouches when still, sits up when alert, and lollops with its hind feet together', () => {
+    const rig = buildHoofed('rabbit').rig, m = motionAt();
+    pose(rig, m, out);
+    expect(out[12]).toBeLessThan(0);                // crouched low
+    expect(out[6]).toBeGreaterThan(1);              // hind feet drawn up under it
+    m.alert = 1;
+    pose(rig, m, out);
+    expect(out[13]).toBeLessThan(-0.3);             // front up
+    m.alert = 0;
+    m.speed = WALK * Math.sqrt(9.8 * rig.leg);
+    let together = 0, fore = 0;
+    for (let i = 0; i < 100; i++) {
+      m.phase = i / 100;
+      pose(rig, m, out);
+      if ((out[6] > 0.05) === (out[7] > 0.05)) together++;
+      if ((out[4] > 0.05) !== (out[5] > 0.05)) fore++;
+    }
+    expect(together).toBeGreaterThan(90);
+    expect(fore).toBeGreaterThan(5);                // the fore paws one after the other
+  });
+
   it('keeps every leg on the ground some of each stride at a walk, and lifts each in turn', () => {
-    for (const { kind, rig } of rigs) {
+    for (const { kind, rig } of walkers) {
       const m = motionAt();
       m.speed = WALK * Math.sqrt(9.8 * rig.leg);
       const lifted = [0, 0, 0, 0], grounded = [0, 0, 0, 0];

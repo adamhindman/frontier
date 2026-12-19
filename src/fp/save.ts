@@ -2,6 +2,7 @@
 // replaces whatever was saved before, so there is only ever one game to resume.
 
 import type { ExpeditionSave } from './expedition';
+import type { InventorySave } from './inventory';
 import type { JourneySave } from './journey';
 import type { SketchSave } from './sketch';
 import type { RenownSave } from './renown';
@@ -23,6 +24,7 @@ export interface FirstPersonSave {
   journey?: JourneySave; // absent in saves from before quests
   sketch?: SketchSave;   // absent in saves from before the sketch map
   renown?: RenownSave;   // absent in saves from before renown
+  inventory?: InventorySave; // absent in saves from before there was a pack: you get your starting gear
 }
 
 function read(): FirstPersonSave | null {

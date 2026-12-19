@@ -90,10 +90,20 @@ for (const kind of kinds) {
 }
 const span = x + 0.3;
 const side = -Math.PI / 2; // facing -x
+// Something small shown alone is framed on its own, the person only partly in view.
+const small = kinds.length === 1 && HOOFED[kinds[0]].build.shoulder < 0.5 ? row[0] : null;
 const frame = (cam: THREE.PerspectiveCamera, width: number, height: number, from: THREE.Vector3) => {
   cam.fov = 14;
   cam.updateProjectionMatrix();
-  const half = Math.tan(THREE.MathUtils.degToRad(14) / 2), middle = span / 2 - 0.3;
+  const half = Math.tan(THREE.MathUtils.degToRad(14) / 2);
+  if (small) {
+    const size = HOOFED[small.kind].build.shoulder * 2;
+    const fit = size / half * 0.9, y = size * 0.45;
+    cam.position.set(small.at + from.x * fit, y + from.y * fit, from.z * fit);
+    cam.lookAt(small.at, y, 0);
+    return;
+  }
+  const middle = span / 2 - 0.3;
   const fit = Math.max(span / 2 / half / (width / height), 1.6 / half) * 1.1; // the whole row, and up to the tallest antlers
   cam.position.set(middle + from.x * fit, 1.2 + from.y * fit, from.z * fit);
   cam.lookAt(middle, 1.2, 0);
@@ -272,7 +282,7 @@ if (strip) {
   calls.append('Calls: ');
   const voice = new Sound();
   const CALLS: [string, () => void][] = [
-    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp', 'woof', 'quack', 'honk', 'caw', 'flurry', 'whirr'] as AnimalCall[])
+    ...(['bleat', 'goat', 'bellow', 'grunt', 'whinny', 'snort', 'blow', 'stamp', 'thump', 'woof', 'quack', 'honk', 'caw', 'flurry', 'whirr'] as AnimalCall[])
       .map((c): [string, () => void] => [c, () => voice.call(c, 0, 0.6)]),
     ['wolves howling', () => voice.howl(5, 0.2, 0.6, 0.15)],
     ['wolves far off', () => voice.howl(4, -0.4, 0.35, 0.85)],

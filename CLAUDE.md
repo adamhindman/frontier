@@ -34,7 +34,9 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 - `roads.ts`, `roadModels.ts`, `roadCrossings.ts` and `roadWater.ts`: the ancient roads, how they're drawn, and what's left where they cross water.
 - `crossings.ts`: stepping stones. `solids.ts`: collision. `climb.ts`: climbing out of water.
 - `expedition.ts`: survival rules, camp, canoes and wading. `current.ts`, `paddling.ts` and `undertow.ts` cover river currents, the canoe, and being swept under. Being swept under can't kill you: it never takes health below 25.
-- `herds.ts`, `animalShapes.ts`, `animalMotion.ts` and `animalModels.ts`: herds and wolves. Each kind's temperament is in `HERDS`. Distances are set for play, not realism. `birds.ts` holds the flocks (`BIRDS`), and `wildlife.ts` the fireflies, fish and raptors. None of these are saved.
+- `herds.ts`, `animalShapes.ts`, `animalMotion.ts` and `animalModels.ts`: herds, wolves and rabbits. Each kind's temperament is in `HERDS`. Rabbits live in warrens (`warrenIn`, a finer grid than herds) and go down their burrows; grass is cropped short round warrens. Distances are set for play, not realism. `birds.ts` holds the flocks (`BIRDS`), and `wildlife.ts` the fireflies, fish and raptors. None of these are saved.
+- `inventory.ts`: what's in your pack, as counts (`ITEMS`, `STARTING_GEAR`). Saved. Canoes aren't in it.
+- `rifle.ts` (handling, `rifleTuning`), `rifleModel.ts` (the model, drawn by its own camera on layer 1, over the world), `gunsmoke.ts` and `animalHits.ts`: hunting. `fireRifle()` in `main.ts` finds what the ball strikes. Hits are tested against the animal's model as posed, so `posed()` in `animalHits.ts` must match the shader in `animalModels.ts`. `WOUNDS` in `herds.ts` says what each hit does; a wounded animal becomes a herd of its own, and kills aren't saved. Any new light in the scene must be there before `rifleView.lightWith()`.
 - `trees.ts`, `grass.ts`, `debris.ts`: ground cover. Nothing here is saved.
 - `environment.ts`: the sky (`SKY_KEYS`, `skyAt()`), and the ground and plant materials. `sound.ts`: all sound, synthesised with Web Audio.
 - `renown.ts`: the score. Finds (landmarks, lone peaks (off the route only if snow-capped), large lakes, ruins, the capital) are sighted through the spyglass for part of their worth, and discovered up close for the rest, and named then. `naturalFinds.ts` finds peaks and lakes anywhere. Wired up in `main.ts` (`sightFinds`, `findUnder`, `creditPlace`).
@@ -42,4 +44,4 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 
 ## Not built yet
 
-Rabbits, bears, hunting, settlements, rivals, structures other than camps and canoes, and the robot and coil artifacts. Possible later for roads: faster going on them, and one to the capital.
+Bears, harvesting what you kill, blood trails, shooting birds, finding more cartridges, settlements, rivals, structures other than camps and canoes, and the robot and coil artifacts. Possible later for roads: faster going on them, and one to the capital.

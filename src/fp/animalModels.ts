@@ -6,7 +6,8 @@
 // which tips again at the nape; then the whole body rises and rocks.
 
 import * as THREE from 'three';
-import { addHorizonFog } from './environment';
+import { addHorizonFog, createModelMaterial } from './environment';
+import { Builder } from './modelBuilder';
 import { PART, PARTS, buildHoofed, type Rig } from './animalShapes';
 import { POSE_SIZE, pose } from './animalMotion';
 import type { Herd } from './herds';
@@ -31,6 +32,7 @@ const GLSL = /* glsl */ `
     vec3 d = p - o; float c = cos(a), s = sin(a);
     return o + vec3(d.x * c - d.y * s, d.x * s + d.y * c, d.z);
   }
+  // The same as posed() in animalHits.ts: change both together.
   vec3 posed(vec3 p) {
     int k = int(mod(tag + 0.5, 16.0));
     if (k >= ${PART.leg}) {
@@ -131,18 +133,48 @@ export class AnimalMesh extends THREE.InstancedMesh {
   }
 }
 
+// A rabbit's burrow: a dark hole in the side of a low mound of dug earth,
+// the spoil spread out in front of it.
+function burrow(): THREE.BufferGeometry {
+  const b = new Builder('burrow');
+  b.blob(0, -0.03, -0.05, 0.3, 0.12, '#6e5a44');
+  b.blob(0, -0.02, 0.25, 0.26, 0.05, '#7a644b');
+  b.posed([0, 0.04, 0.12], [-1.1, 0, 0], () => b.blob(0, 0, 0, 0.1, 0.03, '#17120e'));
+  return b.build().geometry;
+}
+
 // Draws the live herds (herds.ts), each kind as one mesh. Animals beyond
-// `reach` metres aren't drawn.
+// `reach` metres aren't drawn, nor rabbits underground.
 const MOST = 96; // of a kind at once
+const MOST_HOLES = 256;
+const HOLES_SEEN = 90; // metres
 export class Animals {
   readonly group = new THREE.Group();
   private meshes = new Map<string, AnimalMesh>();
   private pose = new Float32Array(POSE_SIZE);
+  private holes = new THREE.InstancedMesh(burrow(), createModelMaterial(2.2), MOST_HOLES);
 
-  update(herds: Iterable<Herd>, px: number, pz: number, reach: number) {
-    const counts = new Map<string, number>();
-    for (const herd of herds) for (const a of herd.animals) {
-      if (Math.hypot(a.x - px, a.z - pz) > reach) continue;
+  constructor() {
+    this.holes.frustumCulled = false;
+    this.holes.count = 0;
+    this.group.add(this.holes);
+  }
+
+  update(live: Iterable<Herd>, px: number, pz: number, reach: number) {
+    const counts = new Map<string, number>(), herds = [...live];
+    let holes = 0;
+    for (const herd of herds) {
+      // A warren's burrows, each turned its own way.
+      for (const [x, y, z] of herd.holes) {
+        if (holes >= MOST_HOLES || Math.hypot(x - px, z - pz) > HOLES_SEEN) continue;
+        PLACE.makeRotationY((x * 7.31 + z * 3.17) % (Math.PI * 2)).setPosition(x, y, z);
+        this.holes.setMatrixAt(holes++, PLACE);
+      }
+    }
+    this.holes.count = holes;
+    this.holes.instanceMatrix.needsUpdate = true;
+    for (const herd of herds) for (const a of [...herd.animals, ...herd.fallen]) {
+      if (a.under >= 0 || Math.hypot(a.x - px, a.z - pz) > reach) continue;
       let mesh = this.meshes.get(a.kind);
       if (!mesh) {
         this.meshes.set(a.kind, mesh = new AnimalMesh(a.kind, MOST));

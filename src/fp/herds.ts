@@ -12,6 +12,17 @@
 // watchful. How near they let you, how long they watch and how far they run
 // differ by kind (HERDS): deer are the quickest to go, bison the slowest.
 // Each animal steers round trunks, water and cliffs, and tilts with the ground.
+//
+// A shot puts every herd in earshot to flight (startle). An animal that's hit
+// (wound) drops dead, or leaves the others as a herd of its own, slowed and
+// perhaps bleeding to death. The dead lie where they fell until you've gone,
+// and like the rest are whole again when you come back.
+//
+// Rabbits live in warrens instead, on a finer grid and alive only nearer you:
+// they feed out from their burrows, up to 20 m by day and 30 m at dusk, the
+// turf nearest the burrows kept cropped short (warrenLawns, for grass.ts);
+// they sit up to watch you, and close to, each dashes down a burrow
+// and stays there until you've gone.
 
 import type { Biome } from '../biomes';
 import { randomFrom } from './landmarks';
@@ -38,35 +49,74 @@ export interface HerdKind {
   pace: number;         // how they run, in gaits (animalMotion's GALLOP, TROT)
   lag: number;          // seconds the slowest is behind the first to bolt
   climber: boolean;     // at home on steep ground
+  health: number;       // how much of WOUNDS' damage kills it
   // A hunter's ways, for wolves: lying up through most of the day and
   // travelling from dusk to dawn, in single file, over a wide range, stopping
   // at night to howl together.
   pack?: { roam: number; range: number; gap: number; howlEvery: number };
+  // A burrower's ways, for rabbits: they live in warrens, many to the mile
+  // (WARREN_CELL), `holes` burrows to each. Put to flight, each runs for the
+  // burrow that takes it furthest from you, and goes down it; after `hide`
+  // seconds below, and once you're no nearer than `wary`, they come up one
+  // by one, sitting up to look about before they feed again.
+  // They feed out to `range` metres from a burrow: the first by day, the
+  // second at dusk.
+  warren?: { holes: [number, number]; hide: [number, number]; range: [number, number] };
 }
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, and go far, in great bounds.
   deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6,
-    wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false },
+    wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false, health: 100 },
   // A moose lets you nearer, watches a long while, and trots off.
   moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0,
-    wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false },
+    wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false, health: 240 },
   // Bison hardly mind you: they soon graze again, and lumber off late and not far.
   bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7,
-    wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false },
+    wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false, health: 300 },
   // Horses are watchful and run far, all together.
   horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6,
-    wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false },
+    wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false, health: 200 },
   sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5,
-    wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true },
+    wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true, health: 80 },
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
-    wary: 38, flight: 16, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true },
+    wary: 38, flight: 16, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true, health: 80 },
   // Wolves keep their distance: they get up and watch you from far off, then
   // lope away, and soon stop to look back.
   wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
-    wary: 50, flight: 30, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false,
+    wary: 50, flight: 30, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false, health: 80,
     pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
+  // Rabbits sit tight until you're close, then dash for their burrows.
+  rabbit: { members: ['rabbit'], size: [2, 6], home: { plains: 0.3, hills: 0.3, forest: 0.12, desert: 0.12, beach: 0.08 }, spread: 3,
+    wary: 22, flight: 11, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, pace: GALLOP * 1.4, lag: 0.5, climber: false, health: 15,
+    warren: { holes: [2, 5], hide: [20, 60], range: [20, 30] } },
 };
+
+// Where a ball strikes an animal (animalHits.ts), and what it does there: the
+// damage at once, then what it loses each second from bleeding, until it
+// drops. One lamed goes on at about half its pace. Through the lungs, most
+// run a little way first.
+export type Zone = 'head' | 'heart' | 'neck' | 'lungs' | 'body' | 'leg';
+export const WOUNDS: Record<Zone, { damage: number; bleed: number; lames?: boolean }> = {
+  head:  { damage: Infinity, bleed: 0 },
+  heart: { damage: Infinity, bleed: 0 },
+  neck:  { damage: 120, bleed: 5 },
+  lungs: { damage: 75, bleed: 6 },
+  body:  { damage: 45, bleed: 1.2 },
+  leg:   { damage: 25, bleed: 0, lames: true },
+};
+
+// How far from its burrows a warren feeds at this hour: its day's range,
+// widening through the evening to its dusk range from 7 to 9 p.m., and
+// narrowing again by 10.
+export function rangeAt(warren: NonNullable<HerdKind['warren']>, hour: number): number {
+  const ramp = (a: number, b: number) => Math.min(1, Math.max(0, (hour - a) / (b - a)));
+  const dusk = ramp(17, 19) * (1 - ramp(21, 22));
+  return warren.range[0] + (warren.range[1] - warren.range[0]) * dusk;
+}
+
+export const WARREN_CELL = 12; // tiles
+const WARREN_LIVE = 160;       // metres within which warrens are alive
 
 // When a pack is on the move: from dusk to dawn, and for a while now and then
 // through the day (`offset`, hours, is each pack's own).
@@ -80,15 +130,59 @@ export interface HerdTerrain {
 }
 
 // Where a cell's herd lives, if it has one: its kind, home (tiles) and members.
-export interface HerdPlan { id: string; kind: string; x: number; y: number; members: { kind: string; dx: number; dy: number; coat: number; shade: number }[] }
+// A warren's burrows too, metres from its middle.
+export interface HerdPlan {
+  id: string; kind: string; x: number; y: number;
+  members: { kind: string; dx: number; dy: number; coat: number; shade: number }[];
+  holes?: { dx: number; dy: number }[];
+}
 
 export function herdIn(terrain: HerdTerrain, seed: string, cx: number, cy: number): HerdPlan | null {
-  const rand = randomFrom(`herd:${seed}:${cx},${cy}`);
-  const x = (cx + rand()) * CELL, y = (cy + rand()) * CELL, s = terrain.sample(x, y);
+  return planIn(terrain, `herd:${seed}:${cx},${cy}`, `${cx},${cy}`, cx, cy, CELL, false);
+}
+// A warren, in the finer grid of WARREN_CELL.
+export function warrenIn(terrain: HerdTerrain, seed: string, cx: number, cy: number): HerdPlan | null {
+  return planIn(terrain, `warren:${seed}:${cx},${cy}`, `w${cx},${cy}`, cx, cy, WARREN_CELL, true);
+}
+
+// How freely grass grows at (x, y) tiles: rabbits keep it cropped short about
+// their warrens, so they're seen there, and grass grows back further off.
+// m is metres to a tile. Remembers warrens it has looked up, but not too many.
+export function warrenLawns(terrain: HerdTerrain, seed: string, m: () => number): (x: number, y: number) => number {
+  // Each warren's middle (tiles) and how far its lawn reaches (metres).
+  const lawns = new Map<string, { x: number; y: number; lawn: number } | null>();
+  const warren = (cx: number, cy: number) => {
+    const key = `${cx},${cy}`;
+    let found = lawns.get(key);
+    if (found === undefined) {
+      if (lawns.size > 4000) lawns.clear();
+      const plan = warrenIn(terrain, seed, cx, cy);
+      found = plan?.holes ? { x: plan.x, y: plan.y, lawn: Math.max(...plan.holes.map(h => Math.hypot(h.dx, h.dy))) + 5 } : null;
+      lawns.set(key, found);
+    }
+    return found;
+  };
+  return (x, y) => {
+    const cx = Math.floor(x / WARREN_CELL), cy = Math.floor(y / WARREN_CELL), metres = m();
+    let growth = 1;
+    for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
+      const plan = warren(i, j);
+      if (!plan) continue;
+      const { lawn } = plan, d = Math.hypot(x - plan.x, y - plan.y) * metres;
+      if (d < lawn) growth = Math.min(growth, 0.3 + 0.7 * Math.max(0, (d - lawn * 0.6) / (lawn * 0.4)));
+    }
+    return growth;
+  };
+}
+
+function planIn(terrain: HerdTerrain, key: string, id: string, cx: number, cy: number, cell: number, warrens: boolean): HerdPlan | null {
+  const rand = randomFrom(key);
+  const x = (cx + rand()) * cell, y = (cy + rand()) * cell, s = terrain.sample(x, y);
   if (s.wet > -0.3) return null;
   const biome = terrain.biomeOf(s), roll = rand();
   let at = 0;
   for (const [kind, herd] of Object.entries(HERDS)) {
+    if (!!herd.warren !== warrens) continue;
     if (roll >= (at += herd.home[biome] ?? 0)) continue;
     const [least, most] = herd.size, n = least + Math.floor(rand() * (most - least + 1));
     const reach = herd.spread * Math.sqrt(n) * 0.6;
@@ -96,7 +190,12 @@ export function herdIn(terrain: HerdTerrain, seed: string, cx: number, cy: numbe
       const a = rand() * Math.PI * 2, d = i === 0 ? 0 : reach * Math.sqrt(rand());
       return { kind: herd.members[Math.min(i, herd.members.length - 1)], dx: Math.cos(a) * d, dy: Math.sin(a) * d, coat: rand(), shade: rand() };
     });
-    return { id: `${cx},${cy}`, kind, x, y, members };
+    if (!herd.warren) return { id, kind, x, y, members };
+    const [few, many] = herd.warren.holes, holes = Array.from({ length: few + Math.floor(rand() * (many - few + 1)) }, (_, i) => {
+      const a = rand() * Math.PI * 2, d = i === 0 ? 0 : 1.5 + reach * 1.2 * Math.sqrt(rand());
+      return { dx: Math.cos(a) * d, dy: Math.sin(a) * d };
+    });
+    return { id, kind, x, y, members, holes };
   }
   return null;
 }
@@ -119,6 +218,14 @@ export interface Animal {
   rank: number;                    // its place in the herd's order: 0 leads a pack's file
   body: number;                    // metres from its middle that it keeps off tree trunks
   pitch: number; roll: number;     // tilted with the ground: nose up, left side up (radians)
+  // A burrower's: seconds it's been underground, or -1 if it's above; the
+  // burrow it's running for; and how long it'll stay down.
+  under: number; hole: number; hide: number;
+  health: number;                  // it dies at 0
+  bleed: number;                   // and loses this much of it a second
+  lame: boolean;
+  fall: number;                    // seconds since it dropped dead
+  side: number;                    // which way it falls: 1 onto its right, -1 onto its left
 }
 
 export interface Herd {
@@ -135,11 +242,13 @@ export interface Herd {
   closing: number;                 // how fast you're coming nearer, metres a second (smoothed)
   still: number;                   // seconds since you last came nearer
   suffer: number;                  // metres within which they no longer graze: `wary`, or nearer once they've settled with you about
-  animals: Animal[];
+  animals: Animal[];               // the living
+  fallen: Animal[];                // the dead, where they lie
   // A pack's: when it's on the move through the day (hours, its own), and its howling.
   offset: number;
   howling: number;                 // seconds of the howl so far, or -1 if not howling
   nextHowl: number;                // seconds until it next howls, if it's night and they're at ease
+  holes: [number, number, number][]; // a warren's burrows: where each is, metres
 }
 
 // Trunks to keep off, if the herds are told of them: whether something `body`
@@ -149,14 +258,27 @@ export type Blocked = (x: number, z: number, body: number) => boolean;
 const rigs = new Map<string, Rig>();
 const rigOf = (kind: string) => { let r = rigs.get(kind); if (!r) rigs.set(kind, r = buildHoofed(kind).rig); return r; };
 
+const STRAY = '#'; // in the key of a wounded animal gone off by itself, after its herd's
+
+// Herds come to life in one grid, warrens in a finer one, nearer you.
+const LAYERS = [
+  { cell: CELL, live: LIVE, plan: herdIn, prefix: '' },
+  { cell: WARREN_CELL, live: WARREN_LIVE, plan: warrenIn, prefix: 'w' },
+];
+
 export class Herds {
   readonly live = new Map<string, Herd>();
   blocked: Blocked = () => false;
+  // The height of the ground as drawn at (x, z) metres, scaled, if the herds
+  // are told of it, so that small animals stand on it rather than in or over it.
+  surface: ((x: number, z: number) => number) | null = null;
   private hour = 12;
+  private empty = new Set<string>(); // cells near you with nothing in them
+  private strays = 0; // wounded animals gone off by themselves, so far
 
   constructor(private terrain: HerdTerrain, private seed: string) {}
 
-  clear() { this.live.clear(); }
+  clear() { this.live.clear(); this.empty.clear(); }
 
   // Packs of wolves whose homes are within `radius` metres of (px, pz), alive
   // or not, for their howls to be heard from far off: where each is, metres.
@@ -176,23 +298,93 @@ export class Herds {
   // scale; `hour` the time of day, which wolves go by.
   update(dt: number, px: number, pz: number, m: number, vs: number, hour = 12) {
     this.hour = hour;
-    const span = Math.ceil(LIVE / m / CELL), pcx = Math.floor(px / m / CELL), pcy = Math.floor(pz / m / CELL);
     const near = new Set<string>();
-    for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
-      const mx = Math.max(cx * CELL * m - px, 0, px - (cx + 1) * CELL * m), mz = Math.max(cy * CELL * m - pz, 0, pz - (cy + 1) * CELL * m);
-      if (Math.hypot(mx, mz) > LIVE) continue;
-      const key = `${cx},${cy}`;
-      near.add(key);
-      if (!this.live.has(key)) {
-        const plan = herdIn(this.terrain, this.seed, cx, cy);
+    for (const { cell, live, plan: planOf, prefix } of LAYERS) {
+      const span = Math.ceil(live / m / cell), pcx = Math.floor(px / m / cell), pcy = Math.floor(pz / m / cell);
+      for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
+        const mx = Math.max(cx * cell * m - px, 0, px - (cx + 1) * cell * m), mz = Math.max(cy * cell * m - pz, 0, pz - (cy + 1) * cell * m);
+        if (Math.hypot(mx, mz) > live) continue;
+        const key = `${prefix}${cx},${cy}`; // the id of a plan there
+        near.add(key);
+        if (this.empty.has(key) || this.live.has(key)) continue;
+        const plan = planOf(this.terrain, this.seed, cx, cy);
         if (plan) this.live.set(key, this.wake(plan, m, vs));
+        else this.empty.add(key);
       }
     }
-    for (const key of this.live.keys()) if (!near.has(key)) this.live.delete(key);
+    for (const [key, herd] of this.live) {
+      const gone = key.includes(STRAY) ? Math.hypot(herd.x - px, herd.z - pz) > LIVE : !near.has(key);
+      if (gone) this.live.delete(key);
+    }
+    for (const key of this.empty) if (!near.has(key)) this.empty.delete(key);
     if (dt > 0) for (const herd of this.live.values()) this.step(herd, dt, px, pz, m, vs);
   }
 
+  // A shot, heard from (x, z) metres: every herd within `radius` bolts from it.
+  startle(x: number, z: number, radius: number) {
+    for (const herd of this.live.values()) if (herd.animals.some(a => a.under < 0 && Math.hypot(a.x - x, a.z - z) < radius)) this.bolt(herd, x, z);
+  }
+
+  private bolt(herd: Herd, x: number, z: number) {
+    if (!herd.animals.length) return;
+    herd.away = norm([herd.x - x, herd.z - z]);
+    herd.ran = 0;
+    herd.howling = -1;
+    herd.suffer = herd.kind.wary;
+    if (herd.mode === 'flee') return;
+    herd.mode = 'flee';
+    herd.since = 0;
+    if (herd.kind.warren) for (const a of herd.animals) if (a.under < 0) this.chooseHole(herd, a, x, z);
+  }
+
+  // Wounds an animal with a ball travelling along (dx, dz), fired from (x, z).
+  // It drops, or goes off by itself, as hurt animals do, while the rest bolt.
+  wound(herd: Herd, a: Animal, zone: Zone, dx: number, dz: number, x: number, z: number) {
+    const { damage, bleed, lames } = WOUNDS[zone];
+    a.health -= damage;
+    a.bleed += bleed;
+    a.lame ||= !!lames;
+    a.side = dx * Math.cos(a.heading) - dz * Math.sin(a.heading) > 0 ? -1 : 1; // over, the way the ball was going
+    if (a.health <= 0) this.drop(herd, a);
+    else if (herd.animals.length > 1 && !herd.kind.warren) {
+      herd.animals = herd.animals.filter(o => o !== a);
+      Object.assign(a, { slot: [0, 0], lag: 0, rank: 0 });
+      const alone: Herd = { ...herd, x: a.x, z: a.z, homeX: a.x, homeZ: a.z, mode: 'calm', near: Infinity, closing: 0, animals: [a], fallen: [], nextHowl: Infinity, holes: [] };
+      this.live.set(`${herd.plan.id}${STRAY}${this.strays++}`, alone);
+      this.bolt(alone, x, z);
+    }
+    this.bolt(herd, x, z);
+  }
+
+  private drop(herd: Herd, a: Animal) {
+    herd.animals = herd.animals.filter(o => o !== a);
+    herd.fallen.push(a);
+    a.health = a.bleed = a.fall = 0;
+    if (!herd.animals.length) { herd.mode = 'calm'; herd.howling = -1; }
+  }
+
+  // Falling: its legs give, it topples onto its side, sliding on a little if it was running.
+  private topple(a: Animal, dt: number, m: number, vs: number) {
+    const takes = 0.3 + 0.45 * Math.sqrt(a.rig.shoulder); // seconds: longer for a bigger animal
+    if (a.fall > takes + 1.5) return;
+    a.fall += dt;
+    a.m.speed *= Math.exp(-dt * 3.5);
+    const fx = Math.sin(a.heading), fz = Math.cos(a.heading), nx = a.x + fx * a.m.speed * dt, nz = a.z + fz * a.m.speed * dt;
+    if (!this.blocked(nx, nz, a.body)) { a.x = nx; a.z = nz; }
+    a.m.limp = Math.min(1, a.fall / takes);
+    const over = a.m.limp ** 2, high = a.rig.leg;
+    const along = this.grade(a.x, a.z, fx, fz, m, vs), across = Math.atan(this.grade(a.x, a.z, fz, -fx, m, vs));
+    a.pitch = -Math.atan(along);
+    a.roll = a.side * over * Math.PI / 2 + across * (0.4 + 0.6 * over);
+    // It turns about its feet, so once it's down its middle is off to that side.
+    const off = high * Math.sin(a.roll), lies = this.standAt(a.x - off * fz, a.z + off * fx, m, vs) + a.rig.width * 0.42 - high * Math.cos(a.roll);
+    const stood = this.standAt(a.x, a.z, m, vs);
+    a.y = stood + (lies - stood) * over;
+  }
+
   private ground(x: number, z: number, m: number) { return this.terrain.sample(x / m, z / m); }
+  // Where something stands at (x, z): on the ground as drawn, if known.
+  private standAt(x: number, z: number, m: number, vs: number) { return this.surface?.(x, z) ?? this.ground(x, z, m).height * vs; }
 
   // Somewhere an animal can stand: dry, and for all but goats and sheep not too steep.
   private footing(x: number, z: number, m: number, climber: boolean): boolean {
@@ -213,30 +405,44 @@ export class Herds {
     const x = plan.x * m, z = plan.y * m;
     const kind = HERDS[plan.kind];
     const animals = plan.members.map((a, i): Animal => {
-      const rig = rigOf(a.kind), ax = x + a.dx, az = z + a.dy;
+      const rig = rigOf(a.kind);
+      let ax = x + a.dx, az = z + a.dy;
+      // Rabbits are found already out feeding, anywhere they range at this hour.
+      if (kind.warren && plan.holes?.length) {
+        const hole = plan.holes[Math.floor(rand() * plan.holes.length)], t = rand() * Math.PI * 2;
+        const out = rangeAt(kind.warren, this.hour) * Math.sqrt(rand()), fx = x + hole.dx + Math.cos(t) * out, fz = z + hole.dy + Math.sin(t) * out;
+        if (this.footing(fx, fz, m, false)) { ax = fx; az = fz; }
+      }
       const motion = motionAt(rand());
       motion.graze = 1;
       motion.time = rand() * 100;
       return {
-        kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.ground(ax, az, m).height * vs,
-        heading: rand() * Math.PI * 2, m: motion, slot: [a.dx, a.dy], until: rand() * 20, looking: 0,
+        kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.standAt(ax, az, m, vs),
+        heading: rand() * Math.PI * 2, m: motion, slot: [ax - x, az - z], until: rand() * 20, looking: 0,
         leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
+        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1,
       };
     });
+    const holes = (plan.holes ?? []).map(({ dx, dy }): [number, number, number] => [x + dx, this.standAt(x + dx, z + dy, m, vs), z + dy]);
     // A pack found lying up wakes lying down.
     const offset = rand() * 6;
     if (kind.pack && !packAwake(this.hour, offset)) for (const a of animals) a.m.rest = 1, a.m.graze = 0;
     else if (kind.pack) for (const a of animals) a.m.graze = 0;
     return {
       plan, kind, x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0,
-      near: Infinity, closing: 0, still: 0, suffer: kind.wary, animals,
-      offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0),
+      near: Infinity, closing: 0, still: 0, suffer: kind.wary, animals, fallen: [],
+      offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0), holes,
     };
   }
 
   private step(herd: Herd, dt: number, px: number, pz: number, m: number, vs: number) {
-    const k = herd.kind, climber = k.climber;
-    const near = Math.min(...herd.animals.map(a => Math.hypot(a.x - px, a.z - pz)));
+    const k = herd.kind, climber = k.climber, warren = k.warren;
+    for (const a of herd.fallen) this.topple(a, dt, m, vs);
+    for (const a of herd.animals) if (a.bleed && (a.health -= a.bleed * dt) <= 0) this.drop(herd, a);
+    if (!herd.animals.length) return;
+    // (Those underground don't see you; if all are, how near you are to the warren.)
+    const above = herd.animals.filter(a => a.under < 0);
+    const near = above.length ? Math.min(...above.map(a => Math.hypot(a.x - px, a.z - pz))) : Math.hypot(herd.x - px, herd.z - pz);
     // How you're moving: coming nearer, or keeping your distance.
     if (herd.near < Infinity) herd.closing += ((herd.near - near) / dt - herd.closing) * (1 - Math.exp(-dt * 2));
     herd.near = near;
@@ -248,13 +454,30 @@ export class Herds {
     // from further off; keeping your distance lets them settle, watchfully.
     const flight = k.flight * (1 + (k.pressed - 1) * Math.min(1.6, Math.max(0, herd.closing / 1.4)));
     if (herd.mode === 'calm') {
-      if (near < Math.min(herd.suffer, k.wary)) become('wary');
+      if (above.length && near < Math.min(herd.suffer, k.wary)) become('wary');
       if (near > k.wary * 1.3) herd.suffer = k.wary; // you've gone: they forget you
     } else if (herd.mode === 'wary') {
-      if (near < flight || (herd.since > k.patience && near < (k.wary + k.flight) / 2)) { become('flee'); herd.ran = 0; }
+      if (near < flight || (herd.since > k.patience && near < (k.wary + k.flight) / 2)) {
+        become('flee');
+        herd.ran = 0;
+        if (warren) for (const a of above) this.chooseHole(herd, a, px, pz);
+      }
       else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = near * 0.85; become('calm'); }
       else if (near > k.wary * 1.25 && herd.since > 5) become('calm');
+    } else if (warren) {
+      // Gone to ground: they stay down while you're about.
+      if (!above.length && near > k.wary) { herd.suffer = k.wary; become('calm'); }
     } else if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; become('calm'); }
+    // Down below, they wait a while, and longer if you're near, then come up
+    // one at a time; one put to flight while up runs for a burrow too.
+    if (warren) for (const a of herd.animals) {
+      if (a.under >= 0) {
+        // Each waits its own while, counted from when you've gone, so they come up one by one.
+        const [hx, , hz] = herd.holes[a.hole], clear = Math.hypot(hx - px, hz - pz) > k.wary * 1.2;
+        if (clear) a.under += dt;
+        if (a.under > a.hide && herd.mode === 'calm' && clear) this.emerge(herd, a);
+      } else if (herd.mode === 'flee' && herd.since > 20) this.goUnder(herd, a); // couldn't get there: as good as hidden
+    }
 
     // A pack at ease at night howls now and then, all stopping for it.
     const pack = k.pack, awake = !pack || packAwake(this.hour, herd.offset);
@@ -267,8 +490,14 @@ export class Herds {
     }
 
     // Its middle: drifting while calm, staying put while wary, running when fleeing.
-    // A pack lies up, or travels far and briskly.
+    // A pack lies up, or travels far and briskly. A warren stays where it is;
+    // each rabbit runs for its own burrow.
     let speed = 0, dir: [number, number] = [Math.sin(herd.drift), Math.cos(herd.drift)];
+    if (warren) {
+      const dash = herd.mode === 'flee' ? Math.min(...herd.animals.map(a => a.leg)) * k.pace : 0;
+      for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, dash, climber);
+      return;
+    }
     if (herd.mode === 'calm' && awake && herd.howling < 0) {
       // Wandering, and back towards home if it has strayed far.
       herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * (pack ? 0.25 : 0.1) * dt;
@@ -287,7 +516,7 @@ export class Herds {
         const ux = this.grade(herd.x, herd.z, 1, 0, m, vs), uz = this.grade(herd.x, herd.z, 0, 1, m, vs);
         if (Math.hypot(ux, uz) > 0.1) dir = norm([dir[0] + ux / Math.hypot(ux, uz) * 0.6, dir[1] + uz / Math.hypot(ux, uz) * 0.6]);
       }
-      speed = Math.min(...herd.animals.map(a => a.leg)) * k.pace * 0.85 * (herd.ran > k.run ? 0.5 : 1);
+      speed = Math.min(...herd.animals.map(a => a.leg * vigour(a, k))) * k.pace * 0.85 * (herd.ran > k.run ? 0.5 : 1);
       herd.ran += speed * dt;
     }
     if (speed > 0) {
@@ -308,7 +537,33 @@ export class Herds {
     for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, speed, climber);
   }
 
+  // The burrow that's nearest without taking it towards you.
+  private chooseHole(herd: Herd, a: Animal, px: number, pz: number) {
+    const you = Math.hypot(a.x - px, a.z - pz);
+    let best = Infinity;
+    herd.holes.forEach(([x, , z], i) => {
+      const cost = Math.hypot(x - a.x, z - a.z) + 1.5 * Math.max(0, you - Math.hypot(x - px, z - pz));
+      if (cost < best) { best = cost; a.hole = i; }
+    });
+  }
+
+  private goUnder(herd: Herd, a: Animal) {
+    const [x, y, z] = herd.holes[a.hole], [least, most] = herd.kind.warren!.hide;
+    Object.assign(a, { under: 0, x, y, z, hide: least + Math.random() * (most - least) });
+    a.m.speed = 0;
+  }
+
+  // Up out of its burrow, sitting up to look about a while before it feeds.
+  private emerge(herd: Herd, a: Animal) {
+    const [x, y, z] = herd.holes[a.hole];
+    Object.assign(a, { under: -1, x, y, z, heading: Math.random() * Math.PI * 2, looking: 0.01, until: 4 + Math.random() * 6 });
+    a.slot = [x - herd.x, z - herd.z];
+    a.m.alert = 1;
+    a.m.graze = 0;
+  }
+
   private stepAnimal(herd: Herd, a: Animal, dt: number, px: number, pz: number, m: number, vs: number, herdSpeed: number, climber: boolean) {
+    if (a.under >= 0) return;
     const k = herd.kind, ease = (rate: number) => 1 - Math.exp(-dt * rate);
     // The slow to react keep watching a moment after the rest have gone.
     const mode: Mode = herd.mode === 'flee' && herd.since < a.lag ? 'wary' : herd.mode;
@@ -341,6 +596,14 @@ export class Herds {
         if (r < 0.35 && k.spread > 0) {
           const reach = k.spread * Math.sqrt(herd.animals.length) * 0.6, t = Math.random() * Math.PI * 2, d = reach * Math.sqrt(Math.random());
           a.slot = [Math.cos(t) * d, Math.sin(t) * d];
+          // Rabbits feed out from the burrows, as far as the hour lets them,
+          // spread evenly over the ground they range (but not into water).
+          const hole = herd.holes[Math.floor(Math.random() * herd.holes.length)];
+          if (hole && k.warren) {
+            const out = rangeAt(k.warren, this.hour) * Math.sqrt(Math.random());
+            const x = hole[0] + Math.cos(t) * out, z = hole[2] + Math.sin(t) * out;
+            a.slot = this.footing(x, z, m, false) ? [x - herd.x, z - herd.z] : [hole[0] - herd.x, hole[2] - herd.z];
+          }
         }
         // Some always keep watch: more of a deer herd than of bison.
         a.looking = Math.random() < k.lookout ? (Math.random() - 0.5) * 1.7 : 0; // within what the neck turns, so it doesn't shuffle round
@@ -348,16 +611,25 @@ export class Herds {
       }
       const off = Math.hypot(tx - a.x, tz - a.z);
       want = off > Math.max(2, k.spread * 0.5) ? WALK * a.leg : 0;
+      if (k.warren && off > 6) want = TROT * a.leg; // a rabbit going some way hops along briskly
       graze = a.looking === 0 && want === 0 ? 1 : 0;
       lookAt = a.looking;
+      if (k.warren && a.looking !== 0) alert = 1; // a rabbit sits up to look about
     } else if (mode === 'wary') {
       alert = 1;
+    } else if (k.warren) {
+      // Straight for its burrow, and down it.
+      [tx, , tz] = herd.holes[a.hole];
+      if (Math.hypot(tx - a.x, tz - a.z) < 0.5) { this.goUnder(herd, a); return; }
+      want = herdSpeed;
     } else {
       // Keep up with the herd, catching up on its place in it, aiming a little ahead.
       tx += herd.away[0] * 10; tz += herd.away[1] * 10;
       const behind = (tx - a.x) * herd.away[0] + (tz - a.z) * herd.away[1] - 10;
       want = Math.max(0, herdSpeed + Math.max(-2, Math.min(3, behind * 0.4)));
     }
+
+    if (a.bleed || a.lame) want = Math.min(want, a.leg * k.pace * vigour(a, k));
 
     // Turn towards where it's going, round any trunk, water or drop in the way;
     // then go, slower while still turning, and slower uphill.
@@ -398,7 +670,7 @@ export class Herds {
       break;
     }
     if (!moved) a.m.speed *= 0.5;
-    a.y = this.ground(a.x, a.z, m).height * vs;
+    a.y = this.standAt(a.x, a.z, m, vs);
     // Its body follows the lie of the ground, nose up a rise, a little across a slope.
     const along = this.grade(a.x, a.z, fx, fz, m, vs), across = this.grade(a.x, a.z, fz, -fx, m, vs);
     a.pitch += (-Math.atan(along) * 0.85 - a.pitch) * ease(6);
@@ -419,6 +691,9 @@ export class Herds {
     advance(a.m, a.rig, dt);
   }
 }
+
+// The share of its pace a wounded animal can still manage.
+const vigour = (a: Animal, k: HerdKind) => (0.5 + 0.5 * a.health / k.health) * (a.lame ? 0.55 : 1);
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const norm = ([x, z]: [number, number]): [number, number] => { const d = Math.hypot(x, z) || 1; return [x / d, z / d]; };

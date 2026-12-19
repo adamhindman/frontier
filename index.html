@@ -49,6 +49,11 @@
       #journal-tabs { display: flex; gap: 6px; }
       #journal-tabs button { padding: 5px 14px; }
       #journal-tabs button.active { background: #f1e8d4; color: #222; text-shadow: none; }
+      #pack { position: absolute; top: 56px; right: 0; width: 340px; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 12px; }
+      #pack div { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
+      #pack em { font-style: normal; color: #ffd98a; }
+      #pack span { opacity: 0.75; }
+      #cartridges { position: absolute; right: 0; bottom: 60px; text-align: right; }
       #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
       #map:active { cursor: grabbing; }
@@ -132,6 +137,8 @@
       <div id="vitals"></div>
       <div id="menu">
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
+        <button id="rifle-button"><kbd>1</kbd>Rifle</button>
+        <button id="pack-button"><kbd>I</kbd>Pack</button>
         <button id="compass-button"><kbd>N</kbd>Compass</button>
         <button id="map-button"><kbd>M</kbd>Map</button>
         <button id="journal-button"><kbd>Q</kbd>Journal</button>
@@ -147,6 +154,8 @@
         <div id="places" class="tab" hidden></div>
         <div id="renown" class="tab" hidden><p id="renown-total"></p><div id="discovered"></div><h2 id="sighted-heading">Sighted</h2><div id="sighted"></div></div>
       </div>
+      <div id="pack" hidden></div>
+      <div id="cartridges" hidden></div>
       <div id="actions"></div>
       <div id="notice" role="status"></div>
     </div>

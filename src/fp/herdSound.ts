@@ -16,6 +16,7 @@ interface Voice {
   calm?: AnimalCall;   // now and then while it grazes
   every: number;       // seconds between calls from a grazing herd, on average
   silent?: boolean;    // no footfalls
+  near?: number;       // metres it's heard within, if not HEARD
 }
 const HOWLS_HEARD = 3200; // metres
 const VOICES: Record<string, Voice> = {
@@ -26,6 +27,7 @@ const VOICES: Record<string, Voice> = {
   horse: { heavy: 0.6, alarm: 'snort', warn: 'snort', calm: 'whinny', every: 50 },
   sheep: { heavy: 0.12, alarm: 'bleat', calm: 'bleat', every: 9 },
   goat:  { heavy: 0.08, alarm: 'goat', calm: 'goat', every: 16 },
+  rabbit: { heavy: 0, alarm: 'thump', every: Infinity, silent: true, near: 60 }, // heard only close by
 };
 
 const HEARD = 320;     // metres: hoofbeats and calls fade out by here
@@ -63,10 +65,10 @@ export class HerdSound {
     for (const herd of herds.live.values()) {
       seen.add(herd);
       const voice = VOICES[herd.plan.kind];
-      if (!voice) continue;
+      if (!voice || !herd.animals.length) continue; // none left alive
       let was = this.last.get(herd);
       if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false });
-      const middle = heard(herd.x, herd.z);
+      const middle = heard(herd.x, herd.z, voice.near);
       if (herd.howling >= 0 && !was.howling) howl(herd.animals.length, herd.x, herd.z);
       was.howling = herd.howling >= 0;
 

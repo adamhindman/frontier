@@ -29,7 +29,9 @@ interface Hoofed {
   shins?: string;       // the lower legs, if not the coat
   tail: { length: number; radius: number; hex?: string };
   bounds?: boolean;     // runs in springy bounds rather than a gallop
-  paws?: string;        // padded feet of this colour instead of hooves
+  eye?: number;         // the radius of a round eye, for something too small for the usual
+  hops?: boolean;      // hops at every pace, crouches to feed and sits up to look about (a rabbit)
+  paws?: string;       // padded feet of this colour instead of hooves
   pricked?: boolean;    // ears stand up rather than out to the sides
   extras?: (b: Builder, head: Head) => void;
 }
@@ -56,8 +58,14 @@ const COAT = 1, POINTS = 2, SHINS = 3;
 // its joint, over `bend` metres, so its root stays in the shoulders. `graze`
 // is how far it bows to bring the muzzle to the grass, and `tip` how far the
 // head tips at the nape (+ nose down); `grazes` is false if it can't (a
-// moose: it browses instead). `leg` is the length of a leg, hip to hoof.
-export interface Rig { joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number; bounds: boolean }
+// moose: it browses instead). `leg` is the length of a leg, hip to hoof, and
+// `width` the body's. `heart` and `lungs` are where they lie and how big they
+// are, as balls, for animalHits.ts: the heart low in the chest behind the
+// forelegs, the lungs above and behind it.
+export interface Rig {
+  joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number; width: number;
+  bounds: boolean; hops: boolean; heart: { at: Point; r: number }; lungs: { at: Point; r: number };
+}
 
 function hoofed(b: Builder, h: Hoofed): Rig {
   const joints: Point[] = Array.from({ length: PARTS }, () => [0, 0, 0]);
@@ -136,7 +144,9 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   for (const side of [-1, 1]) {
     const eye = add(skull, down, h.head * 0.3);
     b.paint = 0;
-    b.box(eye[0] + side * h.headRadius * 0.85, eye[1] + h.headRadius * 0.25, eye[2], 0.03, 0.03, 0.03, HOOF, false);
+    const ex = eye[0] + side * h.headRadius * 0.85, ey = eye[1] + h.headRadius * 0.25;
+    if (h.eye) b.blob(ex, ey, eye[2], h.eye, h.eye, HOOF);
+    else b.box(ex, ey, eye[2], 0.03, 0.03, 0.03, HOOF, false);
     b.paint = COAT;
     const [outward, upward] = h.pricked ? [0.3, 0.95] : [0.75, 0.6];
     if (h.ears) b.limb([add(skull, [side * h.headRadius * 0.6, h.headRadius * 0.5, -h.headRadius * 0.3]),
@@ -167,12 +177,14 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   // moose) it browses instead.
   // Of the ways that reach, the one that bows the neck least without bending
   // the head far from how it's carried.
-  const pivot = joints[PART.neck], MOST = h.neckRise + 1.2;
-  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre, bounds: !!h.bounds };
+  // (Something small crops nearer the ground.)
+  const pivot = joints[PART.neck], MOST = h.neckRise + 1.2, sward = Math.min(0.22, h.shoulder * 0.25);
+  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre, width: W, bounds: !!h.bounds || !!h.hops, hops: !!h.hops,
+    heart: { at: [0, centre - D * 0.17, fore - D * 0.06] as Point, r: D * 0.19 }, lungs: { at: [0, centre + D * 0.06, fore - D * 0.22] as Point, r: D * 0.36 } };
   let best = Infinity;
   for (let tipped = 0.4; tipped >= -1.2; tipped -= 0.05) {
     let graze = 0;
-    while (graze < MOST && pitched(pitched(tip, nape, tipped), pivot, graze)[1] > 0.22) graze += 0.01;
+    while (graze < MOST && pitched(pitched(tip, nape, tipped), pivot, graze)[1] > sward) graze += 0.01;
     const cost = graze + 0.6 * Math.abs(tipped);
     if (graze < MOST && cost < best) Object.assign(rig, { graze, tip: tipped, grazes: true }), best = cost;
   }
@@ -311,6 +323,31 @@ export const HOOFED: Record<string, { name: string; build: Hoofed }> = {
       const rise = 0.5;
       b.posed([0, 0.62, 0.28], [Math.PI / 2 - rise, 0, 0], () =>
         b.limb([[0, 0, 0], [0, 0.2, 0], [0, 0.4, 0]], [0.15, 0.14, 0.095], '#857d70', 10, 0.05));
+      b.paint = 0;
+    },
+  } },
+  // Small and round, with long ears laid back a little, heavy haunches, a
+  // short round head and a white scut that shows as it runs.
+  rabbit: { name: 'Rabbit', build: {
+    shoulder: 0.19, length: 0.25, depth: 0.16, width: 0.15, neck: 0.06, neckRise: 1.15, head: 0.085, headRadius: 0.046, muzzle: 0.8, headDrop: 0.65, eye: 0.009,
+    leg: 0.014, coat: '#86705a', belly: '#d8ccb8', paws: '#a8957c', hops: true,
+    tail: { length: 0.035, radius: 0.028, hex: '#f1ede4' },
+    extras: (b, { skull, radius }) => {
+      // The haunches, folded along the flanks.
+      b.part = PART.body;
+      b.paint = COAT;
+      for (const side of [-1, 1]) b.blob(side * 0.055, 0.1, -0.06, 0.055, 0.07, '#7c6651');
+      b.blob(0, 0.12, -0.07, 0.07, 0.075, '#86705a'); // the round rump
+      // The ears, rising from the crown and swept well back, broad in the middle.
+      b.part = PART.head;
+      for (const side of [-1, 1]) {
+        const at = add(skull, [side * radius * 0.4, radius * 0.1, -radius * 0.1]);
+        b.limb([at, add(at, [side * 0.01, 0.035, -0.022]), add(at, [side * 0.018, 0.072, -0.05]), add(at, [side * 0.02, 0.088, -0.064])],
+          [0.008, 0.014, 0.011, 0.004], '#7f6a55', 6);
+        b.paint = 0;
+        b.blob(at[0] + side * 0.02, at[1] + 0.087, at[2] - 0.063, 0.006, 0.005, '#3b3028'); // dark tips
+        b.paint = COAT;
+      }
       b.paint = 0;
     },
   } },

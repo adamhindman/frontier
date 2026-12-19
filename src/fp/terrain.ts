@@ -30,10 +30,12 @@ export const MESH_CELL = 0.5; // tiles, the finest ground mesh's cells (terrainM
 
 // Height of the ground as drawn close by: flat triangles between the mesh's
 // corners, so nothing laid on it floats or sinks. Remembers the corners it's
-// been asked about, so make a new one for each stretch of ground.
-export function drawnHeight(terrain: { sample(x: number, y: number): TerrainSample }): (x: number, y: number) => number {
+// been asked about, so make a new one for each stretch of ground; or, for
+// things that wander the whole way, one that doesn't remember.
+export function drawnHeight(terrain: { sample(x: number, y: number): TerrainSample }, remember = true): (x: number, y: number) => number {
   const corners = new Map<string, number>(), C = MESH_CELL;
   const corner = (i: number, j: number) => {
+    if (!remember) return terrain.sample(i * C, j * C).height;
     const key = `${i},${j}`;
     let h = corners.get(key);
     if (h === undefined) corners.set(key, h = terrain.sample(i * C, j * C).height);

@@ -10,9 +10,11 @@
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
 // near=bridge, causeway or stones starts before the nearest of those on a road.
 // day=100 starts that many days in (100 is early summer, for fireflies).
-// near=herd (or herd:horse, deer, moose, bison, sheep, goat) starts `away`
-// (120) metres south of the nearest herd, facing it. near=birds (or
+// near=herd (or herd:horse, deer, moose, bison, sheep, goat, wolf, rabbit)
+// starts `away` (120, or 40 for rabbits) metres south of the nearest herd or
+// warren, facing it. near=birds (or
 // birds:duck, goose, crow, sparrow) `away` (70) metres from a flock, on land.
+// rifle starts with it in your hands.
 // To see every landmark, open landmarks.html.
 
 import './fonts';
@@ -65,12 +67,17 @@ import { Solids } from './solids';
 import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
-import { CELL as HERD_CELL, Herds, herdIn } from './herds';
+import { CELL as HERD_CELL, HERDS, Herds, WARREN_CELL, herdIn, warrenIn, warrenLawns } from './herds';
 import { Animals } from './animalModels';
 import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
 import { BIRDS, Flocks, flockIn } from './birds';
 import { Birds } from './birdModels';
+import { Inventory, STARTING_GEAR } from './inventory';
+import { Rifle, rifleTuning } from './rifle';
+import { RifleView } from './rifleModel';
+import { Gunsmoke } from './gunsmoke';
+import { hitAnimal } from './animalHits';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -103,6 +110,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
+renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 
 const scene   = new THREE.Scene();
@@ -159,8 +167,9 @@ const journey = new Journey(
 const { roads } = journey;
 const roadModels = new RoadModels(terrain, roads);
 scene.add(roadModels.group);
+const lawns = warrenLawns(terrain, seed, () => settings.metresPerTile);
 const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
-  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : roads.growth(x, y), raisedAt);
+  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : Math.min(roads.growth(x, y), lawns(x, y)), raisedAt);
 scene.add(grass.group);
 solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
 const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, radius) => {
@@ -189,15 +198,17 @@ scene.add(canoes.group);
 
 const sketch = new Sketch(save?.sketch);
 const renown = new Renown(save?.renown);
+const inventory = new Inventory(save?.inventory);
+inventory.add('cartridges', Math.max(0, STARTING_GEAR.cartridges! - inventory.count('cartridges'))); // for now, filled up each time you load the game
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
   () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'));
 const hud = createHud(expedition, journey, {
-  act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT'].includes(code)) hud.say('Land first (F).'); else act(code); },
+  act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT', 'KeyI'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   edit: id => editPin(id),
-}, sketch, sketchMap, renown);
+}, sketch, sketchMap, renown, inventory);
 
 // Notes in the journal of roughly where the nearest places you know lie,
 // taken from high ground or at a place you know (`at`, left out).
@@ -307,18 +318,19 @@ if (['bridge', 'causeway', 'stones'].includes(params.get('near') ?? '')) {
 }
 if (/^herd(:|$)/.test(params.get('near') ?? '')) {
   // The nearest herd (of a kind, if named), `away` metres south of it, facing it.
-  const kind = params.get('near')!.split(':')[1];
-  const pcx = Math.floor(player.x / HERD_CELL), pcy = Math.floor(player.y / HERD_CELL);
+  const kind = params.get('near')!.split(':')[1], warren = !!(kind && HERDS[kind]?.warren);
+  const cell = warren ? WARREN_CELL : HERD_CELL, planIn = warren ? warrenIn : herdIn;
+  const pcx = Math.floor(player.x / cell), pcy = Math.floor(player.y / cell);
   let best: { x: number; y: number } | null = null, bestD = Infinity;
-  for (let r = 0; r <= 25 && !best; r++) for (let cy = pcy - r; cy <= pcy + r; cy++) for (let cx = pcx - r; cx <= pcx + r; cx++) {
+  for (let r = 0; r <= 25 * HERD_CELL / cell && !best; r++) for (let cy = pcy - r; cy <= pcy + r; cy++) for (let cx = pcx - r; cx <= pcx + r; cx++) {
     if (Math.max(Math.abs(cx - pcx), Math.abs(cy - pcy)) !== r) continue;
-    const plan = herdIn(terrain, seed, cx, cy);
+    const plan = planIn(terrain, seed, cx, cy);
     if (!plan || (kind && plan.kind !== kind)) continue;
     const d = Math.hypot(plan.x - player.x, plan.y - player.y);
     if (d < bestD) { bestD = d; best = plan; }
   }
   if (best) {
-    player.x = best.x; player.y = best.y + num('away', 120) / settings.metresPerTile;
+    player.x = best.x; player.y = best.y + num('away', warren ? 40 : 120) / settings.metresPerTile;
     if (!params.has('yaw')) yaw = 0;
   }
 }
@@ -495,6 +507,8 @@ function act(code: string) {
   if (code === 'KeyF') { player.fly = !player.fly; expedition.cancelAction(); return; }
   if (code === 'KeyM') { hud.toggleMap(); syncMouse(); return; }
   if (code === 'KeyK') { toggleMouseLook(); return; }
+  if (code === 'KeyI') { hud.togglePack(); syncMouse(); return; }
+  if (code === 'Digit1') { handleRifle(); return; }
   const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
@@ -533,6 +547,67 @@ function toggleLantern() {
   if (stats.worklightLantern > 0) stats.worklightOn = !stats.worklightOn;
 }
 
+// --- The rifle ---
+const rifle = new Rifle(inventory), rifleView = new RifleView(), smoke = new Gunsmoke();
+scene.add(rifleView.group, smoke.mesh);
+rifleView.lightWith(scene, lantern);
+if (params.has('rifle')) rifle.toggle();
+const RIFLE_RANGE = 350, EARSHOT = 300; // metres: how far a ball carries, and the bang puts animals to flight
+const WADING = 0.6;                     // metres of water you can still shoot from
+const LANTERN = lantern.color.clone(), MUZZLE_FLASH = new THREE.Color('#ffc070');
+let flash = 0;                          // 1 as it fires, falling to 0
+
+// Why your hands aren't free for it, or null. It's lowered until they are.
+function handsFull(): string | null {
+  const s = terrain.sample(player.x, player.y);
+  if (player.fly) return 'Land first (F).';
+  if (expedition.hasCanoe) return 'You need both hands for the canoe.';
+  if (climb || (!onStone(player.x, player.y) && s.wet > 0 && (s.waterLevel - s.height) * settings.verticalScale > WADING)) return 'You can’t use the rifle in deep water.';
+  return expedition.action || isHelpless() || bed ? 'Your hands are busy.' : null;
+}
+
+// Brings it out, or puts it away.
+function handleRifle() {
+  const refusal = (rifle.out ? null : handsFull()) ?? rifle.toggle();
+  if (refusal) hud.say(refusal);
+}
+
+// Pulls the trigger. The ball goes where the sights point, at once, and stops
+// at whatever it meets first: ground, water, stone, a tree trunk or an animal.
+function fireRifle() {
+  if (!rifle.fire()) return;
+  const m = settings.metresPerTile, from = camera.position.clone(), dir = camera.getWorldDirection(new THREE.Vector3());
+  const top = (x: number, z: number) => {
+    const s = terrain.sample(x / m, z / m);
+    return s.wet > 0 ? s.waterLevel * settings.verticalScale : herds.surface!(x, z);
+  };
+  let far = castToGround(from, dir, RIFLE_RANGE, top)?.distance ?? RIFLE_RANGE, wood = false;
+  far = solids.strike(from, dir, far) ?? far;
+  if (settings.trees) for (let d = 0.5; d < far; d += 0.12) {
+    const x = from.x + dir.x * d, z = from.z + dir.z * d;
+    if (!trees.blocks(x / m, z / m, 0, m) || from.y + dir.y * d > top(x, z) + 6) continue; // over the top of it
+    far = d; wood = true;
+  }
+  const hit = settings.animals ? hitAnimal(herds.live.values(), from, dir, far) : null;
+
+  flash = 1;
+  smoke.shot(rifleView.muzzle, rifleView.pan, dir);
+  sound.shot();
+  herds.startle(from.x, from.z, EARSHOT);
+  flocks.startle(from.x, from.z, EARSHOT, m);
+  if (hit) {
+    herds.wound(hit.herd, hit.animal, hit.zone, dir.x, dir.z, from.x, from.z);
+    sound.slap(hit.distance / 340 + 0.08, 0, Math.max(0.15, 1 - hit.distance / 200));
+    smoke.kickUp(from.clone().addScaledVector(dir, hit.distance), dir, [0.32, 0.2, 0.15], 0.5);
+  } else if (far < RIFLE_RANGE) {
+    const at = from.clone().addScaledVector(dir, far), s = terrain.sample(at.x / m, at.z / m);
+    const { r, g, b } = ground.groundColor(s);
+    smoke.kickUp(at, dir, s.wet > 0 ? [0.8, 0.86, 0.9] : wood ? [0.4, 0.3, 0.2] : [r * 0.8 + 0.08, g * 0.8 + 0.08, b * 0.8 + 0.08]);
+  }
+  if (!inventory.has('cartridges')) hud.say('That was your last cartridge.');
+  persist();
+}
+
 // --- Reaching places on the quest ---
 function reachQuestPlace(at: Arrival) {
   const { stats } = expedition;
@@ -561,6 +636,8 @@ function ruinThingAt(sx: number, sy: number) {
 // --- Camp ---
 const drawn = drawnHeight(terrain);
 const drawnAt = (x: number, z: number) => drawn(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
+const roaming = drawnHeight(terrain, false); // animals go everywhere: don't remember it all
+herds.surface = (x, z) => roaming(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
 
 // Makes camp just ahead: a fire if there's wood, with your bedroll and pack
 // on clear ground round it. Returns why not, or null.
@@ -1101,16 +1178,21 @@ const isClickable = (x: number, y: number) => pinAt(x, y) !== null || (!player.f
 const reticle = document.getElementById('reticle')!;
 let aimedAt = 0;
 function updateReticle(now: number) {
-  reticle.hidden = !isCaptured() || isPaused() || isHelpless() || isSurveying(); // the spyglass has crosshairs of its own
+  reticle.hidden = !isCaptured() || isPaused() || isHelpless() || isSurveying() || rifle.isAiming; // the spyglass has crosshairs of its own, and the rifle its sights
   if (reticle.hidden || now - aimedAt < 100) return;
   aimedAt = now;
   reticle.classList.toggle('on', isClickable(innerWidth / 2, innerHeight / 2));
 }
 
 let capturing = false; // this press is only to capture the mouse
+let spent = false;     // this press was for the rifle
+const aims = (e: PointerEvent) => e.button === 2 || (e.button === 0 && e.ctrlKey);
 view.addEventListener('pointerdown', e => {
   capturing = wantsCapture() && (!isCaptured() || capturePending);
   if (capturing) { syncMouse(true); return; }
+  // Right button (or two fingers on a trackpad, or Ctrl) aims; then a press fires.
+  spent = !isPaused() && !isHelpless() && !isSurveying() && rifle.out && (aims(e) || (isCaptured() && rifle.isAiming));
+  if (spent) { if (aims(e)) rifle.toggleAim(); else fireRifle(); return; }
   if (isCaptured()) return;
   view.setPointerCapture(e.pointerId);
   view.classList.add('dragging');
@@ -1118,11 +1200,12 @@ view.addEventListener('pointerdown', e => {
 });
 view.addEventListener('pointerup', e => {
   view.classList.remove('dragging');
-  if (capturing) { capturing = false; return; }
+  if (capturing || spent) { capturing = spent = false; return; }
   const locked = isCaptured();
   // A click rather than a drag.
   const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
   if (!still || e.button !== 0 || isPaused() || isHelpless()) return;
+  if (rifle.isAiming) { fireRifle(); return; } // looking by dragging, only a click that didn't drag
   if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   const id = pinAt(sx, sy);
@@ -1161,6 +1244,9 @@ gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
 gui.add(gaitTuning, 'bob', 0, 2, 0.1).name('head bob');
 gui.add(gaitTuning, 'pace', 1, 3, 0.1).name('steps per second');
 gui.add(soundTuning, 'volume', 0, 1, 0.05).name('volume');
+gui.add(rifleTuning, 'reload', 1, 15, 0.25).name('rifle reload (s)');
+gui.add(rifleTuning, 'sway', 0, 4, 0.1).name('rifle sway');
+gui.add(rifleTuning, 'fov', 25, 70, 1).name('rifle aim view (°)');
 gui.add(settings, 'viewDistance', 800, 8000, 100).name('view distance (m)').onFinishChange(applyScale);
 gui.add(expedition, 'hour', 0, 23.75, 0.25).name('hour of day').decimals(2).listen();
 gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain', 'thunderstorm', 'blizzard'].flatMap(w => [1, 2, 3].map(i => w + i))])
@@ -1316,8 +1402,8 @@ function move(dt: number) {
     const len = Math.hypot(forward, strafe);
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / len;
     const dy = (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / len;
-    const wantsToRun = held('ShiftLeft', 'ShiftRight') > 0;
-    let speed = settings.walkSpeed;
+    const wantsToRun = held('ShiftLeft', 'ShiftRight') > 0 && !rifle.isAiming;
+    let speed = settings.walkSpeed * (1 - 0.6 * rifle.aimed); // you creep while you aim
     if (player.fly) {
       speed *= wantsToRun ? 25 : 10;
     } else {
@@ -1443,7 +1529,7 @@ function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
-    journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(),
+    journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(),
   });
 }
 setInterval(() => { if (!isPaused()) persist(); }, AUTOSAVE_SECONDS * 1000);
@@ -1514,6 +1600,17 @@ function tick(now: number) {
   camera.position.z -= Math.sin(yaw) * step.right;
   camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
+  if (dt) {
+    const heard = rifle.update(dt, handsFull() !== null);
+    if (heard) sound[heard]();
+  }
+  if (rifle.raised > 0) {
+    const [left, up] = rifle.wander(clock, {
+      winded, tired: expedition.stats.energy < 25, moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed),
+    });
+    camera.rotation.y += left;
+    camera.rotation.x += up + rifle.kick * 0.03;
+  }
   settle(dt);
   if (climb) { camera.rotation.x -= climb.stoop * 0.35; camera.rotation.z += climb.stoop * 0.07; }
   {
@@ -1526,7 +1623,7 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' ? 'carrying' : 'walking';
+    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) ? 'carrying' : 'walking'; // no stick with your hands full
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());
@@ -1537,7 +1634,7 @@ function tick(now: number) {
     boat, camera.position, boat === 'paddling' ? paddler.heading : yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
     paddler, dt, clock);
   const surveying = isSurveying();
-  const fov = surveying ? spyglassFov : settings.fov;
+  const fov = surveying ? spyglassFov : THREE.MathUtils.lerp(settings.fov, rifleTuning.fov, rifle.aimed);
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov += (fov - camera.fov) * (1 - Math.exp(-raw * 12));
     camera.updateProjectionMatrix();
@@ -1548,13 +1645,17 @@ function tick(now: number) {
     lookForSites();
   }
   lantern.position.copy(camera.position);
-  lantern.intensity = expedition.stats.worklightOn ? 30 : 0;
+  flash *= Math.exp(-dt * 22);
+  lantern.intensity = (expedition.stats.worklightOn ? 30 : 0) + (flash > 0.02 ? flash * 220 : 0); // the muzzle's flash lights up what's near
+  lantern.color.copy(LANTERN).lerp(MUZZLE_FLASH, flash);
+  rifleView.update(dt, camera, rifle, lantern.color, (expedition.stats.worklightOn ? 1 : 0) + flash * 3, step);
 
   const { weather, tempF } = expedition.conditions(player.x, player.y);
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
   if (now - heardAt > 250) { heardAt = now; listen(); }
   const i = weather.intensity;
   const wind = ({ overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i } as Record<string, number>)[weather.type] ?? 0;
+  smoke.update(dt, wind, env.daylight);
   debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, 1.5);
   if (settings.grass) updateGrass(wind, 3);
   if (settings.animals) {
@@ -1590,8 +1691,11 @@ function tick(now: number) {
   campModel.update(expedition.camp, settings.metresPerTile, drawnAt);
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());
+  renderer.info.reset(); // it counts both passes
   renderer.render(scene, camera);
+  rifleView.draw(renderer, scene, camera);
   hud.update(now, {
+    rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready',
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly,
     milesCounted,
     surveying: surveying ? '' : null,
