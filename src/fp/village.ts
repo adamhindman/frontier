@@ -1,7 +1,9 @@
 // What every village has in common: houses and ruins set down in it, what you
 // bump into, smoke, and the people and animals who live there and what they do
-// all day. Each nation's village (aurenniVillage.ts, harganVillage.ts) and the
-// homes of one or two families (homesteads.ts) lay themselves out with these. Metres, its middle at the origin, the way in from +z.
+// all day. Each nation's village (aurenniVillage.ts and so on) and the homes of
+// one or two families (homesteads.ts) lay themselves out with these, and those
+// on the water with waterside.ts too. Metres, its middle at the origin, the way
+// in from +z.
 
 import * as THREE from 'three';
 import { AnimalMesh } from './animalModels';
@@ -25,7 +27,7 @@ export const TURF = '#6f8a45';
 // `wait` seconds where it says to.
 export interface Stop { x: number; z: number; wait?: number; act?: Act; facing?: number }
 export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number }
-interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; route?: Stop[] }
+export interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; holds?: Look['holds']; route?: Stop[] }
 
 // An animal, and what's on its back, which moves with its body.
 interface Beast { group: THREE.Group; mesh: AnimalMesh; m: Motion; until: number; grazes: boolean; tack: THREE.Group }
@@ -84,10 +86,11 @@ export abstract class Village {
   }
 
   protected house(home: Home, x: number, z: number, facing: number, mirror = false) {
-    this.put(home.model, x, z, facing, mirror);
+    const y = home.water ? 0 : this.groundAt(x, z); // the water's surface is always at 0
+    this.put(home.model, x, z, facing, mirror, y);
     for (const [cx, cy, cz] of home.chimneys) {
       const [ox, oz] = turn(cx * (mirror ? -1 : 1), cz, facing);
-      this.smokeAt(x + ox, this.groundAt(x, z) + cy, z + oz, 13);
+      this.smokeAt(x + ox, y + cy, z + oz, 13);
     }
   }
 
@@ -112,18 +115,25 @@ export abstract class Village {
 
   // ── Those who live there ────────────────────────────────────────────────────
 
-  private look({ woman = false, as, child = false, dye }: Who): Look {
+  // Someone new, not yet put anywhere, already in the pose for `act`.
+  protected someone(act: Act, who: Who): Person {
+    const person = new Person(this.look(who), this.material, this.rand() * 20);
+    person.act = act;
+    person.settle();
+    return person;
+  }
+
+  private look({ woman = false, as, child = false, dye, holds }: Who): Look {
     const look = lookFor(this.nation, woman, this.rand);
     if (child) { look.height = 0.64 + this.rand() * 0.1; look.breadth = 1.12; look.child = true; if (look.hair === HAIRS[5]) look.hair = HAIRS[2]; } // not grey
     if (dye !== undefined) look.dye = dye;
     look.role = as;
+    look.holds = holds;
     return look;
   }
 
   protected add(role: string, x: number, z: number, facing: number, act: Act, who: Who = {}): Person {
-    const person = new Person(this.look(who), this.material, this.rand() * 20);
-    person.act = act;
-    person.settle();
+    const person = this.someone(act, who);
     person.position.set(x, this.groundAt(x, z), z);
     person.rotation.y = facing;
     this.group.add(person);
@@ -155,9 +165,7 @@ export abstract class Village {
   // Someone riding round and round a route, making first for stop `next`.
   protected ride(route: Rider['route'], x: number, z: number, speed: number, { size = 1, saddle = '#8e3b2c', next = 0, ...who }: Omit<Who, 'route'> & { size?: number; saddle?: string; next?: number } = {}) {
     const beast = this.beast('horse', x, z, Math.atan2(route[next].x - x, route[next].z - z), { size, grazes: false, saddle });
-    const person = new Person(this.look(who), this.material, this.rand() * 20);
-    person.act = 'ride';
-    person.settle();
+    const person = this.someone('ride', who);
     // They sit in the horse's own frame, so a pony's smallness mustn't shrink them twice.
     person.scale.divideScalar(size);
     person.position.set(0, SADDLE - HIPS_RIDING * person.scale.y, -0.02);
@@ -201,7 +209,7 @@ export abstract class Village {
     for (const s of this.schooling) this.drawRein(s);
   }
 
-  private notice(person: Person, x: number, y: number, z: number, facing: number, eye: THREE.Vector3 | null) {
+  protected notice(person: Person, x: number, y: number, z: number, facing: number, eye: THREE.Vector3 | null) {
     person.gaze = null;
     if (!eye) return;
     const dx = eye.x - x, dz = eye.z - z, far = Math.hypot(dx, dz);

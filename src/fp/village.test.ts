@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { AurenniVillage } from './aurenniVillage';
 import { HarganVillage } from './harganVillage';
-import { AurenniHomestead, HarganHomestead } from './homesteads';
+import { BrennoiVillage } from './brennoiVillage';
+import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead } from './homesteads';
+import { LethmariVillage } from './lethmariVillage';
 import type { Village } from './village';
+import type { Waterside } from './waterside';
 
 // Smoke's puffs are painted on a canvas, which there isn't one of here.
 beforeAll(() => {
@@ -19,7 +22,41 @@ const PLACES: Record<string, () => Village> = {
   'one Aurenni family’s home': () => new AurenniHomestead(material, 1),
   'two Hargan families’ home': () => new HarganHomestead(material, 2),
   'one Hargan family’s home': () => new HarganHomestead(material, 1),
+  'the Lethmari village': () => new LethmariVillage(material),
+  'two Lethmari families’ home': () => new LethmariHomestead(material, 2),
+  'one Lethmari family’s home': () => new LethmariHomestead(material, 1),
+  'the Brennoi village': () => new BrennoiVillage(material),
+  'two Brennoi families’ home': () => new BrennoiHomestead(material, 2),
+  'one Brennoi family’s home': () => new BrennoiHomestead(material, 1),
 };
+
+// Walks in short steps towards each point in turn, climbing what can be climbed, and says where it ends up.
+function stroll(village: Village, from: [number, number], points: [number, number][]) {
+  let [x, z] = from, y = 0;
+  for (const [tx, tz] of points) {
+    while (Math.hypot(tx - x, tz - z) > 0.06) {
+      const far = Math.hypot(tx - x, tz - z), nx = x + (tx - x) / far * 0.05, nz = z + (tz - z) / far * 0.05;
+      if (village.solids.blocked(nx, nz, y)) return { x, y, z };
+      x = nx; z = nz; y = Math.max(village.groundAt(x, z), village.solids.floorAt(x, z, y) ?? 0);
+    }
+  }
+  return { x, y, z };
+}
+
+describe('the Brennoi village', () => {
+  let village: Village;
+  beforeAll(() => { village = new BrennoiVillage(material); });
+
+  it('can be come into through the fallen trunk', () => {
+    const { z } = stroll(village, [3.2, 47], [[3, 40], [3, 27]]);
+    expect(z).toBeLessThan(27.2);
+  });
+
+  it('has a stair up its oak that you can climb to the loft', () => {
+    const round = Array.from({ length: 60 }, (_, i): [number, number] => { const a = 0.8 + i * 0.1; return [7 + Math.sin(a) * 3, -6 + Math.cos(a) * 3]; });
+    expect(stroll(village, [10, -1], round).y).toBeCloseTo(7.4);
+  });
+});
 
 describe.each(Object.keys(PLACES))('%s', name => {
   it('has nobody standing or walking inside anything, all day', () => {
@@ -38,6 +75,26 @@ describe.each(Object.keys(PLACES))('%s', name => {
       }
     }
     expect([...stuck]).toEqual([]);
+  });
+});
+
+describe.each(Object.keys(PLACES).filter(n => n.includes('Lethmari')))('%s, on the water', name => {
+  it('keeps everyone’s feet dry, and boats clear of decks, the bottom and each other', () => {
+    const village = PLACES[name]() as Waterside, wrong = new Set<string>();
+    for (let t = 0; t < 400; t += 0.2) {
+      village.update(0.2, t, 1, null);
+      for (const { person, role } of village.people) if (person.act !== 'sit' && person.position.y < 0.3) wrong.add(`${role} in the water at ${person.position.x.toFixed(1)}, ${person.position.z.toFixed(1)}`);
+      village.boats.forEach((o, i) => {
+        const { x, z } = o.group.position, a = o.group.rotation.y, where = `${i} at ${x.toFixed(0)}, ${z.toFixed(0)}`;
+        for (const along of [-2, 0, 2]) {
+          const px = x + Math.sin(a) * along, pz = z + Math.cos(a) * along;
+          if (village.solids.blocked(px, pz, 0)) wrong.add(`boat ${where} under a deck`);
+          if (village.groundAt(px, pz) > -0.35) wrong.add(`boat ${where} aground`);
+        }
+        village.boats.slice(i + 1).forEach(p => { if (Math.hypot(p.group.position.x - x, p.group.position.z - z) < 2) wrong.add(`boat ${where} struck another`); });
+      });
+    }
+    expect([...wrong]).toEqual([]);
   });
 });
 

@@ -4,12 +4,15 @@
 // anything sacred: for that you need the village. The way in is from +z.
 
 import * as THREE from 'three';
-import { buildHumbleHome } from './humbleHomes';
+import { beam } from './homeShapes';
+import { buildHumbleHome, hearth } from './humbleHomes';
 import { OLD_PALE, fallenStones, stack } from './masonry';
-import { Builder } from './modelBuilder';
+import { Builder, type Point } from './modelBuilder';
 import { treeShape } from './trees';
 import { Village, fromPath } from './village';
-import { feltLine, hitchingLine, pen, vines } from './villageProps';
+import { bell, charcoalMound, eels, feltLine, helmetLamp, hitchingLine, logHive, pen, traps, vines } from './villageProps';
+import { Waterside } from './waterside';
+import { Woodland, bough } from './woodland';
 
 export type Families = 1 | 2;
 
@@ -98,5 +101,111 @@ export class HarganHomestead extends Village {
     this.sitOutside(other, ...second, { woman: true, dye: 1 });
     this.add('someone hanging felt', 11.2, 9, Math.PI, 'work', { woman: true });
     this.add('a neighbour', 0.2, 3.1, 1.5, 'talk'); this.add('a neighbour', 1.4, 3.1, -1.5, 'stand', { woman: true });
+  }
+}
+
+// A hut or two off the end of a jetty, with the eels hung out to dry, and a boat each.
+const LANDING = [{ x: 0.4, z: 13 }, { x: 1.2, z: 22 }, { x: -1, z: 36 }];
+
+export class LethmariHomestead extends Waterside {
+  constructor(material: THREE.Material, families: Families) {
+    super(material, 'lethmari', { z: -62, rx: 112, rz: 71 });
+    const b = new Builder('lethmari-homestead');
+    // The jetty starts from a stone the ancients tied their own boats to.
+    this.walkway(b, [[0.4, 12.6], [0, 3], [-0.2, -5]], 1.7, 1, 1, true);
+    this.deck(0.7, -9, 0.7, -4.8, 4.4, 1);
+    for (let i = 0; i < 14; i++) b.box(0.7 + b.random(-0.08, 0.08), 0.92 + b.random(0, 0.02), -8.85 + i * 0.3, 4.4, 0.075, 0.27, ['#8d8478', '#7d7468', '#9a9184'][i % 3], false);
+    for (const x of [-1.3, 2.7]) for (const z of [-8.6, -5.2]) b.limb([[x * 1.1, -3.4, z], [x, 1.15, z]], [0.14, 0.1], '#7d7468', 7, 0.1);
+    b.box(1.4, 1, -7.2, 1.3, 0.1, 1.3, '#a5765a');
+    hearth(b, 1.4, -7.2, 1.1);
+    for (const z of [-8.7, -5.6]) b.limb([[-1.2, 1, z], [-1.2, 2.75, z]], [0.055, 0.045], '#5d4c3a', 6);
+    eels(b, [-1.2, 2.65, -8.6], [-1.2, 2.65, -5.7], 12);
+    b.wall(-1.2, -7.15, 0.2, 3, 2.6);
+    traps(b, 3.6, this.groundAt(3.6, 13.5), 13.6);
+    stack(b, { x: -2.4, z: 12.4, w: 1.5, d: 1.5, y0: -0.4, y1: 0.95, stone: 1.5 });
+    b.drum(-2.4, 0.95, 12.4, 0.42, 0.38, 0.75, OLD_PALE, 14).drum(-2.4, 1.7, 12.4, 0.55, 0.5, 0.25, OLD_PALE, 14).wall(-2.4, 12.4, 1.5, 1.5, 1.9);
+    fallenStones(b, -4.2, 12.2, 7, 1.1, 1.2);
+    for (const [x, z, s] of [[-12, 15.5, 1.4], [15, 18, 1.2]]) {
+      b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => b.addColored(treeShape('willow').scale(s, s, s)));
+      b.solid.push({ x, z, w: 0.9 * s, d: 0.9 * s, y0: 0, y1: 4 });
+    }
+    const first = [-4.05, -0.6, Math.PI / 2 - 0.06, false] as const, home = buildHumbleHome('lethmari', { seed: 'lone', steep: 1.9 });
+    const second = [3.95, 1.2, -Math.PI / 2 - 0.05, false] as const, other = buildHumbleHome('lethmari', { seed: 'lone2', paint: ['#d9a441', '#8f4a5c'], reed: ['#a39a86', '#968d78', '#b0a792', '#877e6a'], steep: 1.5, net: false });
+    this.house(home, ...first);
+    if (families === 2) this.house(other, ...second);
+    for (const [x, z, spread, many] of [[-11, 7, 4, 110], [11, 8, 4, 110], [4.5, 9.5, 2, 30]]) this.reeds(b, x, z, spread, many);
+    this.country((x, z) => {
+      const rough = uneven(x, z);
+      return Math.max(1 - soft(fromPath(x, z, LANDING) + rough * 0.4, 0.5, 1.6), 1 - soft(Math.hypot(x - 1.5, z - 14) + rough, 1.5, 4)) * 0.9;
+    });
+    this.put(b.build(), 0, 0, 0, false, 0);
+
+    this.sitOutside(home, ...first, { dye: 2 });
+    this.add('the mother', 1.4, -5.9, Math.PI, 'work', { woman: true });
+    this.add('the father', 0, 8, 0, 'walk', { dye: 0, route: [{ x: 0.1, z: 8 }, { x: -0.2, z: -4 }, { x: -0.6, z: -6.4, wait: 8, act: 'work', facing: -Math.PI / 2 }, { x: -0.2, z: -4 }, { x: 0.2, z: 8 }, { x: 0.5, z: 12.9 }, { x: 3.5, z: 15, wait: 7, act: 'work', facing: Math.PI }, { x: 0.5, z: 12.9 }] });
+    this.dangle('a child fishing', 1.2, -8.9, Math.PI, { child: true, holds: 'rod' });
+    this.boat({ hex: '#d9694a', long: 4.4, course: [[-8, -13], [2, -15], [12, -12], [14, -6], [8, -10], [-2, -12]], speed: 0.8, crew: [{ act: 'pole', holds: 'pole', z: -1.5, woman: true, child: true }, { act: 'sit', z: 0.72, child: true }] });
+    this.flock([[-7.5, 6], [-3, 6.5], [-2.5, 4.5], [-7, 4]], 5);
+    if (families === 1) return;
+
+    this.sitOutside(other, ...second, { woman: true, dye: 1 });
+    this.add('a neighbour', 2.1, -5.5, -2.6, 'talk');
+    this.boat({ hex: '#2f8a8c', x: -13, z: -9, facing: 2.2, crew: [{ act: 'sit', z: 0.86, holds: 'rod', woman: true }] });
+  }
+}
+
+// A roof or two of turf in a gap in the trees, with hives, and a mound of charcoal burning if there are hands enough.
+const RIDE = [{ x: 0.5, z: 3 }, { x: 1, z: 12 }, { x: -1.5, z: 22 }, { x: 1.5, z: 30 }, { x: 1, z: 54 }];
+
+export class BrennoiHomestead extends Woodland {
+  constructor(material: THREE.Material, families: Families) {
+    super(material, 'brennoi');
+    const out = 46, MOUND = { x: -12, z: 8 }, two = families === 2;
+    const near = (x: number, z: number, px: number, pz: number, r: number) => Math.hypot(x - px, z - pz) < r;
+    this.turf(-out - 8, -out - 8, out + 8, out + 8, 0.03, 0.5, (x, z) => {
+      const rough = uneven(x, z), yard = 1 - soft(Math.hypot(x, z - 1.5) + rough, 2, 5.5), litter = soft(Math.hypot(x, z) + rough * 4, 9, 17) * 0.5 + rough * 0.12;
+      const way = 1 - soft(fromPath(x, z, RIDE) + rough * 0.4, 0.4, 1.5), mound = two ? 1 - soft(Math.hypot(x - MOUND.x, z - MOUND.z) + rough, 2.5, 4.5) : 0;
+      return Math.max(yard * 0.85, litter, way * 0.85, mound, 0) * soft(out + 8 - Math.max(Math.abs(x), Math.abs(z)), 0, 7);
+    });
+    const first = [-5.5, -5, 0.6, false] as const, home = buildHumbleHome('brennoi', { seed: 'lone', army: 'riders', bloom: '#e8b14a', hives: false });
+    const second = [7, -4.5, -0.75, true] as const, other = buildHumbleHome('brennoi', { seed: 'lone2', turf: ['#6f7f3c', '#7d8a45', '#647538'], bloom: '#e8e4d6', hives: false });
+    this.house(home, ...first);
+    const b = new Builder('brennoi-homestead'), hives: [number, number][] = [[10.5, 5.5], [12, 4.5], [13.4, 5.8], [11.8, 7.2]];
+    hearth(b, 0.6, 1.8);
+    for (const [x, z] of hives) logHive(b, x, z);
+    // Two trees at the way in, with bells on a line between them, and a soldier's helmet for a lamp.
+    this.tree(b, 'oak', -5, 15.5, 1.6, 2.5); this.tree(b, 'oak', 5.4, 14.8, 1.5, 2.2);
+    const line = (t: number): Point => [-4.7 + 9.8 * t, 3.5 - Math.sin(t * Math.PI) * 0.5, 15.4 - 0.6 * t];
+    for (let i = 0; i < 12; i++) beam(b, line(i / 12), line((i + 1) / 12), 0.015, '#c9b98f', 4);
+    for (let i = 1; i < 10; i++) if (i !== 5) bell(b, ...line(i / 10), 0.12 + (i * 7 % 4) * 0.11, 0.08 + (i * 5 % 4) * 0.02);
+    b.limb([[-2.9, -0.4, 10], [-2.9, 2.4, 10]], [0.075, 0.05], '#5f4630', 6); beam(b, [-2.9, 2.3, 10], [-2.4, 2.5, 10], 0.035, '#5f4630');
+    helmetLamp(b, -2.45, 2.48, 10, 'riders');
+    b.wall(-2.9, 10, 0.15, 0.15, 2.3);
+    // A great tree with a swing, and what firewood is left to split.
+    this.tree(b, 'oak', -11.5, 1.5, 2.3, 4);
+    bough(b, [[-11.5, 6.2, 1.5], [-9.4, 6.6, 3], [-7.6, 6.5, 4.3]], [0.3, 0.2, 0.12], '#5f4a35', 7);
+    b.drum(3.8, 0, 2.6, 0.36, 0.33, 0.5, '#755a3e', 9).drum(3.8, 0.5, 2.6, 0.12, 0.12, 0.4, '#c69a63', 7).wall(3.8, 2.6, 0.6, 0.6, 0.8);
+    for (let i = 0; i < 9; i++) b.posed([4.7 + b.random(-0.4, 0.5), 0.08, 2.8 + b.random(-0.6, 0.6)], [Math.PI / 2, 0, i], () => b.drum(0, -0.22, 0, 0.1, 0.1, 0.44, i % 2 ? '#c69a63' : '#8b6a48', 5));
+    if (two) charcoalMound(b, MOUND.x, MOUND.z, 1.8);
+    this.wood(out, (x, z) => near(x, z, 0, 2, 10.5) || near(x, z, first[0], first[1], 6.2) || near(x, z, second[0], second[1], two ? 6.2 : 3) || near(x, z, 12, 5.8, 4.5)
+      || near(x, z, -11.5, 1.5, 6) || (two && near(x, z, MOUND.x, MOUND.z, 5)) || near(x, z, -5, 15.5, 3.2) || near(x, z, 5.4, 14.8, 3.2) || fromPath(x, z, RIDE) < 2.6);
+    this.thicket(out - 5, out - 5, 0, (x, z) => fromPath(x, z, RIDE) < 3.5);
+    this.put(b.build(), 0, 0, 0);
+    this.hum(hives.map(([x, z]): Point => [x, 0.6, z + 0.3]), 7);
+
+    this.sitOutside(home, ...first, { woman: true, dye: 1 });
+    this.add('the mother', 0.6, 0.55, 0, 'work', { woman: true });
+    this.add('the father', 3.8, 1.75, 0, 'work', { dye: 0 });
+    this.add('someone at the hives', 9.6, 8, 0, 'walk', { route: [{ x: 10.4, z: 6.8, wait: 8, act: 'work', facing: Math.PI }, { x: 5.5, z: 8 }, { x: 1.5, z: 4.5, wait: 4, act: 'talk', facing: -2.8 }, { x: 5.5, z: 8 }] });
+    this.swing([-8, 6.45, 4], 5.8, 0.9, { child: true, woman: true });
+    this.add('a child', -3, 6, 0, 'walk', { child: true, route: [{ x: -2.6, z: 5 }, { x: 3.4, z: 8.5 }, { x: 0.5, z: 12.5, wait: 2 }, { x: -1.8, z: 8 }] });
+    this.beast('doe', 5.6, 11.4, -0.8);
+    if (!two) return;
+
+    this.house(other, ...second);
+    this.sitOutside(other, ...second, { dye: 2 });
+    this.smokeAt(MOUND.x, 1.6, MOUND.z, 10);
+    this.add('a charcoal burner', MOUND.x + 2.4, MOUND.z + 0.6, -1.9, 'work', { dye: 1 });
+    this.add('a neighbour', 5, 5.6, -1.8, 'talk', { woman: true }); this.add('a neighbour', 3.9, 5.2, 1.3, 'stand');
   }
 }

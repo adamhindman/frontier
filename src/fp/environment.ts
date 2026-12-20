@@ -213,7 +213,7 @@ export function createHaloMaterial(color: string, size: number, lift: number): T
         float radius = max(uSize * 0.5 * mix(0.45, 1.0, uNight), vDepth * 0.006 * uNight);
         vClear = 1.0 + position.y * radius / uLift; // 0 at ground level
         p.xy += position.xy * radius;
-        p.z += 1.5; // clear of whatever is shining
+        p.xyz *= max(0.1, 1.0 - 1.5 / vDepth); // nearer you along your line of sight, clear of whatever is shining
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: /* glsl */`

@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { Builder, type Point } from './modelBuilder';
-import { JOINT, SHIN, THIGH, type Joint } from './peopleMotion';
+import { JOINT, POLING, SHIN, THIGH, type Joint } from './peopleMotion';
 import type { Look, NationId, Role } from './peoples';
 
 export const SKIRT = 12; // a part, after the joints
@@ -29,6 +29,7 @@ export const SKELETON: Record<Joint, { at: Point; from: Joint | null }> = {
 };
 
 const GOLD = '#c9a13e', SILVER = '#c3c7ca', LEATHER = '#5f4129', BOOT = '#3b2a1e', WOOD = '#8a6238';
+export const GLASS = ['#e2553f', '#f1c84c', '#39a6a3', '#f3ead2', '#7a4fa0']; // the Lethmari's beads
 const SIDES = [['L', 1], ['R', -1]] as const;
 
 // A row of a garment: its height, half its width, half its depth and how far
@@ -204,7 +205,7 @@ const DRESS: Record<NationId, (b: Builder, look: Look) => void> = {
   // River people: a knee-length smock, bare shins, a wide straw hat and strings of glass.
   lethmari(b, look) {
     const blue = ['#3f7fa6', '#2f9a94', '#5a6fb0'][look.dye], band = ['#f0e4c4', '#e8825a', '#f2cf5b'][look.dye];
-    const glass = ['#e2553f', '#f1c84c', '#39a6a3', '#f3ead2', '#7a4fa0'], straw = '#dcbf74';
+    const glass = GLASS, straw = '#dcbf74';
     body(b, look, blue, { hex: blue, upper: 0.07, cuff: band }, { hex: null, shoe: '#8d6a45' });
     b.part = SKIRT;
     const low = look.woman ? 0.36 : 0.47;
@@ -356,12 +357,94 @@ const OWN_MARKS: Partial<Record<NationId, Partial<typeof MARKS>>> = {
       ['#8e3b2c', '#3c5878', '#e0b04a', '#d8cdb4'].forEach((hex, i) => strap(b, [[0.16 + i * 0.018, 1.0, 0.1 - i * 0.05], [0.22 + i * 0.01, 0.8, 0.12 - i * 0.07], [0.25, 0.56 - (i % 2) * 0.08, 0.13 - i * 0.08]], 0.03, hex));
     },
   },
+  lethmari: {
+    // The pilot: a deep blue cape, a broad collar of glass, and the pole that finds the bottom.
+    chief(b) {
+      const hem = { a0: Math.PI * 0.95, a1: Math.PI * 2.05, sides: 16, pleat: 0.012 };
+      b.part = JOINT.cape;
+      cloth(b, [[1.46, 0.11, 0.09], [1.39, 0.22, 0.13], [1.15, 0.255, 0.175], [0.75, 0.285, 0.235], [0.5, 0.3, 0.265]], '#1f4468', hem);
+      cloth(b, [[0.56, 0.302, 0.262], [0.5, 0.306, 0.27]], '#f0e4c4', hem); cloth(b, [[0.5, 0.306, 0.27], [0.45, 0.311, 0.277]], '#d9694a', hem);
+      b.part = JOINT.spine;
+      GLASS.slice(0, 4).forEach((hex, row) => { for (let i = 0; i < 17; i++) { const a = -0.25 + i / 16 * (Math.PI + 0.5); b.rock(Math.cos(a) * (0.1 + row * 0.024), 1.455 - row * 0.024 - Math.max(0, Math.sin(a)) * row * 0.016, 0.01 + Math.sin(a) * (0.085 + row * 0.017), 0.016, 0.016, 0.014, hex, 0, 0); } });
+      b.part = JOINT.foreR;
+      b.posed([-0.235, 0.835, 0.04], [0.18, 0, 0], () => {
+        for (let i = 0; i < 12; i++) b.limb([[0, -0.82 + i * 0.22, 0], [0, -0.6 + i * 0.22, 0]], [0.019, 0.019], i % 2 ? '#f0e4c4' : '#d9694a', 7, 0, { cap: 0 }); // marked off in feet
+        b.rock(0, 1.88, 0, 0.055, 0.055, 0.055, '#39a6a3', 0, 1);
+        ring(b, 0, 1.81, 0, 0.032, 0.012, GOLD);
+      });
+    },
+    // Who keeps the beads, one for everyone their village's barge carried: a net sewn with them, and more on a hoop.
+    keeper(b) {
+      const at = (y: number): [number, number] => { const t = (1.45 - y) / 0.5; return [0.13 + Math.min(t * 3.2, 1) * 0.1 + t * 0.05, 0.095 + Math.min(t * 3.2, 1) * 0.05 + t * 0.06]; };
+      b.part = JOINT.spine;
+      cloth(b, [1.45, 1.38, 1.28, 1.14, 1.06].map((y): Row => [y, ...at(y)]), '#ded2b4', { sides: 18, pleat: 0.008 });
+      for (let row = 0; row < 5; row++) for (let i = 0; i < 16; i++) {
+        const a = (i + (row % 2) / 2) / 16 * Math.PI * 2, y = 1.37 - row * 0.072, [rx, rz] = at(y);
+        b.rock(Math.cos(a) * (rx + 0.014), y, Math.sin(a) * (rz + 0.014), 0.014, 0.014, 0.014, GLASS[(i + row * 2) % 5], 0, 0);
+      }
+      b.part = JOINT.foreL;
+      ring(b, 0.22, 0.79, 0.06, 0.075, 0.01, WOOD);
+      for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; for (let k = 0; k < 9 - i % 3 * 2; k++) b.rock(0.22 + Math.cos(a) * 0.075, 0.765 - k * 0.03, 0.06 + Math.sin(a) * 0.075, 0.012, 0.014, 0.012, GLASS[(i + k) % 5], 0, 0); }
+    },
+  },
+  brennoi: {
+    // A cloak sewn from those of both armies, a ring of bronze leaves, and a sword bound into its sheath.
+    chief(b) {
+      const CREAM = '#d8cdb4', BRONZE = '#b08d45', back = Math.PI * 1.5;
+      const rows: Row[] = [[1.46, 0.12, 0.1], [1.39, 0.235, 0.145], [1.15, 0.275, 0.19], [0.7, 0.3, 0.25], [0.2, 0.32, 0.3]];
+      b.part = JOINT.cape;
+      cloth(b, rows, '#96382c', { a0: back, a1: Math.PI * 2.06, sides: 9, pleat: 0.014 });
+      cloth(b, rows, '#3f5a78', { a0: Math.PI * 0.94, a1: back, sides: 9, pleat: 0.014 });
+      for (let i = 0; i < 11; i++) { const y = 1.34 - i * 0.107, z = y > 1.15 ? -0.15 - (1.39 - y) * 0.19 : -0.195 - (1.15 - y) * 0.117; b.posed([0, y, z - 0.012], [0, 0, i % 2 ? 0.6 : -0.6], () => b.box(0, -0.008, 0, 0.09, 0.016, 0.012, CREAM, false)); } // the seam
+      b.part = JOINT.spine;
+      for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; b.rock(Math.cos(a) * 0.155, 1.45, Math.sin(a) * 0.115, 0.058, 0.05, 0.054, i % 2 ? '#6b513b' : '#8a6c50', 0.25, 0); }
+      b.part = JOINT.head;
+      ring(b, 0, 1.775, -0.012, 0.125, 0.012, BRONZE);
+      for (let i = 0; i < 13; i++) { const a = i / 13 * Math.PI * 2; b.posed([Math.cos(a) * 0.128, 1.81, -0.012 + Math.sin(a) * 0.128], [0, -a, -0.25], () => b.rock(0, 0, 0, 0.01, 0.045, 0.024, BRONZE, 0, 0)); }
+      b.part = JOINT.hips;
+      b.posed([0.21, 0.98, 0.06], [0.35, 0, 0.12], () => {
+        b.limb([[0, -0.72, 0], [0, 0, 0]], [0.022, 0.032], LEATHER, 6).box(0, 0, 0, 0.04, 0.03, 0.2, BRONZE, false).limb([[0, 0.02, 0], [0, 0.17, 0]], [0.016, 0.016], BOOT, 6).rock(0, 0.19, 0, 0.026, 0.026, 0.026, BRONZE, 0, 0);
+        for (const y of [-0.05, -0.02, 0.05, 0.08]) ring(b, 0, y, 0, 0.038, 0.01, CREAM); // the cord round its hilt
+      });
+    },
+    // Who rings the bells, and carries small ones: round the hem of a pale cape, and on a crook.
+    keeper(b) {
+      const BRONZE = '#c2a04e', small = (x: number, y: number, z: number, r: number) => b.limb([[x, y - r * 2, z], [x, y - r, z], [x, y, z]], [r, r * 0.65, r * 0.4], BRONZE, 7);
+      b.part = JOINT.spine;
+      cloth(b, [[1.47, 0.105, 0.085], [1.4, 0.235, 0.15], [1.25, 0.275, 0.185]], '#c9c2ac', { sides: 18, pleat: 0.004 });
+      for (let i = 0; i < 12; i++) { const a = Math.PI * (0.06 + i / 11 * 0.88); small(Math.cos(a) * 0.28, 1.255, Math.sin(a) * 0.19, 0.022); }
+      b.part = JOINT.cape;
+      const hung = { a0: Math.PI * 0.92, a1: Math.PI * 2.08, sides: 15, pleat: 0.012 };
+      cloth(b, [[1.42, 0.2, 0.13], [1.25, 0.285, 0.19], [1.0, 0.298, 0.222], [0.74, 0.308, 0.246]], '#c9c2ac', hung);
+      for (let i = 0; i < 12; i++) { const a = Math.PI * (0.94 + i / 11 * 1.12); small(Math.cos(a) * 0.312, 0.75, Math.sin(a) * 0.25, 0.026); }
+      b.part = JOINT.foreR;
+      b.posed([-0.235, 0.835, 0.04], [0.18, 0, 0], () => {
+        b.limb([[0, -0.82, 0], [0, 0.4, 0], [0, 1.1, 0]], [0.018, 0.018, 0.018], WOOD, 6);
+        b.add(new THREE.TorusGeometry(0.17, 0.018, 5, 12, Math.PI * 1.15).translate(-0.17, 1.1, 0), WOOD, 0.05);
+        for (const [x, y, r] of [[-0.1, 1.2, 0.04], [-0.2, 1.21, 0.05], [-0.3, 1.14, 0.035]]) { b.limb([[x, y - 0.06, 0], [x, y + 0.04, 0]], [0.005, 0.005], BOOT, 3); small(x, y - 0.05, 0, r); }
+      });
+    },
+  },
 };
+
+// What's in a boatman's hands. Each is drawn upright, then turned back by how
+// far the forearm is raised in the pose that goes with it.
+function holding(b: Builder, what: NonNullable<Look['holds']>) {
+  b.part = JOINT.foreR;
+  const hand: Point = [-0.235, 0.835, 0.04];
+  if (what === 'pole') b.posed(hand, [POLING, 0, 0], () => b.limb([[0, -3.3, 0], [0, 0, 0], [0, 1.05, 0]], [0.024, 0.026, 0.02], '#b89a66', 6));
+  else b.posed(hand, [1.07, 0, 0], () => {
+    b.limb([[0, -0.12, -0.2], [0, 0.6, 0.95], [0, 1.5, 2.0]], [0.018, 0.012, 0.005], WOOD, 5);
+    b.limb([[0, -1.6, 2.02], [0, 1.5, 2.0]], [0.003, 0.003], '#e8e0cc', 3);
+    b.rock(0, -0.75, 2.01, 0.03, 0.045, 0.03, '#d9694a', 0, 0); // its float
+  });
+}
 
 export function buildPerson(look: Look): THREE.BufferGeometry {
   const b = new Builder(`${look.nation}-${look.woman}-${look.dye}`);
   DRESS[look.nation](b, look);
   if (look.role) (OWN_MARKS[look.nation]?.[look.role] ?? MARKS[look.role])(b, look);
+  if (look.holds) holding(b, look.holds);
   const g = b.build().geometry, part = g.getAttribute('part'), at = g.getAttribute('position'), n = at.count;
   const index = new Uint16Array(n * 4), weight = new Float32Array(n * 4);
   const step = THREE.MathUtils.smoothstep;

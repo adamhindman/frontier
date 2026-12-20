@@ -1,14 +1,18 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
-// parameters: nation=aurenni|hargan, size=village|two|one, view=foot|above,
+// parameters: nation=aurenni|hargan|lethmari|brennoi, size=village|two|one, view=foot|above,
 // hour=23, x, z, turn and tilt (radians), zoom, t (seconds to let pass first).
 
 import * as THREE from 'three';
 import { AurenniVillage } from './aurenniVillage';
+import { BrennoiVillage } from './brennoiVillage';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
 import { HarganVillage } from './harganVillage';
-import { AurenniHomestead, HarganHomestead, type Families } from './homesteads';
+import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead, type Families } from './homesteads';
+import { LethmariVillage } from './lethmariVillage';
 import { NATIONS } from './peoples';
 import type { Village } from './village';
+import { Waterside } from './waterside';
+import { Woodland } from './woodland';
 
 const EYE = 1.65, PACE = 2.6, RUN = 6; // metres, and metres a second
 const params = new URLSearchParams(location.search), number = (key: string, other: number) => Number(params.get(key) ?? other);
@@ -22,12 +26,15 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 1, 0.1
 const env = new Environment(scene), weather = { cover: 0.15, gloom: 0, visibility: 1, flash: 0 } as Parameters<Environment['update']>[4];
 const land = new THREE.PlaneGeometry(2400, 2400, 10, 10).rotateX(-Math.PI / 2), green = new THREE.Color('#6f8a45');
 land.setAttribute('color', new THREE.BufferAttribute(new Float32Array(land.getAttribute('position').count * 3).map((_, i) => green.toArray()[i % 3]), 3));
-scene.add(new THREE.Mesh(land, createGroundMaterial()));
+const meadow = new THREE.Mesh(land, createGroundMaterial()); // places on the water bring their own
+scene.add(meadow);
 // Each is built the first time you go there. `start` is where you come in.
 const material = createModelMaterial(2.2, true);
 const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
+  lethmari: { whole: () => new LethmariVillage(material), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
+  brennoi: { whole: () => new BrennoiVillage(material), small: (n: Families) => new BrennoiHomestead(material, n), start: [3.4, 47] },
 };
 const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
@@ -41,16 +48,18 @@ function visit(to: Where, how: Size) {
   village = built.get(key) ?? (how === 'village' ? whole() : small(how === 'two' ? 2 : 1));
   built.set(key, village);
   scene.add(village.group);
-  const [x, z] = how === 'village' ? start : [1.5, 25];
-  feet.set(x, 0, z);
+  meadow.visible = !(village instanceof Waterside);
+  stand(...(how === 'village' ? start : [1.5, 25]) as [number, number]);
 }
-const asked = params.get('size') ?? '';
-visit(params.get('nation') === 'hargan' ? 'hargan' : 'aurenni', asked in SIZES ? asked as Size : 'village');
-feet.set(number('x', feet.x), 0, number('z', feet.z));
+const stand = (x: number, z: number) => feet.set(x, village.groundAt(x, z), z);
+const asked = params.get('size') ?? '', nation = params.get('nation') ?? '';
+visit(nation in VILLAGES ? nation as Where : 'aurenni', asked in SIZES ? asked as Size : 'village');
+stand(number('x', feet.x), number('z', feet.z));
 
 let view = params.get('view') ?? 'foot', hour = number('hour', 10.5);
-const foot = { turn: 0, tilt: -0.02 }, above = { turn: 0.35, tilt: 0.42, zoom: number('zoom', 1) };
-Object.assign(view === 'foot' ? foot : above, { turn: number('turn', view === 'foot' ? 0 : 0.35), tilt: number('tilt', view === 'foot' ? -0.02 : 0.42) });
+const foot = { turn: 0, tilt: -0.02 }, overlook = () => village instanceof Woodland ? 0.85 : 0.42; // steeper, to see in between trees
+const above = { turn: 0.35, tilt: overlook(), zoom: number('zoom', 1) };
+Object.assign(view === 'foot' ? foot : above, { turn: number('turn', view === 'foot' ? 0 : 0.35), tilt: number('tilt', view === 'foot' ? -0.02 : overlook()) });
 
 const fit = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; };
 fit();
@@ -70,7 +79,7 @@ const choice = (names: [string, string][], current: () => string, pick: (key: st
   };
   show();
 };
-const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); foot.turn = 0; foot.tilt = -0.02; } };
+const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); foot.turn = 0; foot.tilt = -0.02; above.tilt = overlook(); } };
 const space = () => bar.append(Object.assign(document.createElement('span'), { className: 'gap' }));
 choice(Object.keys(VILLAGES).map((key): [string, string] => [key, NATIONS[key as Where].name]), () => where, key => go(key as Where, size));
 space();
@@ -94,7 +103,9 @@ addEventListener('keydown', e => { held.add(e.code); if (e.code.startsWith('Arro
 addEventListener('keyup', e => held.delete(e.code));
 addEventListener('blur', () => held.clear());
 
-// Walking, stopped by walls and by the edge of the terrace.
+const WADE = -0.7; // metres: how deep you'll go in
+
+// Walking, stopped by walls, by the edge of the terrace and by deep water.
 function walk(dt: number) {
   const on = (...keys: string[]) => keys.some(k => held.has(k)) ? 1 : 0;
   const ahead = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), side = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft');
@@ -103,7 +114,7 @@ function walk(dt: number) {
   const dx = (-s * ahead + c * side) * step, dz = (-c * ahead - s * side) * step;
   const groundAt = (x: number, z: number) => village.groundAt(x, z), height = (x: number, z: number) => Math.max(groundAt(x, z), village.solids.floorAt(x, z, feet.y) ?? -1);
   for (const [x, z] of [[feet.x + dx, feet.z + dz], [feet.x + dx, feet.z], [feet.x, feet.z + dz]]) {
-    if (village.solids.blocked(x, z, feet.y) || groundAt(x, z) - feet.y > 0.65) continue;
+    if (village.solids.blocked(x, z, feet.y) || groundAt(x, z) - feet.y > 0.65 || height(x, z) < WADE) continue;
     feet.set(x, height(x, z), z);
     return;
   }

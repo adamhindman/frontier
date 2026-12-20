@@ -1,4 +1,4 @@
-// The Hargan village, for village.html. Their forebears were the cavalry that
+// A Hargan village, for village.html; there are many. Their forebears were the cavalry that
 // broke the empire, and they still camp as cavalry did: carts in two straight
 // ranks, a riding way between, the chief's hall at its head. All of it is on
 // wheels, and the grass grows back when they go. The riding way runs along z,
@@ -45,7 +45,7 @@ export class HarganVillage extends Village {
       this.house(home, x, z, facing, mirror);
       if (i % 2 === 0) this.sitOutside(home, x, z, facing, mirror, { woman: i % 4 === 0 });
     });
-    // The emperor, where their forebears pulled him down.
+    // An emperor's statue, one of many their forebears pulled down. They like to camp by one.
     this.ruin('toppled_statue', 'fallen', -12, 33, 0.9);
     this.furnish();
     this.settle();
@@ -89,11 +89,11 @@ export class HarganVillage extends Village {
       b.wall(x, z, 0.3, 0.3, 4);
     };
     for (const s of [1, -1]) { standard(s * 5.3, 33, 8.6, [RED, CREAM, OCHRE]); standard(s * 5.3, 7.6, 7.8, [BLUE, OCHRE, CREAM]); }
-    // And the old army's own, kept by the hall: faded, and in rags.
+    // And one the old army carried, kept by the hall: faded, and in rags.
     standard(-5.6, -18.2, 9.4, ['#48506b', '#a08c58', '#8b8168'], 1);
     for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.rock(-5.6 + Math.cos(a) * 0.45, 0.12, -18.2 + Math.sin(a) * 0.45, 0.24, 0.22, 0.22, '#8f887a', 0.25, 0); }
 
-    // The horn that sounded the charge, longer than a person, on its trestle.
+    // A horn of the kind that sounded the charge, longer than a person, on its trestle.
     const hx = 5.4, hz = -17.6;
     b.limb([[hx - 0.9, 1.5, hz + 0.9], [hx - 0.5, 1.22, hz + 0.6], [hx + 0.1, 1.08, hz], [hx + 0.75, 1.22, hz - 0.55], [hx + 1.15, 1.75, hz - 0.8]], [0.035, 0.07, 0.13, 0.22, 0.36], '#d9cba8', 12, 0, { cap: -0.5 });
     for (const [x, y, z, r] of [[hx - 0.5, 1.22, hz + 0.6, 0.09], [hx + 0.1, 1.08, hz, 0.15], [hx + 0.75, 1.22, hz - 0.55, 0.24]]) b.rock(x, y, z, r, r, r * 0.9, GILT, 0, 1);

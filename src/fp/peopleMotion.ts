@@ -11,8 +11,10 @@ export const THIGH = 0.44, SHIN = 0.46; // metres, hip to knee and knee to sole
 export const STRIDE_SECONDS = 1.15;
 
 export const ACTS = ['stand', 'walk', 'talk', 'sit', 'work'] as const;
-// And two that need a horse: on its back, and holding its rein from the ground.
-export type Act = typeof ACTS[number] | 'ride' | 'lead';
+// And two that need a horse, on its back and holding its rein from the ground,
+// and one that needs a boat, pushing it along with a pole.
+export type Act = typeof ACTS[number] | 'ride' | 'lead' | 'pole';
+export const POLING = 1.25; // radians a forearm is raised, on average, while poling
 
 // Radians about x, y and z for each joint, in the order of JOINTS. About x, a
 // limb swings back for +, and the body leans forward. About z, + is out for a left arm.
@@ -87,6 +89,16 @@ export function poseOf(act: Act, t: number, out: Pose = newPose()): Pose {
     set('spine', -0.04 + breath);
     set('armR', -1.15 + wave(2.3) * 0.05, 0, -0.05); set('foreR', -0.35);
     set('armL', -0.45, 0, 0.2); set('foreL', -1.0, -0.4);
+  } else if (act === 'pole') {
+    // Reaching forward to plant it, then leaning back along it. The forearm's
+    // whole angle changes little, so the pole it holds stays near upright.
+    const push = wave(3.4), lean = 0.1 + push * 0.07, arm = -0.85 + push * 0.4;
+    set('spine', lean, -0.12);
+    set('head', -0.08, wave(10) * 0.15);
+    set('armR', arm, 0, -0.3); set('foreR', -POLING + push * 0.2 - lean - arm);
+    set('armL', arm - 0.15, 0, -0.05); set('foreL', -0.55 + push * 0.15, -0.9);
+    set('thighL', -0.16, 0, 0.08); set('shinL', 0.1); set('thighR', 0.12, 0, -0.08); set('shinR', 0.08);
+    set('cape', 0.08);
   }
   return out;
 }

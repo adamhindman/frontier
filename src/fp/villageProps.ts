@@ -1,6 +1,7 @@
 // What's found in a village of any nation: somewhere to barter, and where the
 // hunter works. Each is drawn at (x, z), facing +z.
 
+import * as THREE from 'three';
 import { beam, jar } from './homeShapes';
 import type { Builder, Point } from './modelBuilder';
 
@@ -56,6 +57,94 @@ export function feltLine(b: Builder, x0: number, z: number, hexes: string[]) {
     b.loft(Array.from({ length: 6 }, (_, v) => Array.from({ length: 6 }, (_, k): Point => [x + (k / 5 - 0.5) * 1.5, 2.33 - (2.33 - low) * v / 5, z + Math.sin(k * 1.4 + i) * 0.07 * v / 5 + Math.sin(v * 0.9 + i) * 0.05])), hex, 0.05);
     b.wall(x, z, 1.4, 0.15, 2.3);
   });
+}
+
+// A net hung to dry over a rail between two posts, its foot at height y, with floats along it.
+export function net(b: Builder, [x0, z0]: [number, number], [x1, z1]: [number, number], y: number) {
+  const CORD = '#c9bd9a', top = y + 1.75, long = Math.hypot(x1 - x0, z1 - z0), n = Math.round(long / 0.28), at = (u: number, v: number): Point => [x0 + (x1 - x0) * u, top - v * (1.45 + Math.sin(u * 9) * 0.12) - Math.sin(u * Math.PI) * 0.12, z0 + (z1 - z0) * u + Math.sin(u * 14) * 0.06 * v];
+  for (const u of [0, 1]) b.limb([[x0 + (x1 - x0) * u, -3, z0 + (z1 - z0) * u], [x0 + (x1 - x0) * u, top + 0.2, z0 + (z1 - z0) * u]], [0.09, 0.06], '#857a68', 6);
+  b.limb(Array.from({ length: 5 }, (_, i) => at(i / 4, 0)), Array(5).fill(0.025), CORD, 4);
+  for (let i = 0; i <= n; i++) beam(b, at(i / n, 0), at(i / n, 1), 0.008, CORD, 3);
+  for (let r = 1; r <= 5; r++) b.limb(Array.from({ length: 9 }, (_, i) => at(i / 8, r / 5)), Array(9).fill(0.008), CORD, 3);
+  for (let i = 0; i <= n; i += 2) b.rock(...at(i / n, 1), 0.07, 0.07, 0.07, ['#d9694a', '#eadfc0', '#39a6a3'][i / 2 % 3], 0, 1);
+}
+
+// Eels hung in a row from a pole between two points.
+export function eels(b: Builder, from: Point, to: Point, count: number) {
+  beam(b, from, to, 0.03, '#5d4c3a');
+  for (let i = 0; i < count; i++) {
+    const u = (i + 0.5) / count, [x, y, z] = from.map((v, k) => v + (to[k] - v) * u), long = b.random(0.6, 0.85), s = b.random(-0.04, 0.04);
+    b.limb([[x, y, z], [x + s, y - long * 0.35, z - s], [x - s, y - long * 0.7, z + s], [x + s, y - long, z]], [0.035, 0.042, 0.034, 0.008], i % 3 ? '#4d3c2c' : '#6b4c2e', 6);
+  }
+}
+
+// Wicker traps for eels, stacked on their sides, their mouths to +z.
+export function traps(b: Builder, x: number, y: number, z: number) {
+  for (const [dx, dy] of [[-0.42, 0], [0, 0], [0.42, 0], [-0.21, 0.36], [0.21, 0.36]]) b.posed([x + dx, y + 0.2 + dy, z - 0.6], [Math.PI / 2, 0, 0], () => {
+    b.limb([[0, 0, 0], [0, 0.25, 0], [0, 0.8, 0], [0, 1.1, 0], [0, 1.25, 0]], [0.06, 0.16, 0.19, 0.12, 0.2], '#a08450', 9, 0, { cap: -1.5 });
+    for (const t of [0.3, 0.55, 0.8]) b.drum(0, t, 0, 0.195, 0.195, 0.03, '#6f5f3c', 9);
+  });
+}
+
+// The shield of a soldier in one of the armies that met when the empire fell:
+// its own foot's, round and red, or the riders' who broke it, long and blue.
+// Drawn lying against a wall at `at`, facing +z unless turned.
+export type Army = 'empire' | 'riders';
+export function shield(b: Builder, at: Point, facing: number, army: Army, s = 1, roll = 0) {
+  const disc = (rx: number, ry: number, deep: number, hex: string, z: number, sides = 18) => b.add(new THREE.CylinderGeometry(1, 1, deep, sides).rotateX(Math.PI / 2).scale(rx * s, ry * s, 1).translate(0, 0, z), hex, 0.14);
+  b.posed(at, [0, facing, 0], () => b.posed([0, 0, 0], [0, 0, roll], () => {
+    if (army === 'empire') {
+      disc(0.5, 0.5, 0.08, '#b39a5e', 0.03); disc(0.43, 0.43, 0.09, '#96382c', 0.04); disc(0.2, 0.2, 0.1, '#cfc2a0', 0.045);
+      for (let i = 0; i < 4; i++) b.posed([0, 0, 0.085], [0, 0, i * Math.PI / 4], () => b.box(0, -0.42 * s, 0, 0.045 * s, 0.84 * s, 0.02, '#cfc2a0', false));
+      b.rock(0, 0, 0.11, 0.12 * s, 0.12 * s, 0.09, '#b39a5e', 0, 1);
+    } else {
+      disc(0.36, 0.68, 0.08, '#8f9498', 0.03, 8); disc(0.3, 0.61, 0.09, '#3f5a78', 0.04, 8);
+      disc(0.17, 0.17, 0.1, '#c08a3a', 0.045); disc(0.1, 0.1, 0.11, '#3f5a78', 0.045);
+      b.box(0, -0.6 * s, 0.085, 0.05 * s, 1.2 * s, 0.02, '#c08a3a', false);
+    }
+  }));
+}
+
+// A soldier's helmet, open side down, its brim at height y.
+export function helmet(b: Builder, x: number, y: number, z: number, army: Army) {
+  const hex = army === 'empire' ? '#a58a4c' : '#82878a';
+  b.limb([[x, y, z], [x, y + 0.12, z], [x, y + 0.22, z]], [0.15, 0.14, 0.07], hex, 10);
+  if (army === 'empire') b.box(x, y + 0.2, z, 0.03, 0.1, 0.26, '#96382c', false); else b.limb([[x, y + 0.22, z], [x, y + 0.4, z]], [0.04, 0.008], hex, 5);
+}
+
+// One turned over and hung up, with embers in it, for a lamp. Its cords are tied at height y.
+export function helmetLamp(b: Builder, x: number, y: number, z: number, army: Army) {
+  const low = y - 0.62, hex = army === 'empire' ? '#a58a4c' : '#82878a';
+  for (let i = 0; i < 3; i++) { const a = i * 2.1; beam(b, [x, y, z], [x + Math.cos(a) * 0.15, low + 0.2, z + Math.sin(a) * 0.15], 0.008, '#2f251d', 3); }
+  b.limb([[x, low, z], [x, low + 0.1, z], [x, low + 0.22, z]], [0.06, 0.14, 0.16], hex, 10, 0, { cap: -0.4 });
+  for (let i = 0; i < 5; i++) b.blob(x + Math.cos(i * 1.3) * 0.07, low + 0.2, z + Math.sin(i * 1.3) * 0.07, 0.06, 0.05, i % 2 ? '#ff9a3c' : '#e8622c', 0.9);
+  b.limb([[x, low + 0.2, z], [x, low + 0.42, z]], [0.07, 0.01], '#ffc65a', 5, 0, { glow: 1 });
+  b.light([x, low + 0.3, z], 2.4, '#ff9f4a');
+}
+
+// A bell hung by a cord tied at height y.
+export function bell(b: Builder, x: number, y: number, z: number, drop: number, r: number) {
+  const top = y - drop, BRONZE = '#9a8346';
+  beam(b, [x, y, z], [x, top, z], 0.01, '#3f2f22', 3);
+  b.limb([[x, top - r * 2.1, z], [x, top - r * 1.8, z], [x, top - r, z], [x, top - r * 0.25, z], [x, top, z]], [r * 1.12, r * 0.95, r * 0.7, r * 0.55, r * 0.2], BRONZE, 10);
+  b.rock(x, top - r * 2.2, z, r * 0.2, r * 0.22, r * 0.2, '#4a4033', 0, 0);
+}
+
+// A hive made from a hollow length of trunk, with a bark lid and a stone to hold it on.
+export function logHive(b: Builder, x: number, z: number, s = 1) {
+  b.box(x, 0, z, 0.75 * s, 0.22, 0.75 * s, '#7d786c', false);
+  b.limb([[x, 0.2, z], [x, 0.75 * s, z], [x, 1.3 * s, z]], [0.34 * s, 0.31 * s, 0.32 * s], '#75593d', 10, 0.06);
+  b.posed([x, 1.3 * s, z], [0.12, 0, 0], () => b.drum(0, 0, 0, 0.5 * s, 0.46 * s, 0.1, '#4f3d2c', 9));
+  b.rock(x, 1.45 * s, z, 0.16, 0.1, 0.14, '#8d887a', 0.2, 0).box(x, 0.55 * s, z + 0.31 * s, 0.16, 0.05, 0.05, '#1b1814', false);
+  b.wall(x, z, 0.8 * s, 0.8 * s, 1.4);
+}
+
+// Wood burning slowly to charcoal under a mound of earth, `r` metres across the half.
+export function charcoalMound(b: Builder, x: number, z: number, r: number) {
+  b.rock(x, 0.05, z, r, r * 0.82, r, '#57493a', 0.07, 2);
+  for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2; b.rock(x + Math.cos(a) * r * 0.98, 0.1, z + Math.sin(a) * r * 0.98, 0.35, 0.22, 0.3, i % 3 ? '#66713f' : '#4a3f33', 0.2, 1); }
+  for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4; b.add(new THREE.IcosahedronGeometry(0.09, 0).translate(x + Math.cos(a) * r * 0.85, r * 0.42, z + Math.sin(a) * r * 0.85), '#ff7a2c', 0.1, 0.8); } // breathing holes
+  b.drum(x, r * 0.78, z, 0.2, 0.14, 0.12, '#2b241d', 8).light([x, r * 0.8, z], 1.6, '#ff7a35').wall(x, z, r * 1.8, r * 1.8, r * 0.85);
 }
 
 // Pelts stretched to dry and rabbits hung up, with a table before them to work at.

@@ -4,10 +4,11 @@
 // grand is ancient, and anything new is timber, reed, felt, turf and cloth.
 
 import * as THREE from 'three';
-import { LIT, beam, gable, jar, roof, type Home } from './homeShapes';
+import { LIT, beam, gable, jar, punt, roof, type Home } from './homeShapes';
 import { OLD_PALE, OLD_STONES, fallenStones, masonry } from './masonry';
 import { Builder, type Point } from './modelBuilder';
 import type { NationId } from './peoples';
+import { shield, type Army } from './villageProps';
 
 type Plan = Omit<Home, 'model'>;
 const pickFrom = (b: Builder, list: string[]) => list[Math.floor(b.random(0, list.length))];
@@ -44,20 +45,26 @@ function lean(b: Builder, [x0, y0]: [number, number], [x1, y1]: [number, number]
   }
 }
 
-// A cooking fire in a ring of stones.
-export function hearth(b: Builder, x: number, z: number) {
-  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.rock(x + Math.cos(a) * 0.42, 0.05, z + Math.sin(a) * 0.42, 0.13, 0.11, 0.12, '#7f7a70', 0.2, 0); }
-  for (let i = 0; i < 5; i++) { const a = i * 1.26; beam(b, [x + Math.cos(a) * 0.3, 0.05, z + Math.sin(a) * 0.3], [x - Math.cos(a) * 0.05, 0.26, z - Math.sin(a) * 0.05], 0.04, '#2f251d'); }
-  for (let i = 0; i < 4; i++) b.limb([[x + b.random(-0.1, 0.1), 0.1, z + b.random(-0.1, 0.1)], [x, 0.4 + i * 0.06, z]], [0.09, 0.01], i % 2 ? '#ff9a3c' : '#ffc65a', 5, 0, { glow: 1 });
-  b.light([x, 0.45, z], 2.6, '#ff9a45');
+// A cooking fire in a ring of stones, on the ground or whatever's at height y.
+export function hearth(b: Builder, x: number, z: number, y = 0) {
+  b.posed([0, y, 0], [0, 0, 0], () => {
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.rock(x + Math.cos(a) * 0.42, 0.05, z + Math.sin(a) * 0.42, 0.13, 0.11, 0.12, '#7f7a70', 0.2, 0); }
+    for (let i = 0; i < 5; i++) { const a = i * 1.26; beam(b, [x + Math.cos(a) * 0.3, 0.05, z + Math.sin(a) * 0.3], [x - Math.cos(a) * 0.05, 0.26, z - Math.sin(a) * 0.05], 0.04, '#2f251d'); }
+    for (let i = 0; i < 4; i++) b.limb([[x + b.random(-0.1, 0.1), 0.1, z + b.random(-0.1, 0.1)], [x, 0.4 + i * 0.06, z]], [0.09, 0.01], i % 2 ? '#ff9a3c' : '#ffc65a', 5, 0, { glow: 1 });
+  });
+  b.light([x, y + 0.45, z], 2.6, '#ff9a45');
 }
 
-// How one house differs from its neighbours. cloth is three colours; the first
-// line is for the Aurenni's and the second for the Hargan's.
+// How one house differs from its neighbours. cloth is three colours; then a
+// line for each nation's. The Lethmari's paint is for the door and the boat, and
+// steep how high the roof goes. The Brennoi's army is the one whoever built it
+// deserted, whose shield hangs by the door, and bloom is what flowers on the roof.
 export interface Variation {
   seed?: string; cloth?: string[];
   tallest?: number; column?: boolean; face?: boolean; garden?: boolean; tiles?: number;
   felt?: string[]; awning?: boolean;
+  reed?: string[]; paint?: [string, string]; steep?: number; net?: boolean; fish?: boolean;
+  army?: Army; turf?: string[]; bloom?: string; hives?: boolean;
 }
 
 // ── Aurenni ───────────────────────────────────────────────────────────────────
@@ -165,8 +172,8 @@ function hargan(b: Builder, { felt = ['#a59a82', '#998e77', '#b0a58d', '#8d836e'
 
 // ── Lethmari ──────────────────────────────────────────────────────────────────
 // A low hut of bundled reed on a driftwood deck, with paint only where it counts.
-function lethmari(b: Builder): Plan {
-  const REED = ['#b9a468', '#a9945c', '#c4b079', '#9a8652'], DRIFT = ['#8d8478', '#7d7468', '#9a9184'], CORAL = '#d9694a', TEAL = '#2f8a8c', TRIM = '#eadfc0', NET = '#c9bd9a';
+function lethmari(b: Builder, { reed: REED = ['#b9a468', '#a9945c', '#c4b079', '#9a8652'], paint: [CORAL, TEAL] = ['#d9694a', '#2f8a8c'], steep = 1.7, net = true, fish = true }: Variation = {}): Plan {
+  const DRIFT = ['#8d8478', '#7d7468', '#9a9184'], TRIM = '#eadfc0', NET = '#c9bd9a';
   const deck = 1.0, W = 3.0, D = 3.4, z0 = -1.1, H = 1.55;
   // Posts that are just the trunks that washed up, none straight.
   for (const x of [-2.1, 0, 2.1]) for (const z of [-2.8, -0.4, 2.4]) {
@@ -192,7 +199,7 @@ function lethmari(b: Builder): Plan {
   b.rock(-0.52, deck + 1.0, front + 0.15, 0.22, 0.09, 0.025, TRIM, 0, 1).add(new THREE.ConeGeometry(0.1, 0.16, 3).rotateZ(-Math.PI / 2).translate(-0.8, deck + 1.0, front + 0.15), TRIM);
   shutter(b, 0.78, deck + 0.6, front + 0.12, 0.6, 0.45, DRIFT[1]);
   // Deep shaggy thatch, drooping at the eaves.
-  const top = deck + H, rise = 1.7;
+  const top = deck + H, rise = steep;
   roof(b, { w: W, d: D, y: top - 0.22, rise, over: 0.5, rows: 4, pieces: 7, hexes: REED, sag: 0.92, z: z0, thick: 0.3 });
   for (const s of [1, -1]) gable(b, W, top, rise - 0.32, z0 + s * (D / 2 - 0.03), 0.1, REED[1], 0.92);
   b.posed([0, top + rise - 0.06, z0], [Math.PI / 2, 0, 0], () => b.drum(0, -2.15, 0, 0.23, 0.23, 4.3, '#86734a', 8));
@@ -202,31 +209,28 @@ function lethmari(b: Builder): Plan {
   beam(b, [1.72, deck + 1.95, 2.4], [1.72, deck + 1.7, 2.4], 0.01, NET, 3);
   b.drum(1.72, deck + 1.48, 2.4, 0.07, 0.11, 0.14, '#a55b3c', 8).rock(1.72, deck + 1.67, 2.4, 0.045, 0.08, 0.045, '#ffcf7a', 0, 0);
   b.light([1.72, deck + 1.68, 2.4], 2, '#ffb35a');
-  for (const s of [0.22, -0.22]) beam(b, [0.9 + s, -1.2, 3.1], [0.9 + s, deck + 0.35, 2.72], 0.04, DRIFT[1]);
-  for (let i = 0; i < 5; i++) beam(b, [0.66, -0.6 + i * 0.34, 3.02 - i * 0.07], [1.14, -0.6 + i * 0.34, 3.02 - i * 0.07], 0.028, DRIFT[2]);
-  for (const z of [0.6, 2.4]) b.limb([[-2.3, deck - 0.1, z], [-2.34, deck + 1.3, z]], [0.06, 0.045], DRIFT[1], 6);
-  beam(b, [-2.34, deck + 1.25, 0.5], [-2.34, deck + 1.25, 2.5], 0.03, DRIFT[2]);
-  for (let i = 0; i <= 9; i++) beam(b, [-2.35, deck + 1.22, 0.6 + i * 0.2], [-2.5, 0.35 + Math.sin(i) * 0.06, 0.55 + i * 0.21], 0.01, NET, 3);
-  for (let i = 0; i < 7; i++) beam(b, [-2.48 + i * 0.02, 0.5 + i * 0.27, 0.58], [-2.48 + i * 0.02, 0.5 + i * 0.27, 2.42], 0.01, NET, 3);
-  for (let i = 0; i < 5; i++) b.rock(-2.5, 0.33, 0.65 + i * 0.42, 0.07, 0.07, 0.07, '#b98d4e', 0, 1);
+  for (const s of [0.22, -0.22]) beam(b, [2.68, -1.2, 0.2 + s], [2.46, deck + 0.35, 0.2 + s], 0.04, DRIFT[1]);
+  for (let i = 0; i < 5; i++) beam(b, [2.64 - i * 0.032, -0.6 + i * 0.34, -0.04], [2.64 - i * 0.032, -0.6 + i * 0.34, 0.44], 0.028, DRIFT[2]);
+  if (net) for (const z of [0.6, 2.4]) b.limb([[-2.3, deck - 0.1, z], [-2.34, deck + 1.3, z]], [0.06, 0.045], DRIFT[1], 6);
+  if (net) beam(b, [-2.34, deck + 1.25, 0.5], [-2.34, deck + 1.25, 2.5], 0.03, DRIFT[2]);
+  if (net) for (let i = 0; i <= 9; i++) beam(b, [-2.35, deck + 1.22, 0.6 + i * 0.2], [-2.5, 0.35 + Math.sin(i) * 0.06, 0.55 + i * 0.21], 0.01, NET, 3);
+  if (net) for (let i = 0; i < 7; i++) beam(b, [-2.48 + i * 0.02, 0.5 + i * 0.27, 0.58], [-2.48 + i * 0.02, 0.5 + i * 0.27, 2.42], 0.01, NET, 3);
+  if (net) for (let i = 0; i < 5; i++) b.rock(-2.5, 0.33, 0.65 + i * 0.42, 0.07, 0.07, 0.07, '#b98d4e', 0, 1);
   // Fish drying on a line, and a basket.
-  beam(b, [1.75, deck + 1.3, 1.0], [2.15, deck + 1.35, 2.25], 0.012, NET, 3);
-  for (let i = 0; i < 5; i++) b.rock(1.82 + i * 0.07, deck + 1.1, 1.2 + i * 0.22, 0.025, 0.2, 0.06, '#8f7a5e', 0.05, 1);
+  if (fish) beam(b, [1.75, deck + 1.3, 1.0], [2.15, deck + 1.35, 2.25], 0.012, NET, 3);
+  if (fish) for (let i = 0; i < 5; i++) b.rock(1.82 + i * 0.07, deck + 1.1, 1.2 + i * 0.22, 0.025, 0.2, 0.06, '#8f7a5e', 0.05, 1);
   b.drum(-1.6, deck, 1.1, 0.2, 0.28, 0.32, '#a08450', 9);
   // The boat, the best-kept thing they own.
-  const rib = (t: number): Point[] => { const w = 0.5 * Math.sin((0.06 + t * 0.94) * Math.PI) ** 0.6, end = (2 * t - 1) ** 4; return [-1, -0.75, 0, 0.75, 1].map((u): Point => [3.2 + u * w, Math.abs(u) === 1 ? 0.32 + end * 0.6 : u === 0 ? -0.22 + end * 0.45 : -0.08 + end * 0.55, -1.6 + t * 4.8]); };
-  b.loft(Array.from({ length: 13 }, (_, i) => rib(0.02 + i / 12 * 0.96)), TEAL, 0.06);
-  for (const s of [0, 4]) b.limb(Array.from({ length: 11 }, (_, i) => rib(0.04 + i / 10 * 0.9)[s]), Array(11).fill(0.035), TRIM, 5);
-  for (const z of [0, 1.4]) b.box(3.2, 0.14, z, 0.84, 0.05, 0.24, DRIFT[2], false);
+  punt(b, 3.25, -0.3, 4.8, TEAL, TRIM);
   beam(b, [2.15, 0.9, 1.0], [2.8, 0.36, 1.1], 0.018, NET, 3);
   b.posed([0.95, deck, front + 0.45], [0, 0, 0], () => { b.box(0, 0.34, 0, 1.1, 0.08, 0.36, DRIFT[0]); for (const s of [1, -1]) b.rock(s * 0.42, 0.16, 0, 0.12, 0.18, 0.15, DRIFT[1], 0.15, 0); });
-  return { water: true, chimneys: [[0, top + rise + 0.1, z0 - 1.6]], size: { width: 7, height: 4.6 }, stand: [{ at: [-1.3, deck + 0.02, 2.0], facing: 0.4 }, { at: [-0.1, deck + 0.02, 2.15], facing: -0.5 }], seat: { at: [0.95, deck + 0.02, front + 0.66], facing: 0 } };
+  return { water: true, deck: { z: -0.15, w: 4.7, d: 5.7, y: deck + 0.02 }, chimneys: [[0, top + rise + 0.1, z0 - 1.6]], size: { width: 7, height: 4.6 }, stand: [{ at: [-1.3, deck + 0.02, 2.0], facing: 0.4 }, { at: [-0.1, deck + 0.02, 2.15], facing: -0.5 }], seat: { at: [0.95, deck + 0.02, front + 0.66], facing: 0 } };
 }
 
 // ── Brennoi ───────────────────────────────────────────────────────────────────
 // Low, of rough logs, under a roof of living turf, with one carved gable.
-function brennoi(b: Builder): Plan {
-  const LOG = ['#6b4f36', '#5f4630', '#755a3e'], DARK = '#3f2f22', CARVED = '#a0713f', TURF = ['#5f7a38', '#6d8540', '#56703a', '#7a8a48', '#66713f'], EARTH = '#4f4030';
+function brennoi(b: Builder, { army = 'empire', turf: TURF = ['#5f7a38', '#6d8540', '#56703a', '#7a8a48', '#66713f'], bloom = '#e6d9a0', hives = true }: Variation = {}): Plan {
+  const LOG = ['#6b4f36', '#5f4630', '#755a3e'], DARK = '#3f2f22', CARVED = '#a0713f', EARTH = '#4f4030';
   const W = 4.6, D = 5.4, H = 1.15, rise = 2.9, sag = 1.06;
   b.box(0, -0.3, 0, W - 0.2, H + 0.3, D - 0.2, DARK);
   const r = 0.16;
@@ -242,8 +246,10 @@ function brennoi(b: Builder): Plan {
   roof(b, { w: W, d: D, y: H - 0.42, rise: rise + 0.3, over: 0.62, rows: 3, pieces: 3, hexes: [EARTH, DARK], sag, thick: 0.1 });
   for (let i = 0; i < 150; i++) {
     const s = i % 2 ? 1 : -1, t = b.random(0, 0.98), [x, y] = at(t), z = b.random(-D / 2 - 0.3, D / 2 + 0.3), lean = s * b.random(0.02, 0.14), tall = b.random(0.14, 0.36);
-    b.limb([[s * x, y + 0.2, z], [s * x + lean, y + 0.26 + tall, z + b.random(-0.06, 0.06)]], [0.035, 0.004], i % 17 ? pickFrom(b, TURF) : '#e6d9a0', 3);
+    b.limb([[s * x, y + 0.2, z], [s * x + lean, y + 0.26 + tall, z + b.random(-0.06, 0.06)]], [0.035, 0.004], pickFrom(b, TURF), 3);
+    if (i % 6 === 0) b.rock(s * x + lean, y + 0.28 + tall, z, 0.055, 0.04, 0.055, bloom, 0, 0);
   }
+  b.wall(0, 0, W + 0.7, D + 0.2, 3); // the roof comes down further than the walls
   for (const s of [1, -1]) {
     const z = s * (D / 2 - 0.08);
     gable(b, W - 0.1, H, rise - 0.15, z, 0.14, LOG[1], sag);
@@ -263,20 +269,22 @@ function brennoi(b: Builder): Plan {
   for (let i = -1; i <= 1; i++) b.box(i * 0.3, 0.02, front + 0.11, 0.27, 1.66, 0.03, pickFrom(b, LOG), false);
   for (let i = 0; i < 20; i++) { const a = i * 0.45, q = 0.06 + i * 0.013; b.rock(Math.cos(a) * q, 2.3 + Math.sin(a) * q * 0.85, front - 0.02, 0.04, 0.04, 0.05, CARVED, 0.05, 0); }
   shutter(b, 1.35, 0.62, front, 0.48, 0.4, LOG[2]);
+  shield(b, [-1.3, 1.2, front + 0.06], 0, army, 0.85, army === 'empire' ? 0.2 : 0.12);
   b.box(0, H + rise + 0.02, -0.9, 0.7, 0.3, 0.8, DARK, false).box(0, H + rise + 0.42, -0.9, 1.0, 0.08, 1.1, LOG[1], false); // the smoke hole, under a board
   // A leaning post hung with bells, firewood, hives and a log to sit on.
   b.limb([[3.3, -0.5, 4.2], [3.2, 2.4, 4.2]], [0.11, 0.08], LOG[0], 6);
   beam(b, [3.35, 2.25, 4.2], [2.2, 2.5, 4.2], 0.055, LOG[0]);
   for (const [x, drop, q] of [[2.8, 0.42, 0.09], [2.5, 0.68, 0.11], [2.28, 0.36, 0.08]]) { beam(b, [x, 2.4, 4.2], [x, 2.45 - drop, 4.2], 0.01, DARK, 3); b.limb([[x, 2.45 - drop - q * 2, 4.2], [x, 2.45 - drop - q, 4.2], [x, 2.45 - drop, 4.2]], [q, q * 0.7, q * 0.45], '#8a7a4a', 8); }
   for (let k = 0; k < 4; k++) for (let i = 0; i < 8 - k; i++) b.posed([-3.05, 0.12 + k * 0.2, 1.9 - i * 0.25 - k * 0.12], [0, 0, Math.PI / 2], () => b.drum(0, -0.32, 0, 0.12, 0.12, 0.64, pickFrom(b, ['#7a5a3c', '#8b6a48']), 7));
-  for (const z of [0, 1.0]) { b.drum(3.5, 0, z, 0.3, 0.3, 0.3, LOG[1], 8); for (let k = 0; k < 4; k++) b.drum(3.5, 0.3 + k * 0.15, z, [0.29, 0.29, 0.24, 0.15][k], [0.29, 0.24, 0.15, 0.03][k], 0.16, k % 2 ? '#c7a55c' : '#bb974e', 9); }
+  b.wall(-3.05, 1, 0.7, 2.2, 0.9).wall(3.3, 4.2, 0.2, 0.2, 2.4);
+  if (hives) b.wall(3.5, 0.5, 0.7, 1.7, 0.9);
+  if (hives) for (const z of [0, 1.0]) { b.drum(3.5, 0, z, 0.3, 0.3, 0.3, LOG[1], 8); for (let k = 0; k < 4; k++) b.drum(3.5, 0.3 + k * 0.15, z, [0.29, 0.29, 0.24, 0.15][k], [0.29, 0.24, 0.15, 0.03][k], 0.16, k % 2 ? '#c7a55c' : '#bb974e', 9); }
   b.posed([-2.0, 0.23, 4.3], [0, 0.25, Math.PI / 2], () => b.drum(0, -0.95, 0, 0.23, 0.21, 1.9, LOG[0], 9));
   return { chimneys: [[0, H + rise + 0.35, -0.9]], size: { width: 8, height: 5.2 }, stand: [{ at: [0.4, 0, 4.7], facing: 0.1 }, { at: [1.6, 0, 4.8], facing: -0.6 }], seat: { at: [-1.95, 0, 4.6], facing: 0.3 } };
 }
 
 const HOMES: Record<NationId, (b: Builder, v?: Variation) => Plan> = { aurenni, hargan, lethmari, brennoi };
 
-// Only the Aurenni's and the Hargan's vary, so far.
 export function buildHumbleHome(nation: NationId, v: Variation = {}): Home {
   const b = new Builder(`humble-${nation}${v.seed ?? ''}`), plan = HOMES[nation](b, v);
   return { ...plan, model: b.build() };

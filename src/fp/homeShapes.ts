@@ -12,6 +12,7 @@ export interface Home {
   chimneys: Point[];            // where smoke comes out
   size: { width: number; height: number };
   water?: boolean;
+  deck?: { z: number; w: number; d: number; y: number }; // what it stands on over the water: its middle, size and height
   stand: { at: Point; facing: number }[]; // places for a man and a woman
   seat: { at: Point; facing: number };    // the ground in front of a seat, for someone sitting
 }
@@ -73,6 +74,32 @@ function doorway(b: Builder, x: number, y: number, z: number, w: number, h: numb
 
 export const jar = (b: Builder, x: number, y: number, z: number, s: number, hex: string) =>
   b.limb([[x, y, z], [x, y + 0.3 * s, z], [x, y + 0.62 * s, z], [x, y + 0.8 * s, z], [x, y + 0.9 * s, z]], [0.1 * s, 0.24 * s, 0.22 * s, 0.09 * s, 0.13 * s], hex, 10);
+
+// A lamp in an old glass net-float, knotted into cord.
+export function floatLamp(b: Builder, x: number, y: number, z: number, r: number) {
+  b.blob(x, y, z, r, r, '#ffcf7a', 0.75).drum(x, y + r * 0.85, z, r * 0.45, r * 0.3, r * 0.4, '#2f8a8c', 7);
+  for (const turned of [0, 1, 2]) b.add(new THREE.TorusGeometry(r * 1.03, 0.009, 3, 12).rotateY(turned * Math.PI / 3).translate(x, y, z), '#8a7a55', 0.05);
+  b.add(new THREE.TorusGeometry(r * 1.03, 0.009, 3, 12).rotateX(Math.PI / 2).translate(x, y, z), '#8a7a55', 0.05);
+}
+
+// A flat-bottomed river boat, blunt at both ends like the barges it's descended
+// from, its middle at (x, z) and its bow towards +z. y = 0 is the waterline.
+export const PUNT_FLOOR = 0.08, PUNT_SEAT = 0.4;
+export function punt(b: Builder, x: number, z: number, long: number, hex: string, trim: string) {
+  const wide = 0.16 * long + 0.24, end = (t: number) => (2 * t - 1) ** 4;
+  const half = (t: number) => wide / 2 * (1 - 0.42 * end(t)), top = (t: number) => 0.34 + end(t) * 0.42, low = (t: number) => -0.2 + end(t) * 0.62;
+  const across = (t: number, rows: [share: number, y: number][]) => rows.map(([s, y]): Point => [x + s * half(t), y, z - long / 2 + t * long]);
+  const every = (f: (t: number) => Point[], t0 = 0, t1 = 1) => Array.from({ length: 13 }, (_, i) => f(t0 + (t1 - t0) * i / 12));
+  b.loft(every(t => across(t, [[-1, top(t)], [-0.84, low(t)], [0, low(t)], [0.84, low(t)], [1, top(t)]])), hex, 0.07);
+  for (const t of [0, 1]) b.loft([across(t, [[-1, top(t)], [1, top(t)]]), across(t, [[-0.84, low(t)], [0.84, low(t)]])], hex, 0.07);
+  b.loft(every(t => across(t, [[-0.93, PUNT_FLOOR], [0, PUNT_FLOOR], [0.93, PUNT_FLOOR]]), 0.14, 0.86), '#9a8260', 0.12);
+  // A painted stripe, and a rail.
+  for (const s of [1, -1]) {
+    b.loft(every(t => across(t, [[s * 1.005, top(t) - 0.05], [s * 0.965, top(t) - 0.15]])), trim, 0.04);
+    b.limb(every(t => across(t, [[s, top(t)]])).map(r => r[0]), Array(13).fill(0.03), trim, 5);
+  }
+  for (const u of [0.36, 0.64]) b.box(x, PUNT_SEAT - 0.05, z - long / 2 + long * u, wide * 0.96, 0.05, 0.26, '#8b7453', false);
+}
 
 // ── Aurenni ───────────────────────────────────────────────────────────────────
 // A whole house of the ancients, the best kept in the village and mended with thatch.
@@ -243,11 +270,12 @@ function lethmari(b: Builder): Omit<Home, 'model'> {
     for (const z of [1.6, 2.8, 4.0]) b.box(s * 2.8, deck, z, 0.09, 0.95, 0.09, POST, false);
     beam(b, [s * 2.8, deck + 0.92, 1.5], [s * 2.8, deck + 0.92, 4.1], 0.045, POST); beam(b, [s * 2.8, deck + 0.5, 1.5], [s * 2.8, deck + 0.5, 4.1], 0.03, POST);
     b.limb([[s * 2.8, deck, 4.05], [s * 2.8, deck + 2.3, 4.05], [s * 2.55, deck + 2.6, 4.1]], [0.07, 0.06, 0.05], POST, 6);
-    b.drum(s * 2.5, deck + 2.12, 4.1, 0.13, 0.13, 0.3, '#ffcf7a', 7, 1).drum(s * 2.5, deck + 2.42, 4.1, 0.18, 0.04, 0.12, CORAL, 7);
+    floatLamp(b, s * 2.5, deck + 2.27, 4.1, 0.16);
+    beam(b, [s * 2.5, deck + 2.4, 4.1], [s * 2.54, deck + 2.6, 4.1], 0.01, '#c9bd9a', 3);
     b.light([s * 2.5, deck + 2.27, 4.1], 2.4, '#ffb35a');
   }
-  for (const s of [0.28, -0.28]) beam(b, [1.2 + s, -1.2, 4.75], [1.2 + s, deck + 0.7, 4.2], 0.045, POST);
-  for (let i = 0; i < 8; i++) beam(b, [0.92, -0.8 + i * 0.34, 4.68 - i * 0.08], [1.48, -0.8 + i * 0.34, 4.68 - i * 0.08], 0.03, POST);
+  for (const s of [0.28, -0.28]) beam(b, [3.35, -1.2, 0.9 + s], [2.95, deck + 0.7, 0.9 + s], 0.045, POST);
+  for (let i = 0; i < 8; i++) beam(b, [3.29 - i * 0.045, -0.8 + i * 0.34, 0.62], [3.29 - i * 0.045, -0.8 + i * 0.34, 1.18], 0.03, POST);
   // A net hung to dry along one side, with floats, and fish on a rack.
   for (let i = 0; i <= 12; i++) beam(b, [-2.86, deck + 0.9 - Math.sin(i / 12 * Math.PI) * 0.12, 1.5 + i * 0.21], [-2.95, 0.5, 1.45 + i * 0.22], 0.01, '#c9bd9a', 3);
   for (let i = 0; i < 6; i++) beam(b, [-2.9, 0.7 + i * 0.29, 1.5], [-2.9, 0.7 + i * 0.29, 4.05], 0.01, '#c9bd9a', 3);
@@ -256,14 +284,12 @@ function lethmari(b: Builder): Omit<Home, 'model'> {
   for (const z of [-0.9, 1.9]) beam(b, [2.3, deck, z], [2.3, deck + 1.8, z], 0.04, POST);
   for (let i = 0; i < 8; i++) b.rock(2.3, deck + 1.48, -0.65 + i * 0.32, 0.03, 0.25, 0.075, '#8f7a5e', 0.05, 1);
   // A boat tied up beneath, long and low.
-  const rib = (t: number): Point[] => { const w = 0.62 * Math.sin(Math.min(1, (0.06 + t * 0.94) * 1) * Math.PI) ** 0.6, up = 0.35 + (2 * t - 1) ** 4 * 0.65; return [-1, -0.75, 0, 0.75, 1].map((u): Point => [4.0 + u * w, Math.abs(u) === 1 ? up : u === 0 ? -0.25 + (2 * t - 1) ** 4 * 0.5 : -0.1 + (2 * t - 1) ** 4 * 0.6, -2 + t * 6]); };
-  b.loft(Array.from({ length: 13 }, (_, i) => rib(0.02 + i / 12 * 0.96)), '#7b4a34', 0.08);
-  for (const z of [0, 1.8]) b.box(4.0, 0.16, z, 1.02, 0.06, 0.28, BOARD, false);
+  punt(b, 4.0, 0, 6, CORAL, TRIM);
   beam(b, [2.75, 1.1, 1.2], [3.5, 0.4, 1.3], 0.02, '#c9bd9a', 3);
   // A bench by the door, and a stove pipe.
   b.box(1.55, deck + 0.38, front + 0.42, 1.5, 0.08, 0.42, BOARD).box(0.95, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false).box(2.15, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false);
   b.drum(-1.25, top + 0.4, -2.4, 0.15, 0.15, 2.5, '#6a5a50', 8).drum(-1.25, top + 2.95, -2.4, 0.26, 0.04, 0.2, '#6a5a50', 8);
-  return { water: true, chimneys: [[-1.25, top + 2.95, -2.4]], size: { width: 9, height: 9.2 }, stand: [{ at: [-1.5, deck + 0.04, 3.1], facing: 0.4 }, { at: [-0.3, deck + 0.04, 3.3], facing: -0.5 }], seat: { at: [1.6, deck + 0.04, front + 0.66], facing: 0 } };
+  return { water: true, deck: { z: -0.17, w: 5.8, d: 8.2, y: deck + 0.03 }, chimneys: [[-1.25, top + 2.95, -2.4]], size: { width: 9, height: 9.2 }, stand: [{ at: [-1.5, deck + 0.04, 3.1], facing: 0.4 }, { at: [-0.3, deck + 0.04, 3.3], facing: -0.5 }], seat: { at: [1.6, deck + 0.04, front + 0.66], facing: 0 } };
 }
 
 // ── Brennoi ───────────────────────────────────────────────────────────────────
@@ -278,6 +304,7 @@ function brennoi(b: Builder): Omit<Home, 'model'> {
     const t = b.random(0, 0.6), [x, y] = at(t), s = i % 3 ? -1 : 1;
     b.posed([s * x, y + 0.14, b.random(-3.8, 3.8)], [0, 0, -s * 1.15], () => b.blob(0, 0, 0, b.random(0.25, 0.6), 0.06, MOSS));
   }
+  b.wall(0, 0, W + 1, D, 6); // the roof comes down further than the walls
   // The gable ends, upright planks under the roof, the front set back in its shade.
   for (const s of [1, -1]) {
     const z = s * (D / 2 - 0.35);
