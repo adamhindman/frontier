@@ -45,7 +45,7 @@ export abstract class Woodland extends Village {
   // Forest out to `reach` metres, but not where `open` says (true for no tree
   // there), and ferns, mossy stones and toadstools beneath it.
   protected wood(reach: number, open: (x: number, z: number) => boolean) {
-    const b = new Builder(`${this.nation}-wood-${reach}`), step = 4.6;
+    const b = new Builder(`${this.nation}-wood-${reach}${this.seed}`), step = 4.6;
     for (let gx = -reach; gx < reach; gx += step) for (let gz = -reach; gz < reach; gz += step) {
       const x = gx + b.random(0, step * 0.8), z = gz + b.random(0, step * 0.8), far = Math.hypot(x, z);
       if (far > reach || open(x, z)) continue;
@@ -58,12 +58,13 @@ export abstract class Woodland extends Village {
     this.put(b.build(), 0, 0, 0);
   }
 
-  // A thicket taller than you are, all round an ellipse, but not where `open`
-  // says: what hides the place from anyone going by.
-  protected thicket(rx: number, rz: number, mid: number, open: (x: number, z: number) => boolean) {
-    const b = new Builder(`${this.nation}-thicket-${rx}`), n = Math.round((rx + rz) * Math.PI / 1.9);
-    for (let i = 0; i < n; i++) {
-      const a = i / n * Math.PI * 2, out = 1 + b.random(-0.035, 0.035), x = Math.sin(a) * rx * out, z = mid + Math.cos(a) * rz * out;
+  // A thicket taller than you are, all round at `edge` metres from the middle at
+  // each angle from +z, but not where `open` says: what hides the place from
+  // anyone going by.
+  protected thicket(edge: (angle: number) => number, open: (x: number, z: number) => boolean) {
+    const b = new Builder(`${this.nation}-thicket-${edge(0).toFixed(1)}${this.seed}`);
+    for (let a = 0, i = 0; a < Math.PI * 2 - 0.02; a += 1.9 / edge(a), i++) {
+      const out = edge(a) * (1 + b.random(-0.035, 0.035)), x = Math.sin(a) * out, z = Math.cos(a) * out;
       if (open(x, z)) continue;
       const r = b.random(1.1, 1.7), h = b.random(1.1, 1.6);
       b.rock(x, h * 0.65, z, r, h, r, BRAMBLE[i % 4], 0.16, 1).rock(x + b.random(-1, 1), h * 0.45, z + b.random(-1, 1), r * 0.7, h * 0.7, r * 0.7, BRAMBLE[(i + 1) % 4], 0.2, 1);

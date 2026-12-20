@@ -189,7 +189,7 @@ export class BrennoiHomestead extends Woodland {
     if (two) charcoalMound(b, MOUND.x, MOUND.z, 1.8);
     this.wood(out, (x, z) => near(x, z, 0, 2, 10.5) || near(x, z, first[0], first[1], 6.2) || near(x, z, second[0], second[1], two ? 6.2 : 3) || near(x, z, 12, 5.8, 4.5)
       || near(x, z, -11.5, 1.5, 6) || (two && near(x, z, MOUND.x, MOUND.z, 5)) || near(x, z, -5, 15.5, 3.2) || near(x, z, 5.4, 14.8, 3.2) || fromPath(x, z, RIDE) < 2.6);
-    this.thicket(out - 5, out - 5, 0, (x, z) => fromPath(x, z, RIDE) < 3.5);
+    this.thicket(() => out - 5, (x, z) => fromPath(x, z, RIDE) < 3.5);
     this.put(b.build(), 0, 0, 0);
     this.hum(hives.map(([x, z]): Point => [x, 0.6, z + 0.3]), 7);
 

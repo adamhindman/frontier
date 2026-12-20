@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { AurenniVillage } from './aurenniVillage';
 import { HarganVillage } from './harganVillage';
+import { TRADES, everything, planBrennoi, within, type BrennoiPlan } from './brennoiPlan';
 import { BrennoiVillage } from './brennoiVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead } from './homesteads';
 import { LethmariVillage } from './lethmariVillage';
-import type { Village } from './village';
+import { fromPath, type Village } from './village';
 import type { Waterside } from './waterside';
 
 // Smoke's puffs are painted on a canvas, which there isn't one of here.
@@ -25,7 +26,7 @@ const PLACES: Record<string, () => Village> = {
   'the Lethmari village': () => new LethmariVillage(material),
   'two Lethmari families’ home': () => new LethmariHomestead(material, 2),
   'one Lethmari family’s home': () => new LethmariHomestead(material, 1),
-  'the Brennoi village': () => new BrennoiVillage(material),
+  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Brennoi village ${seed}`, () => new BrennoiVillage(material, seed)])),
   'two Brennoi families’ home': () => new BrennoiHomestead(material, 2),
   'one Brennoi family’s home': () => new BrennoiHomestead(material, 1),
 };
@@ -43,19 +44,54 @@ function stroll(village: Village, from: [number, number], points: [number, numbe
   return { x, y, z };
 }
 
-describe('the Brennoi village', () => {
-  let village: Village;
-  beforeAll(() => { village = new BrennoiVillage(material); });
+// Seeds that between them have every layout, way in, bell-frame and trade, with and without a loft.
+const BRENNOI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
-  it('can be come into through the fallen trunk', () => {
-    const { z } = stroll(village, [3.2, 47], [[3, 40], [3, 27]]);
-    expect(z).toBeLessThan(27.2);
+describe('Brennoi villages', () => {
+  it('come in every sort there is', () => {
+    const plans = BRENNOI.map(planBrennoi), sorts = (of: (p: BrennoiPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
+    expect(sorts(p => [p.layout])).toBe(3);
+    expect(sorts(p => [p.way])).toBe(3);
+    expect(sorts(p => [p.frame])).toBe(4);
+    expect(sorts(p => [p.oak.loft])).toBe(2);
+    expect(sorts(p => p.trades.map(t => t.kind))).toBe(Object.keys(TRADES).length);
+    expect(sorts(p => [p.houses.length])).toBeGreaterThan(3);
   });
 
-  it('has a stair up its oak that you can climb to the loft', () => {
-    const round = Array.from({ length: 60 }, (_, i): [number, number] => { const a = 0.8 + i * 0.1; return [7 + Math.sin(a) * 3, -6 + Math.cos(a) * 3]; });
-    expect(stroll(village, [10, -1], round).y).toBeCloseTo(7.4);
+  it('are the same for the same seed', () => {
+    expect(JSON.stringify(planBrennoi('7'))).toBe(JSON.stringify(planBrennoi('7')));
   });
+
+  it('can be laid out from any seed, with nothing on top of anything else or across a path', () => {
+    for (let i = 0; i < 150; i++) {
+      const p = planBrennoi(`any ${i}`), things = everything(p);
+      expect(p.houses.length).toBeGreaterThanOrEqual(4);
+      expect(p.trades.length).toBeGreaterThanOrEqual(2);
+      things.forEach((a, k) => things.slice(k + 1).forEach(b => {
+        if ((a === p.oak && b === p.swing)) return; // it hangs from it
+        expect(Math.hypot(a.x - b.x, a.z - b.z), `seed ${i}`).toBeGreaterThan(a.walk + b.walk);
+      }));
+      for (const s of things) for (const path of p.paths) expect(fromPath(s.x, s.z, path), `seed ${i}`).toBeGreaterThan(s.walk - 0.8);
+      for (const h of [p.chief, ...p.houses]) expect(fromPath(h.x, h.z, [within(p.gate, 0, -6), within(p.gate, 0, -20)]), `a house blocks the way in, seed ${i}`).toBeGreaterThan(4.5);
+    }
+  }, 30000);
+
+  it.each(BRENNOI)('can be walked into and all round: %s', seed => {
+    const village = new BrennoiVillage(material, seed), { paths } = village.plan;
+    for (const path of paths) {
+      const points = path.map(({ x, z }): [number, number] => [x, z]), end = points[points.length - 1], at = stroll(village, points[0], points.slice(1));
+      expect(Math.hypot(at.x - end[0], at.z - end[1]), `stopped at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`).toBeLessThan(0.1);
+    }
+  });
+
+  it('have a stair up the oak that you can climb to the loft, if there is one', () => {
+    for (const seed of BRENNOI) {
+      const village = new BrennoiVillage(material, seed), { oak } = village.plan;
+      if (!oak.loft) continue;
+      const round = (a: number, r: number): [number, number] => { const { x, z } = within(oak, Math.sin(a) * r, Math.cos(a) * r); return [x, z]; };
+      expect(stroll(village, round(0.6, 6), Array.from({ length: 60 }, (_, i) => round(0.8 + i * 0.1, 3))).y, seed).toBeCloseTo(7.4);
+    }
+  }, 30000); // it builds a dozen villages
 });
 
 describe.each(Object.keys(PLACES))('%s', name => {
@@ -104,7 +140,7 @@ describe('a homestead', () => {
       const reach = Math.max(...build().people.map(v => Math.hypot(v.home.x, v.home.z)));
       if (name.includes('village')) expect(reach, name).toBeGreaterThan(25); else expect(reach, name).toBeLessThan(16);
     }
-  });
+  }, 30000); // it builds every place there is
 });
 
 describe('the Hargan village', () => {

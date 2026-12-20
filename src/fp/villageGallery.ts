@@ -1,9 +1,11 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
 // parameters: nation=aurenni|hargan|lethmari|brennoi, size=village|two|one, view=foot|above,
-// hour=23, x, z, turn and tilt (radians), zoom, t (seconds to let pass first).
+// hour=23, x, z, turn and tilt (radians), zoom, t (seconds to let pass first), and
+// seed=1, 2, 3… for which village of the nation, where they differ.
 
 import * as THREE from 'three';
 import { AurenniVillage } from './aurenniVillage';
+import { GATE_LONG, within } from './brennoiPlan';
 import { BrennoiVillage } from './brennoiVillage';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
 import { HarganVillage } from './harganVillage';
@@ -34,8 +36,10 @@ const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
   lethmari: { whole: () => new LethmariVillage(material), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
-  brennoi: { whole: () => new BrennoiVillage(material), small: (n: Families) => new BrennoiHomestead(material, n), start: [3.4, 47] },
+  brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
 };
+const VARIES = ['brennoi']; // nations whose villages differ, so far
+let which = number('seed', 1);
 const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
 type Size = keyof typeof SIZES;
@@ -50,16 +54,27 @@ function visit(to: Where, how: Size) {
   scene.add(village.group);
   meadow.visible = !(village instanceof Waterside);
   stand(...(how === 'village' ? start : [1.5, 25]) as [number, number]);
+  foot.turn = 0; foot.tilt = -0.02; above.tilt = overlook();
+  if (village instanceof BrennoiVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, GATE_LONG / 2 + 7); stand(x, z); foot.turn = gate.facing; }
+}
+const varies = () => size === 'village' && VARIES.includes(where);
+// Goes to another village of the same nation, and forgets this one, as there's no end of them.
+function another(by: number) {
+  if (!varies() || which + by < 1) return;
+  village.group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+  built.delete(`${where} ${size}`);
+  which += by;
+  visit(where, size);
 }
 const stand = (x: number, z: number) => feet.set(x, village.groundAt(x, z), z);
+const foot = { turn: 0, tilt: 0 }, above = { turn: 0.35, tilt: 0, zoom: number('zoom', 1) }, overlook = () => village instanceof Woodland ? 0.85 : 0.42; // steeper, to see in between trees
 const asked = params.get('size') ?? '', nation = params.get('nation') ?? '';
 visit(nation in VILLAGES ? nation as Where : 'aurenni', asked in SIZES ? asked as Size : 'village');
 stand(number('x', feet.x), number('z', feet.z));
 
 let view = params.get('view') ?? 'foot', hour = number('hour', 10.5);
-const foot = { turn: 0, tilt: -0.02 }, overlook = () => village instanceof Woodland ? 0.85 : 0.42; // steeper, to see in between trees
-const above = { turn: 0.35, tilt: overlook(), zoom: number('zoom', 1) };
-Object.assign(view === 'foot' ? foot : above, { turn: number('turn', view === 'foot' ? 0 : 0.35), tilt: number('tilt', view === 'foot' ? -0.02 : overlook()) });
+const looking = view === 'foot' ? foot : above;
+Object.assign(looking, { turn: number('turn', looking.turn), tilt: number('tilt', looking.tilt) });
 
 const fit = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; };
 fit();
@@ -79,7 +94,7 @@ const choice = (names: [string, string][], current: () => string, pick: (key: st
   };
   show();
 };
-const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); foot.turn = 0; foot.tilt = -0.02; above.tilt = overlook(); } };
+const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); showSteps(); } };
 const space = () => bar.append(Object.assign(document.createElement('span'), { className: 'gap' }));
 choice(Object.keys(VILLAGES).map((key): [string, string] => [key, NATIONS[key as Where].name]), () => where, key => go(key as Where, size));
 space();
@@ -88,6 +103,19 @@ space();
 choice([['foot', 'on foot'], ['above', 'from above']], () => view, key => { view = key; });
 space();
 choice([['10.5', 'morning'], ['17.6', 'evening'], ['23', 'night']], () => String(hour), key => { hour = Number(key); });
+space();
+const steps = [-1, 1].map(by => {
+  const el = document.createElement('button');
+  el.onclick = () => { another(by); showSteps(); el.blur(); };
+  bar.append(el);
+  return el;
+});
+const showSteps = () => {
+  steps.forEach(el => { el.style.display = varies() ? '' : 'none'; });
+  steps[0].textContent = '‹'; steps[0].disabled = which === 1;
+  steps[1].textContent = `village ${which}: another ›`;
+};
+showSteps();
 
 const canvas = renderer.domElement, held = new Set<string>();
 let dragging = false;

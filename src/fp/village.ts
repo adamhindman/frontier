@@ -65,8 +65,9 @@ export abstract class Village {
   private scratch = new Float32Array(POSE_SIZE);
   private placed = 0;
 
-  constructor(protected readonly material: THREE.Material, readonly nation: NationId) {
-    this.rand = randomFrom(`${nation} village`);
+  // `seed` tells one village of a nation from another.
+  constructor(protected readonly material: THREE.Material, readonly nation: NationId, readonly seed = '') {
+    this.rand = randomFrom(`${nation} village${seed}`);
   }
 
   groundAt(_x: number, _z: number): number { return 0; }
