@@ -7,12 +7,17 @@ export const ITEMS = {
   cartridges: { name: 'Cartridges', note: 'Powder and ball, twisted up in paper. One to a shot.' },
   meat: { name: 'Meat', note: 'Raw, from what you’ve hunted.' },
   cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire.' },
-  pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up.' },
+  pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up. Sit down in camp to make something of them.' },
+  hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.' },
+  boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.' },
+  trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.' },
+  bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all.' },
+  coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.' },
 } as const;
 export type Item = keyof typeof ITEMS;
 
 export type InventorySave = Partial<Record<Item, number>>;
-export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 999 }; // plenty, for now
+export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 999 /* plenty, for now */, cooked: 6 };
 
 export class Inventory {
   private counts: InventorySave;

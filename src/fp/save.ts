@@ -1,6 +1,7 @@
 // A single autosave. Saving any world
 // replaces whatever was saved before, so there is only ever one game to resume.
 
+import type { WorkshopSave } from './crafting';
 import type { ExpeditionSave } from './expedition';
 import type { InventorySave } from './inventory';
 import type { JourneySave } from './journey';
@@ -25,6 +26,7 @@ export interface FirstPersonSave {
   sketch?: SketchSave;   // absent in saves from before the sketch map
   renown?: RenownSave;   // absent in saves from before renown
   inventory?: InventorySave; // absent in saves from before there was a pack: you get your starting gear
+  workshop?: WorkshopSave;   // absent in saves from before there was anything to make
 }
 
 function read(): FirstPersonSave | null {

@@ -5,16 +5,18 @@
 import { BIOMES, type Biome } from '../biomes';
 import { afterSteak, hungerStage, Stomach, type StomachNoise } from '../hunger';
 import {
-  createStats, updateStats, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
+  createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
   CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, isBedtime, restUntilDawnDays,
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
-import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, type WeatherEvent } from '../weather';
+import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
+import { PROJECTS, type ProjectId, type Workshop } from './crafting';
 import { HARVEST, type Carcass } from './harvest';
+import { ITEMS } from './inventory';
 import type { Terrain } from './terrain';
 
 // Real seconds per game day. playerStats.ts counts 120; on foot that would put
@@ -28,9 +30,11 @@ const REST_PACE = 0.35;
 const CANOE_SECONDS = 10; // real seconds for a whole canoe
 const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking a mile and a half
 const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour it takes
+export const CRAFT_PACE = 2; // how many times faster the day goes by while you sit making something
 const TOO_TIRED = 10;     // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
+const FIRE_NOT_ENOUGH = 'On a night like this a fire isn’t enough without furs to wear or sleep in.';
 export const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
 const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
@@ -64,9 +68,14 @@ export interface Ashes { x: number; y: number; turned?: number }
 const MOST_ASHES = 100;      // the oldest are forgotten after this many
 const RELIGHT = 0.5;         // tiles, 3 m: a new fire this near where an old one burned is built in its place
 
-// Where your bedroll and pack are laid out, in tiles. heading is the way the
-// bed's head end points, as the player's yaw. See campSite.ts.
-export interface CampLayout { x: number; y: number; heading: number; packX: number; packY: number; packFacing: number }
+// Where your bedroll, pack and seat are laid out, in tiles. heading is the way
+// the bed's head end points, as the player's yaw. See campSite.ts.
+export interface CampLayout {
+  x: number; y: number; heading: number; packX: number; packY: number; packFacing: number;
+  seat?: CampSeat; // absent in saves from before there were seats, or if there was no room
+}
+// Somewhere to sit and work. facing is your yaw when you sit on it.
+export interface CampSeat { x: number; y: number; facing: number; kind: 'log' | 'stone' }
 export interface Camp extends CampLayout {
   fire: { x: number; y: number } | null; // the fire it was made with, lit or not
   made: boolean;                         // false while you're still at it
@@ -106,6 +115,7 @@ export class Expedition {
   private actionOrigin = { x: 0, y: 0 };
   private building: Canoe | null = null;
   private harvesting: Carcass | null = null;
+  private making: { id: ProjectId; workshop: Workshop } | null = null;
   private stomach: Stomach;
 
   // Trees standing within reach of (x, y), for building a canoe. Set by the
@@ -114,6 +124,12 @@ export class Expedition {
   // Whether you stand on stonework here, such as a ford, dry above any water.
   dryFooting: ((x: number, y: number) => boolean) | null = null;
 
+  // How much warmer your clothes make the air feel, in °F, and your bedding too
+  // if you're asleep in camp. Set by the game, which has your pack.
+  insulation: ((sleepingInCamp: boolean) => number) | null = null;
+
+  // Called when you've finished making something, or run out of what it's made of.
+  onWorkStopped: ((id: ProjectId, why: 'done' | 'short') => void) | null = null;
   // Called when your stomach makes itself heard.
   onStomach: ((noise: StomachNoise) => void) | null = null;
   // Called when an animal has been harvested.
@@ -161,7 +177,7 @@ export class Expedition {
     // On stones over water, you go as on the land around.
     if (sample.wet > 0 && this.dryFooting?.(x, y)) sample = { ...sample, wet: -0.01, elev: Math.max(sample.elev, 0.28) };
     const biome = this.terrain.biomeOf(sample);
-    const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1);
+    const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1) + seasonTemp(this.stats.daysTraveled);
     const event = this.weatherOverride ?? this.weatherSystem.getCurrentEvent(this.stats.daysTraveled);
     const weather = resolveWeatherForTemp(event, tempF);
     return { sample, biome, tempF, weather, effects: getWeatherEffects(weather), byFire: this.isByFire(x, y) };
@@ -468,7 +484,34 @@ export class Expedition {
     return null;
   }
 
+  // ── Making things (crafting.ts) ──
+
+  // Why you can't sit and work here, or null. Firelight or your lantern will do after dark.
+  craftRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    const unfit = this.unfitToWork(x, y);
+    if (unfit) return unfit;
+    return isDaylight(this.stats.daysTraveled) || this.stats.worklightOn || this.isByFire(x, y) ? null
+      : `It’s too dark to work. Light a fire${this.stats.worklightLantern > 0 ? ' or your lantern' : ''}.`;
+  }
+
+  // Begins something, or takes it up again. The clock runs CRAFT_PACE times faster until you stop.
+  startCraft(x: number, y: number, id: ProjectId, workshop: Workshop): string | null {
+    const refusal = this.craftRefusal(x, y) ?? (workshop.isShort(id) ? 'You don’t have the pelts for it.' : null);
+    if (refusal) return refusal;
+    this.begin(x, y, {
+      id: 'craft', label: ITEMS[id].name,
+      durationDays: PROJECTS[id].hours / 24, progressDays: workshop.progress(id).hours / 24,
+    });
+    this.making = { id, workshop };
+    return null;
+  }
+
+  // What you're making now, if anything.
+  get craft(): ProjectId | null { return this.making?.id ?? null; }
+
   cancelAction() {
+    this.making = null; // the work done is kept as it's done
     const work = this.stats.activeAction;
     if (work?.id === 'harvest' && this.harvesting) this.harvesting.harvested = Math.min(1, work.progressDays / work.durationDays);
     this.harvesting = null;
@@ -502,8 +545,11 @@ export class Expedition {
   }
 
   private tooColdToSleep(x: number, y: number): string | null {
-    return this.stats.warmth < FREEZING_WARMTH_THRESHOLD && !this.isByFire(x, y)
-      ? 'Too cold to sleep. Build a fire first.' : null;
+    if (this.stats.warmth >= FREEZING_WARMTH_THRESHOLD) return null;
+    if (!this.isByFire(x, y)) return 'Too cold to sleep. Build a fire first.';
+    // Even by one, on the coldest nights.
+    const felt = this.conditions(x, y).tempF + (this.insulation?.(this.isInCamp(x, y)) ?? 0);
+    return fireWarmth(felt) < FREEZING_WARMTH_THRESHOLD ? `Too cold to sleep. ${FIRE_NOT_ENOUGH}` : null;
   }
 
   // ── Simulation step ──
@@ -522,12 +568,17 @@ export class Expedition {
 
     if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
       this.cancelAction();
-      messages.push('Too cold to sleep. You wake up freezing.');
+      messages.push(this.isByFire(x, y) ? `You wake up freezing. ${FIRE_NOT_ENOUGH}` : 'Too cold to sleep. You wake up freezing.');
     }
     const unfit = stats.activeAction?.id === 'build_canoe' || stats.activeAction?.id === 'harvest' ? this.unfitToWork(x, y) : null;
     if (unfit) {
       this.cancelAction();
       messages.push(unfit.replace(' to work.', ' to keep working.'));
+    }
+    const unlit = stats.activeAction?.id === 'craft' ? this.craftRefusal(x, y) : null;
+    if (unlit) {
+      this.cancelAction();
+      messages.push(unlit.replace(' to work.', ' to keep working.'));
     }
 
     const here = this.conditions(x, y);
@@ -540,20 +591,25 @@ export class Expedition {
     const startDays = stats.daysTraveled;
     // updateStats() converts real time using its own day length, except while
     // resting, when it sets its own pace, and building a canoe or harvesting,
-    // when the day speeds by.
+    // when the day speeds by. Making things hurries it a little.
     const harvest = before?.id === 'harvest' && this.harvesting ? HARVEST[this.harvesting.kind] : null;
     const ruleDelta = before?.id === 'rest' ? dt * REST_PACE
       : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
-      : dt * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
+      : dt * (before?.id === 'craft' ? CRAFT_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     updateStats(
-      stats, ruleDelta, tilesMoved, biome, here.tempF, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
+      stats, ruleDelta, tilesMoved, biome, here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0), here.byFire ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe,
     );
 
     const days = stats.daysTraveled - startDays;
     if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
     if (harvest) stats.energy = Math.max(0, stats.energy - days * 24 * HARVEST_ENERGY);
+    if (before?.id === 'craft' && this.making) {
+      const { id, workshop } = this.making, stopped = workshop.work(id, days * 24);
+      before.progressDays = workshop.progress(id).hours / 24;
+      if (stopped) { this.cancelAction(); this.onWorkStopped?.(id, stopped); }
+    }
     const noise = this.stomach.update(stats.hunger, days, dt, stats.activeAction?.id === 'rest');
     if (noise) this.onStomach?.(noise);
     this.burn(days);

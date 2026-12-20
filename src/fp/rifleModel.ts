@@ -2,14 +2,13 @@
 // with brass fittings. Metres, pointing along -z, the bore on the axis, and
 // the origin under your eye when you look along the sights.
 //
-// It's nearer than the world's camera can draw, so it's on a layer of its own
-// and drawn over the finished view by a second camera (draw()).
+// It's nearer than the world's camera can draw: see nearView.ts.
 
 import * as THREE from 'three';
 import { Builder, type Point } from './modelBuilder';
+import { bringNear } from './nearView';
 import type { Rifle } from './rifle';
 
-const LAYER = 1;
 const SIGHT = 0.027;          // the line of the sights above the bore
 const MUZZLE = -1.2, BREECH = -0.2, LOCK = -0.21;
 const WOOD = '#8a5228', IRON = '#5c5f64', DARK = '#33353a', BRASS = '#c39a48', FLINT = '#8d8578';
@@ -106,7 +105,6 @@ export class RifleView {
   private upward = new Trail();
   readonly group = new THREE.Group(); // where your eye is
   private model = new THREE.Group();
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.02, 5);
   // Your lantern is far too near to light it truly, so this stands in for it.
   private lamp = new THREE.PointLight('#fff', 0, 6, 1);
 
@@ -117,14 +115,7 @@ export class RifleView {
     this.model.add(new THREE.Mesh(wood, material(12, '#1c1712')), new THREE.Mesh(metal, material(45, '#8a8a8a')));
     this.lamp.position.set(-0.3, 0.35, -0.2);
     this.group.add(this.model, this.lamp);
-    this.group.traverse(o => { o.layers.set(LAYER); (o as THREE.Mesh).frustumCulled = false; });
-    this.camera.layers.set(LAYER);
-    this.camera.matrixAutoUpdate = false;
-  }
-
-  // The world's lights shine on it too, all but those you carry.
-  lightWith(scene: THREE.Scene, ...carried: THREE.Light[]) {
-    scene.traverse(o => { if ((o as THREE.Light).isLight && !carried.includes(o as THREE.Light)) o.layers.enable(LAYER); });
+    bringNear(this.group);
   }
 
   // Every frame, once the camera's in place. color and lit: the light of your
@@ -152,21 +143,4 @@ export class RifleView {
   private spot(x: number, y: number, z: number) { return this.model.localToWorld(new THREE.Vector3(x, y, z)); }
   get muzzle() { return this.spot(0, 0, MUZZLE - 0.02); }
   get pan() { return this.spot(0.03, 0.02, LOCK - 0.015); }
-
-  // Draws it over what `camera` has just drawn of the scene.
-  draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-    if (!this.group.visible) return;
-    this.camera.fov = camera.fov; this.camera.aspect = camera.aspect;
-    this.camera.updateProjectionMatrix();
-    this.camera.matrix.copy(camera.matrixWorld);
-    this.camera.updateMatrixWorld(true);
-    const { background, matrixWorldAutoUpdate } = scene;
-    scene.background = null;
-    scene.matrixWorldAutoUpdate = false;
-    renderer.autoClear = false;
-    renderer.clearDepth();
-    renderer.render(scene, this.camera);
-    renderer.autoClear = true;
-    Object.assign(scene, { background, matrixWorldAutoUpdate });
-  }
 }

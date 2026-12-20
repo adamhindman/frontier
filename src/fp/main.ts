@@ -9,7 +9,8 @@
 // every ruins built as that). near=road starts on a good stretch of the nearest
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
 // near=bridge, causeway or stones starts before the nearest of those on a road.
-// day=100 starts that many days in (100 is early summer, for fireflies).
+// day=16 starts that many days in (16 is early summer, for fireflies; 52 the
+// depth of winter).
 // near=herd (or herd:horse, deer, moose, bison, sheep, goat, wolf, rabbit)
 // starts `away` (120, or 40 for rabbits) metres south of the nearest herd or
 // warren, facing it. near=birds (or
@@ -17,6 +18,8 @@
 // rifle starts with it in your hands. kill lays the nearest animal dead just in
 // front of you, to harvest; with near=herd:bison, say, a bison. meat=5 puts
 // that much in your pack, to cook, and cooked=3 that much ready to eat.
+// pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll and
+// coat. camp makes camp as you start.
 // hungry=30 starts you that many hours from your last full meal (see hunger.ts).
 // To see every landmark, open landmarks.html.
 
@@ -38,7 +41,7 @@ import { Environment, createGroundMaterial, createWaterMaterial, currentUniform 
 import { Expedition, type Campfire, type Canoe } from './expedition';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
-import { CampModel } from './campModel';
+import { CampModel, SEAT_HEIGHT } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
@@ -63,7 +66,7 @@ import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
 import { Gait, gaitTuning, exertion } from './gait';
-import { Body } from './body';
+import { WalkingStick } from './walkingStick';
 import { Footprints } from './footprints';
 import { Sketch, bearings, isLookout } from './sketch';
 import { SketchMap } from './mapView';
@@ -78,7 +81,10 @@ import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
 import { BIRDS, Flocks, flockIn } from './birds';
 import { Birds } from './birdModels';
-import { Inventory, STARTING_GEAR } from './inventory';
+import { Inventory, ITEMS, STARTING_GEAR } from './inventory';
+import { insulation, PROJECT_IDS, PROJECTS, Workshop, type ProjectId } from './crafting';
+import { NearView } from './nearView';
+import { WorkView } from './workView';
 import { Rifle, rifleTuning } from './rifle';
 import { RifleView } from './rifleModel';
 import { Gunsmoke } from './gunsmoke';
@@ -209,7 +215,9 @@ const sketch = new Sketch(save?.sketch);
 const renown = new Renown(save?.renown);
 const inventory = new Inventory(save?.inventory);
 inventory.add('cartridges', Math.max(0, STARTING_GEAR.cartridges! - inventory.count('cartridges'))); // for now, filled up each time you load the game
-for (const item of ['meat', 'cooked'] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
+for (const item of ['meat', 'cooked', 'pelts', ...PROJECT_IDS] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
+const workshop = new Workshop(inventory, save?.workshop);
+expedition.insulation = sleepingInCamp => insulation(item => inventory.has(item), sleepingInCamp);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
@@ -408,8 +416,8 @@ const paddler = Object.assign(new Paddling(), { afloat: false });
 const velocity = { x: 0, y: 0 }; // metres per second, east and south
 const drift = { x: 0, y: 0 };    // and what a river's current adds to it when you're wading or swimming
 const gait = new Gait();
-const body = new Body();
-scene.add(body.group);
+const stick = new WalkingStick();
+scene.add(stick.group);
 const footprints = new Footprints();
 scene.add(footprints.mesh);
 
@@ -496,12 +504,13 @@ addEventListener('keydown', e => {
   if (!e.repeat && e.code === 'KeyP') setPaused(!paused);
   else if (!e.repeat && e.code === 'Escape') {
     if (performance.now() - freedAt < 300) return; // it has freed the mouse and paused already
-    if (!paused && expedition.action) expedition.cancelAction();
+    if (!paused && seated) standUp();
+    else if (!paused && expedition.action) expedition.cancelAction();
     else setPaused(!paused);
   }
   if (isPaused()) return;
   // Trying to walk gets you up.
-  if (!e.repeat && isResting() && WALK_KEYS.has(e.code)) expedition.cancelAction();
+  if (!e.repeat && WALK_KEYS.has(e.code)) { if (seated) standUp(); else if (isResting()) expedition.cancelAction(); }
   if (!e.repeat) act(e.code);
   keys.add(e.code);
 });
@@ -524,13 +533,12 @@ function act(code: string) {
   if (code === 'Digit1') { handleRifle(); return; }
   if (code === 'KeyX') { crouch(); return; }
   if (code === 'KeyE') { eat(); return; }
-  const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
+  const id = { KeyC: 'build_campfire', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
   if (expedition.action?.id === id) { expedition.cancelAction(); return; }
   const { x, y } = player;
   let refusal: string | null = null;
-  if (code === 'KeyR') refusal = turnIn();
   if (code === 'KeyC') refusal = makeCamp();
   if (code === 'KeyB') {
     // Built, or set down, just ahead and lying across your way, so you stand at its side.
@@ -576,7 +584,7 @@ function mustStand(): string | null {
   return null;
 }
 function crouch() {
-  if (player.fly || isHelpless() || bed) return;
+  if (player.fly || isHelpless() || bed || seated) return;
   const refusal = crouching ? null : mustStand();
   if (refusal) hud.say(refusal); else crouching = !crouching;
 }
@@ -586,7 +594,7 @@ function myPresence(weather: WeatherEvent) {
   const paddling = paddler.afloat;
   return presence({
     speed: isHelpless() ? 0 : paddling ? paddleEffort * settings.walkSpeed * 0.6 : Math.hypot(velocity.x, velocity.y),
-    walk: settings.walkSpeed, running: runningNow, low: bed ? 1 : low, ground: groundUnderfoot(), cover,
+    walk: settings.walkSpeed, running: runningNow, low: bed || seated ? 1 : low, ground: groundUnderfoot(), cover,
     dark: THREE.MathUtils.clamp((1 - env.daylight) / 0.7, 0, 1), lamp: expedition.stats.worklightOn, weather,
     water: Math.max(heard.river, heard.rapids, heard.surf),
   });
@@ -602,8 +610,9 @@ herds.sight = (x, y, z) => {
 
 // --- The rifle ---
 const rifle = new Rifle(inventory), rifleView = new RifleView(), smoke = new Gunsmoke();
-scene.add(rifleView.group, smoke.mesh);
-rifleView.lightWith(scene, lantern);
+const workView = new WorkView(), nearView = new NearView();
+scene.add(rifleView.group, workView.group, smoke.mesh);
+nearView.lightWith(scene, lantern);
 if (params.has('rifle')) rifle.toggle();
 const RIFLE_RANGE = 350, EARSHOT = 300; // metres: how far a ball carries, and the bang puts animals to flight
 const WADING = 0.6;                     // metres of water you can still shoot from
@@ -616,7 +625,7 @@ function handsFull(): string | null {
   if (player.fly) return 'Land first (F).';
   if (expedition.hasCanoe) return 'You need both hands for the canoe.';
   if (climb || (!onStone(player.x, player.y) && s.wet > 0 && (s.waterLevel - s.height) * settings.verticalScale > WADING)) return 'You can’t use the rifle in deep water.';
-  return expedition.action || isHelpless() || bed ? 'Your hands are busy.' : null;
+  return expedition.action || isHelpless() || bed || seated ? 'Your hands are busy.' : null;
 }
 
 // Brings it out, or puts it away.
@@ -759,7 +768,7 @@ function makeCamp(): string | null {
   const isClear = (px: number, pz: number) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
     && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r);
   const before = lit?.layout;
-  if (before && isClear(before.packX * m, before.packY * m) && [-0.9, 0, 0.9].every(along => {
+  if (before?.seat && isClear(before.seat.x * m, before.seat.y * m) && isClear(before.packX * m, before.packY * m) && [-0.9, 0, 0.9].every(along => {
     const p = spotOn(before.x * m, before.y * m, before.heading, 0, along);
     return isClear(p.x, p.z);
   })) return expedition.startCamp(x, y, fx, fy, before);
@@ -767,13 +776,85 @@ function makeCamp(): string | null {
   if (!spot) return 'There’s no room here to lay out your bedroll. Find flatter, more open ground.';
   const said = expedition.startCamp(x, y, fx, fy, {
     x: spot.x / m, y: spot.z / m, heading: spot.heading, packX: spot.packX / m, packY: spot.packZ / m, packFacing: spot.packFacing,
+    ...(spot.seat && { seat: { x: spot.seat.x / m, y: spot.seat.z / m, facing: spot.seat.facing, kind: expedition.hasFirewood(x, y) ? 'log' : 'stone' } }),
   });
   if (!said) debris.relay(spot.x / m, spot.z / m, 2 / m); // nothing lies under your bed
   return said;
 }
 
-// Resting. In camp you lie down in your bedroll and your eyes close; elsewhere
-// they just close. You get up from the bed, so that's where you stand.
+// --- Sitting down to make something (crafting.ts) ---
+// You click the seat in camp, sit, and choose what to work on. Only the camera
+// goes to the seat: you get up where you stood. The clock keeps its own pace,
+// and you can look about. Esc or a walking key gets you up.
+const SITTING = { eye: SEAT_HEIGHT + 0.72, down: 1.3, up: 0.8, pitch: -0.3 }; // metres above the ground, seconds, and radians down to your work
+let seated: { eye: THREE.Vector3; yaw: number; from: { yaw: number; pitch: number }; now: 'sitting' | 'choosing' | 'working' | 'rising' } | null = null;
+let satDown = 0; // 0 standing to 1 seated
+let toCamp = params.has('camp') && !expedition.camp; // for testing
+
+// Your bed or seat under the pointer (screen position), if in reach.
+const campUnder = (sx: number, sy: number) => player.fly || seated || bed ? null : campModel.pick(reachFor(sx, sy));
+
+function sitDown() {
+  const seat = expedition.camp?.seat, m = settings.metresPerTile;
+  if (!seat || seated) return;
+  const refusal = expedition.action ? 'Your hands are busy.' : expedition.craftRefusal(player.x, player.y);
+  if (refusal) { hud.say(refusal); return; }
+  const x = seat.x * m, z = seat.y * m;
+  velocity.x = velocity.y = 0;
+  seated = { eye: new THREE.Vector3(x, drawnAt(x, z) + SITTING.eye, z), yaw: seat.facing, from: { yaw, pitch }, now: 'sitting' };
+}
+
+function standUp() {
+  if (!seated || seated.now === 'rising') return;
+  seated.now = 'rising';
+  if (expedition.craft) { expedition.cancelAction(); persist(); }
+}
+
+async function chooseWork() {
+  if (!seated) return;
+  seated.now = 'choosing';
+  const pelts = inventory.count('pelts'), plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  const chosen = await ask({
+    title: 'What will you work on?', cancel: 'Get up',
+    text: [pelts ? `You have ${plural(pelts, 'pelt')}.` : 'You have no pelts. Hunt, and harvest what you kill.'],
+    choices: PROJECT_IDS.map(id => {
+      const { hours: total, uses } = PROJECTS[id], { hours, used } = workshop.progress(id), have = inventory.count(id);
+      return {
+        id, ...ITEMS[id], count: have ? `You have ${have}` : '', share: hours / total, unavailable: workshop.isShort(id),
+        progress: used ? `${Math.floor(hours + 1e-6)} of ${total} hours done` : `${total} hours`,
+        cost: used ? `${used} of ${plural(uses.count, 'pelt')} used` : plural(uses.count, 'pelt'),
+      };
+    }),
+  }) as ProjectId | null;
+  if (!seated || seated.now !== 'choosing') return;
+  const refusal = chosen && expedition.startCraft(player.x, player.y, chosen, workshop);
+  if (refusal) hud.say(refusal);
+  if (chosen && !refusal) seated.now = 'working'; else standUp();
+  syncMouse();
+}
+// Finished, or out of pelts: you choose again, and the list shows why.
+expedition.onWorkStopped = () => { persist(); if (seated) void chooseWork(); };
+
+// Moves the camera between standing and the seat.
+function sit(dt: number) {
+  if (!seated) return;
+  if (seated.now === 'working' && !expedition.craft) seated.now = 'rising';
+  if (seated.now === 'sitting' && (!expedition.camp?.seat || expedition.action || player.fly)) seated.now = 'rising';
+  satDown = Math.min(1, Math.max(0, satDown + (seated.now === 'rising' ? -dt / SITTING.up : dt / SITTING.down)));
+  const share = satDown * satDown * (3 - 2 * satDown);
+  if (seated.now === 'sitting') {
+    const { from } = seated, turned = Math.atan2(Math.sin(seated.yaw - from.yaw), Math.cos(seated.yaw - from.yaw));
+    yaw = from.yaw + turned * share;
+    pitch = from.pitch + (SITTING.pitch - from.pitch) * share;
+    camera.rotation.x = pitch; camera.rotation.y = yaw;
+    if (satDown === 1) void chooseWork();
+  }
+  camera.position.lerp(seated.eye, share);
+  if (satDown === 0) seated = null;
+}
+
+// Resting. You click your bedroll, lie down in it and your eyes close. You get
+// up from the bed, so that's where you stand. Esc or a walking key wakes you.
 const LYING = { eye: 0.42, pitch: 0.62, fromMiddle: 0.72 }; // metres above the bed, radians up, metres towards its head
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const repose = new Repose();
@@ -812,15 +893,11 @@ function comeAshore() {
   persist();
 }
 
-function turnIn(): string | null {
+function turnIn() {
   const { camp } = expedition, m = settings.metresPerTile;
-  if (!camp || !expedition.isInCamp(player.x, player.y)) {
-    const refusal = expedition.startRest(player.x, player.y);
-    if (!refusal) { repose.start(false); velocity.x = velocity.y = 0; }
-    return refusal;
-  }
-  const refusal = expedition.startRest(camp.x, camp.y);
-  if (refusal) return refusal;
+  if (!camp?.made) return;
+  const refusal = expedition.action ? 'Your hands are busy.' : expedition.startRest(camp.x, camp.y);
+  if (refusal) { hud.say(refusal); return; }
   cameFrom.set(player.x * m, player.eye, player.y * m);
   player.x = camp.x; player.y = camp.y;
   player.eye = floorHeight(player.x, player.y).eye;
@@ -829,7 +906,6 @@ function turnIn(): string | null {
   const head = spotOn(camp.x * m, camp.y * m, camp.heading, 0, LYING.fromMiddle);
   bed = { eye: new THREE.Vector3(head.x, drawnAt(head.x, head.z) + LYING.eye, head.z), yaw: camp.heading + Math.PI };
   repose.start(true);
-  return null;
 }
 
 // Moves the camera between standing and lying, and shuts your eyes.
@@ -859,9 +935,13 @@ function settle(dt: number) {
 }
 
 // --- Campfires ---
-// The lit campfire under the pointer (screen position), if in reach.
+// The lit campfire under the pointer (screen position), if in reach. Not while
+// you sit facing it, where a stray click would put it out, nor through your bed.
 function fireAt(sx: number, sy: number) {
-  return player.fly ? null : fires.pick(reachFor(sx, sy));
+  if (player.fly || seated) return null;
+  const ray = reachFor(sx, sy);
+  ray.far = campModel.pick(ray)?.distance ?? ray.far;
+  return fires.pick(ray);
 }
 
 function reachFor(sx: number, sy: number): THREE.Raycaster {
@@ -1349,6 +1429,12 @@ function toggleMouseLook() {
 document.addEventListener('pointerlockchange', () => {
   if (isCaptured() || !wantsCapture()) return;
   freedAt = performance.now();
+  // From your work or your bed, it only gets you up. Browsers want a click before the mouse can be had again.
+  if (seated || isResting()) {
+    if (seated) standUp(); else expedition.cancelAction();
+    hud.say('Click to look around.');
+    return;
+  }
   setPaused(true);
 });
 
@@ -1359,7 +1445,7 @@ const isClickable = (x: number, y: number) => {
   if (steak) return doneness(steak.steak) !== 'raw';
   const stone = stoneUnder(x, y);
   if (stone) return cookRefusal(stone.fire) === null;
-  return fireAt(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
+  return fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
 };
 
 // The reticle: a dot that opens into a ring over anything you can click.
@@ -1407,7 +1493,10 @@ view.addEventListener('pointerup', e => {
     if (steak) { takeSteak(steak); return; }
     if (stone) { cook(stone); return; }
     const again = performance.now() - steakTakenAt < DOUBLE_CLICK;
-    const fire = fireAt(sx, sy), carcass = fire ? null : carcassUnder(sx, sy);
+    const fire = fireAt(sx, sy);
+    const inCamp = fire ? null : campUnder(sx, sy);
+    if (inCamp) { if (inCamp.what === 'seat') sitDown(); else turnIn(); return; }
+    const carcass = fire ? null : carcassUnder(sx, sy);
     const stop = fire || carcass ? null : stopUnder(sx, sy), find = fire || carcass || stop ? null : findUnder(sx, sy);
     if (fire && !again && expedition.douse(fire)) { sound.douse(); persist(); }
     if (carcass) harvest(carcass);
@@ -1551,7 +1640,7 @@ function stepAboard() {
 
 function move(dt: number) {
   // A key still held from before you lay down or went under doesn't move you.
-  const still = isHelpless() || climb !== null;
+  const still = isHelpless() || climb !== null || seated !== null;
   if (!climb && !held('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'KeyD')) justClimbed = false;
   const forward = still || justClimbed ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
   const strafe  = still || justClimbed ? 0 : held('KeyD') - held('KeyA');
@@ -1726,7 +1815,7 @@ function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
-    journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(),
+    journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(), workshop: workshop.toSave(),
   });
 }
 setInterval(() => { if (!isPaused()) persist(); }, AUTOSAVE_SECONDS * 1000);
@@ -1762,6 +1851,8 @@ function updateGrass(wind: number, budgetMs: number) {
   if (camp) {
     for (const along of [-0.8, -0.27, 0.27, 0.8]) bare.push({ ...spotOn(camp.x * m, camp.y * m, camp.heading, 0, along), r: 0.45 });
     bare.push({ x: camp.packX * m, z: camp.packY * m, r: 0.3 });
+    const { seat } = camp;
+    if (seat) for (const along of [-0.45, 0, 0.45]) bare.push({ x: seat.x * m + Math.cos(seat.facing) * along, z: seat.y * m - Math.sin(seat.facing) * along, r: 0.45 });
   }
   grass.update(player.x, player.y, m, settings.verticalScale, budgetMs,
     new THREE.Vector3(player.x * m, player.eye - EYE_HEIGHT, player.y * m), bare, Math.min(1, 0.15 + wind));
@@ -1788,7 +1879,7 @@ function tick(now: number) {
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
   }
 
-  if (crouching && (player.fly || swept || bed || mustStand())) crouching = false;
+  if (crouching && (player.fly || swept || bed || seated || mustStand())) crouching = false;
   low += ((crouching ? 1 : 0) - low) * (1 - Math.exp(-dt * 8));
   if (Math.abs(low - (crouching ? 1 : 0)) < 0.001) low = crouching ? 1 : 0;
   camera.position.set(player.x * settings.metresPerTile, player.eye - CROUCH.drop * low, player.y * settings.metresPerTile);
@@ -1812,6 +1903,7 @@ function tick(now: number) {
     camera.rotation.y += left;
     camera.rotation.x += up + rifle.kick * 0.03;
   }
+  sit(dt);
   settle(dt);
   if (climb) { camera.rotation.x -= climb.stoop * 0.35; camera.rotation.z += climb.stoop * 0.07; }
   {
@@ -1824,9 +1916,11 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) || low > 0.3 ? 'carrying' : 'walking'; // no stick with your hands full, in camp or crouched
+    // No stick with your hands full, in camp or crouched.
+    const inHand = !(player.fly || bed || seated || swept || climb || boat !== 'none' || isSurveying()
+      || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) || low > 0.3);
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
-    if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
+    if (stick.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, inHand)) {
       sound.tap(groundUnderfoot());
     }
   }
@@ -1850,6 +1944,11 @@ function tick(now: number) {
   lantern.intensity = (expedition.stats.worklightOn ? 30 : 0) + (flash > 0.02 ? flash * 220 : 0); // the muzzle's flash lights up what's near
   lantern.color.copy(LANTERN).lerp(MUZZLE_FLASH, flash);
   rifleView.update(dt, camera, rifle, lantern.color, (expedition.stats.worklightOn ? 1 : 0) + flash * 3, step);
+  {
+    const { craft } = expedition, method = craft && PROJECTS[craft].method;
+    const heard = workView.update(dt, camera, method, craft ? workshop.progress(craft).hours / PROJECTS[craft].hours : 0, lantern.color, expedition.stats.worklightOn ? 1 : 0);
+    if (heard && method) sound.work(method);
+  }
 
   const { weather, tempF } = expedition.conditions(player.x, player.y);
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
@@ -1896,7 +1995,12 @@ function tick(now: number) {
   pins.update(journey.places, pinFoot, camera.position, sightRange());
   renderer.info.reset(); // it counts both passes
   renderer.render(scene, camera);
-  rifleView.draw(renderer, scene, camera);
+  if (rifleView.group.visible || workView.group.visible) nearView.draw(renderer, scene, camera);
+  if (toCamp && !isPaused()) { // for testing
+    toCamp = false;
+    const refusal = makeCamp();
+    if (refusal) hud.say(refusal);
+  }
   hud.update(now, {
     rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready', crouching,
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly, paused: isPaused(),

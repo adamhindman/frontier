@@ -3,6 +3,8 @@
 // are looping noise, filtered and swelled; birds and crickets are tones.
 // Browsers start audio only after a click or key, so call start() from one.
 
+import type { Method } from './crafting';
+
 export const soundTuning = { volume: 0.7 };
 
 export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'thump' | 'woof'
@@ -33,7 +35,7 @@ export interface Surroundings {
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 // Rain, the storm wind's moan and thunder, all together.
-const STORM = 0.5;
+const STORM = 0.35;
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -350,6 +352,18 @@ export class Sound {
     this.burst(t + bites * 0.27 + 0.15, 0.16, 'bandpass', 260, 0.4, { Q: 5, attack: 0.03, sweepTo: 520 });
   }
 
+  // A moment of making something. Sewing: the needle pops through the skin, and
+  // the thread is drawn after it.
+  work(method: Method) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    if (method === 'sewing') {
+      this.burst(t, 0.035, 'bandpass', rand(1300, 1700), 0.09, { Q: 1.5 });
+      this.burst(t + 0.06, rand(0.45, 0.6), 'bandpass', rand(2300, 2800), 0.035, { Q: 1.1, attack: 0.16, sweepTo: 4200 });
+    }
+  }
+
   // Raw meat laid on hot stone.
   sear() {
     const ctx = this.ctx;
@@ -657,8 +671,11 @@ export class Sound {
     this.fade('still', s.still * 0.12 * lap, 0.15);
     const swell = Math.max(0, Math.sin(now * 2 * Math.PI / 7)) ** 2;
     this.fade('surf', s.surf * (0.08 + 0.3 * swell), 0.3);
-    this.fade('rain', s.rain * 0.5 * STORM, 1);
-    this.fade('downpour', s.rain * s.rain * 0.4 * STORM, 1);
+    // Rain. Past a steady fall (2/3) it's held back, down to 0.6 at its heaviest,
+    // which is still louder than light rain.
+    const rainLevel = STORM * (1 - 0.4 * Math.max(0, s.rain * 3 - 2));
+    this.fade('rain', s.rain * 0.5 * rainLevel, 1);
+    this.fade('downpour', s.rain * s.rain * 0.4 * rainLevel, 1);
     // In a storm the wind moans, its pitch wandering with the gusts.
     this.fade('howl', s.wind > 0.15 ? (s.wind - 0.15) * 0.25 * STORM * (0.6 + 0.4 * Math.max(0, this.gust)) : 0, 0.8);
     this.beds.get('howl')!.filter.frequency.setTargetAtTime(380 + 160 * Math.sin(now * 0.31) + 120 * this.gust, now, 0.6);
@@ -666,9 +683,9 @@ export class Sound {
     for (let n = Math.floor(s.rain * 80 * dt + Math.random()); n > 0; n--) {
       const at = now + Math.random() * dt;
       if (Math.random() < 0.15) {
-        this.burst(at, rand(0.02, 0.05), 'bandpass', rand(500, 1200), rand(0.04, 0.1) * STORM, { Q: 6, pan: rand(-0.9, 0.9) });
+        this.burst(at, rand(0.02, 0.05), 'bandpass', rand(500, 1200), rand(0.04, 0.1) * rainLevel, { Q: 6, pan: rand(-0.9, 0.9) });
       } else {
-        this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07) * STORM, { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
+        this.burst(at, rand(0.005, 0.025), 'bandpass', rand(1800, 6000), rand(0.02, 0.07) * rainLevel, { Q: rand(4, 10), pan: rand(-0.9, 0.9) });
       }
     }
     // A campfire: flames that swell and settle, a faint hiss, crackles below.

@@ -90,6 +90,17 @@ const WARMTH_RESTORE_PER_DAY_MAX  = 60;
 const WARMTH_COMFORT_F            = 65;
 const WARMTH_HEALTH_DRAIN_PER_DAY = 400;
 
+// A fire makes the air about it feel this much warmer, in °F. On a winter's
+// night that isn't enough by itself.
+const FIRE_HEAT = 35;
+const FIRE_RATE_PER_DAY = 120 * 24; // how fast it warms you, up to fireWarmth: within the hour
+const FIRE_CHILL = 3.5;             // warmth lost for each degree it still falls short of comfort
+
+// The warmth a fire can bring you to, or keep you at, where it feels like this without one.
+export function fireWarmth(feltF: number): number {
+  return Math.min(100, Math.max(0, 100 - FIRE_CHILL * (WARMTH_COMFORT_F - FIRE_HEAT - feltF)));
+}
+
 // --- Wet condition ---
 // Gained by walking 2+ hours in heavy rain (intensity 3) or a thunderstorm, or
 // by standing in water outside a canoe. Subtracts from perceived
@@ -181,14 +192,13 @@ export function updateStats(
 
     // Warmth changes only while the clock is ticking.
     if (warming === 'campfire') {
-      // Fire adds warmth but cold air and weather still drain — severe cold/blizzard overwhelms a campfire
-      const coldFactor = effectiveAmbientTempF < WARMTH_COMFORT_F
-        ? (WARMTH_COMFORT_F - effectiveAmbientTempF) / WARMTH_COMFORT_F
-        : 0;
+      // Quickly up to what the fire can manage, or slowly down to it if the night's too cold for it.
+      const most = fireWarmth(effectiveAmbientTempF);
+      const coldFactor = Math.max(0, WARMTH_COMFORT_F - FIRE_HEAT - effectiveAmbientTempF) / WARMTH_COMFORT_F;
       const drain = gameDays * coldFactor * WARMTH_DRAIN_PER_DAY_MAX * (weatherEffects?.warmthDrainMult ?? 1) * chill;
-      const gain  = gameDays * WARMTH_RESTORE_PER_DAY_MAX * 10; // campfire provides strong boost
-      // A lit fire warms you instantly rather than drifting up — snap straight into the Warm range.
-      stats.warmth = Math.min(90, Math.max(81, Math.max(0, stats.warmth - drain + gain)));
+      stats.warmth = stats.warmth < most
+        ? Math.min(most, stats.warmth + gameDays * FIRE_RATE_PER_DAY)
+        : Math.max(most, stats.warmth - drain);
     } else if (warming === 'shelter') {
       // Shelter blocks all outside cold and warms you instantly — snap straight into the Warm range.
       stats.warmth = Math.min(82, Math.max(81, stats.warmth + gameDays * WARMTH_RESTORE_PER_DAY_MAX * 4));

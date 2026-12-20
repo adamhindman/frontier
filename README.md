@@ -17,8 +17,9 @@ npm test         # run tests
 |---|---|
 | `WASD` | Walk (`Shift` to run) |
 | Drag, or `←` `→` | Look around (`K` to look without dragging) |
-| `C` | Build a fire |
-| `R` | Rest, or sleep after dark |
+| `C` | Make camp: a fire, your bedroll and something to sit on |
+| Click your bedroll | Rest for two hours, or from 6 PM sleep until dawn. `Esc` or walking gets you up |
+| Click the log or stone in camp | Sit down to make something from pelts. `Esc` or walking gets you up |
 | `B` | Build a canoe wherever a few trees stand nearby, pick one up or set it down. Walk into water carrying it to paddle; paddle ashore to get out |
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Eat a cooked steak |
@@ -31,7 +32,7 @@ npm test         # run tests
 
 ## Walking
 
-You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Look down to see your boots. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running leaves you short of breath, more so uphill or through deep water; walking never does. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
+You walk with a stride: your head rises and sways with each step, you take a moment to get going and to stop, and a walking stick swings and taps the ground. Footsteps sound different on grass, leaf litter, sand, snow, rock, ruins, mud and water, and you leave prints in snow, sand and mud. Trees block your way, deep water slows you, and running leaves you short of breath, more so uphill or through deep water; walking never does. All sound is synthesised in the browser; there are no recordings. Head bob and volume are in the Tuning panel.
 
 ## Finding your way
 

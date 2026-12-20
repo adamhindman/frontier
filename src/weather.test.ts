@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  DAYS_PER_SEASON,
   getSeasonLabel,
+  seasonTemp,
   weatherLabel,
   getWeatherEffects,
   resolveWeatherForTemp,
@@ -18,24 +20,41 @@ describe('getSeasonLabel', () => {
   });
 
   it('labels the last day of a month phase before rollover', () => {
-    expect(getSeasonLabel(29)).toBe('Early Spring');
-    expect(getSeasonLabel(30)).toBe('Mid Spring');
+    expect(getSeasonLabel(4)).toBe('Early Spring');
+    expect(getSeasonLabel(5)).toBe('Mid Spring');
   });
 
-  it('rolls over from Late Spring into Summer at day 90', () => {
-    expect(getSeasonLabel(89)).toBe('Late Spring');
-    expect(getSeasonLabel(90)).toBe('Early Summer');
+  it('wraps the year at day 60', () => {
+    expect(getSeasonLabel(59)).toBe('Late Winter');
+    expect(getSeasonLabel(60)).toBe('Early Spring');
   });
 
-  it('wraps the year at day 360', () => {
-    expect(getSeasonLabel(359)).toBe('Late Winter');
-    expect(getSeasonLabel(360)).toBe('Early Spring');
+  it('covers all four seasons across a year, 15 days each', () => {
+    expect(getSeasonLabel(14)).toBe('Late Spring');
+    expect(getSeasonLabel(15)).toBe('Early Summer');
+    expect(getSeasonLabel(30)).toBe('Early Fall');
+    expect(getSeasonLabel(45)).toBe('Early Winter');
+  });
+});
+
+describe('seasonTemp', () => {
+  const at = (day: number, hour: number) => seasonTemp(day + hour / 24);
+
+  it('warms summer, nights most of all, and makes winter bitter', () => {
+    expect(at(22, 12)).toBeCloseTo(10);
+    expect(at(22, 24)).toBeGreaterThan(16);
+    expect(at(37, 12)).toBeCloseTo(-8);
+    expect(at(52, 12)).toBeCloseTo(-40);
+    expect(at(52, 24)).toBeLessThan(-35);
   });
 
-  it('covers all four seasons across a year', () => {
-    expect(getSeasonLabel(90)).toBe('Early Summer');
-    expect(getSeasonLabel(180)).toBe('Early Fall');
-    expect(getSeasonLabel(270)).toBe('Early Winter');
+  it('starts mild, in a first spring that no winter came before', () => {
+    expect(at(0, 9)).toBeGreaterThan(0);
+    expect(at(60, 9)).toBeLessThan(-10); // the next one thaws
+  });
+
+  it('slides from day to day, without a jump', () => {
+    for (let h = 0; h < 130 * 24; h++) expect(Math.abs(seasonTemp((h + 1) / 24) - seasonTemp(h / 24))).toBeLessThan(2);
   });
 });
 
@@ -165,7 +184,7 @@ describe('createWeatherSystem', () => {
         const day = h / 24, e = sys.getCurrentEvent(day);
         if (e.type === 'fog' && e.startDays === day) fogSpells.push(e.durationHours);
         if (h % 24 < 7 || h % 24 >= 19) continue;
-        const s = share[Math.floor(day / 90)];
+        const s = share[Math.floor(day / DAYS_PER_SEASON) % 4];
         s.all++;
         if (e.type === 'clear') s.clear++;
         if (e.type === 'fog') s.fog++;

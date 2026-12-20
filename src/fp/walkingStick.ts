@@ -1,16 +1,11 @@
 // What you see of yourself: a walking stick in your right hand, swung forward
-// and planted every other step, and your legs and boots when you look down.
-// It turns with you but doesn't tilt with your gaze, so the stick reaches the
-// ground and your feet stay under you.
+// and planted every other step. It turns with you but doesn't tilt with your
+// gaze, so it reaches the ground.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const STICK_LENGTH = 1.7; // a hiking staff, nearly your height
 const HAND = new THREE.Vector3(0.34, -0.42, -0.42); // from the eye: right, down, ahead
-const HIP_Y = 0.95, HIP_X = 0.1, FEET_BACK = 0.08; // metres; feet a little behind the eye
-const STRIDE = 0.34;  // how far each foot swings ahead and behind
-const LIFT = 0.09;    // how high a swinging foot rises
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -19,69 +14,31 @@ function stickGeometry() {
   return new THREE.CylinderGeometry(0.013, 0.009, STICK_LENGTH, 10).translate(0, STICK_LENGTH / 2, 0);
 }
 
-function bootGeometry() {
-  // Heel at the back, toe forward (-z), sole at y = 0.
-  return mergeGeometries([
-    new THREE.BoxGeometry(0.1, 0.09, 0.2).translate(0, 0.045, 0.03),
-    new THREE.SphereGeometry(0.055, 8, 6).scale(1, 0.8, 1.3).translate(0, 0.045, -0.08),
-    new THREE.CylinderGeometry(0.055, 0.06, 0.13, 8).translate(0, 0.14, 0.05), // the shaft, round the ankle
-  ].map(g => g.toNonIndexed()))!;
-}
-
-export type BodyMode = 'walking' | 'carrying' | 'hidden';
-
-export class Body {
+export class WalkingStick {
   readonly group = new THREE.Group();
   private stick: THREE.Mesh;
-  private legs: THREE.Mesh[] = [];
-  private boots: THREE.Mesh[] = [];
   private wasPlanted = true;
   private carried = 0; // 0 walking with the stick, 1 carrying it while running
 
   constructor() {
     const wood = new THREE.MeshLambertMaterial({ color: '#a07a52', emissive: '#2a1f14' }); // a little of its own light, so it reads against the sun
-    const leather = new THREE.MeshLambertMaterial({ color: '#3b2a1e' });
-    const canvas = new THREE.MeshLambertMaterial({ color: '#5a5446' });
     this.stick = new THREE.Mesh(stickGeometry(), wood);
     this.group.add(this.stick);
-    const leg = new THREE.CylinderGeometry(0.075, 0.06, 1, 7).translate(0, 0.5, 0); // ankle at the origin, up +y
-    for (let i = 0; i < 2; i++) {
-      this.legs.push(new THREE.Mesh(leg, canvas));
-      this.boots.push(new THREE.Mesh(bootGeometry(), leather));
-    }
-    this.group.add(...this.legs, ...this.boots);
   }
 
   // feet: the point on the ground under you, in metres; eye: the camera's
   // height above it. steps and strength come from the Gait. Returns true on
   // the frame the stick is planted.
   update(feet: THREE.Vector3, eye: number, yaw: number, steps: number, stepLength: number, strength: number,
-    running: boolean, dt: number, mode: BodyMode): boolean {
-    this.group.visible = mode !== 'hidden';
-    if (mode === 'hidden') return false;
+    running: boolean, dt: number, inHand: boolean): boolean {
+    this.group.visible = inHand;
+    if (!inHand) return false;
     this.group.position.copy(feet);
     this.group.rotation.y = yaw;
     const walking = Math.min(1, strength);
 
-    // Legs: each foot swings ahead lifted, then is planted and passes behind.
-    for (let i = 0; i < 2; i++) {
-      const a = Math.PI * steps + i * Math.PI;
-      const z = FEET_BACK - STRIDE * walking * Math.cos(a);
-      const y = LIFT * walking * Math.max(0, Math.sin(a));
-      const x = (i ? -1 : 1) * HIP_X;
-      this.boots[i].position.set(x, y, z);
-      // Crouched, your hips come down and back.
-      const hipY = Math.min(HIP_Y, Math.max(0.4, eye - 0.75));
-      const ankle = new THREE.Vector3(x, y + 0.12, z + 0.05), hip = new THREE.Vector3(x, hipY, FEET_BACK + (HIP_Y - hipY) * 0.5);
-      const along = hip.clone().sub(ankle);
-      this.legs[i].position.copy(ankle);
-      this.legs[i].scale.set(1, along.length(), 1);
-      this.legs[i].quaternion.setFromUnitVectors(UP, along.normalize());
-    }
-
     // The stick is planted ahead on one step, passes behind as you walk on,
     // then swings forward through the next.
-    this.stick.visible = mode === 'walking';
     const cycle = ((steps / 2) % 1 + 1) % 1;   // one plant every two steps
     const planted = cycle < 0.5;
     const through = planted ? cycle / 0.5 : (cycle - 0.5) / 0.5;
@@ -108,7 +65,7 @@ export class Body {
     this.stick.position.copy(tip);
     this.stick.quaternion.setFromUnitVectors(UP, hand.clone().sub(tip).normalize());
 
-    const plant = this.stick.visible && planted && !this.wasPlanted && walking > 0.2 && this.carried < 0.5;
+    const plant = planted && !this.wasPlanted && walking > 0.2 && this.carried < 0.5;
     this.wasPlanted = planted;
     return plant;
   }

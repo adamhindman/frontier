@@ -3,7 +3,7 @@
 
 import { hungerStage } from '../hunger';
 import { getWarmthLabel } from '../playerStats';
-import { formatTime, isBedtime } from '../survival';
+import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
 import type { Inventory } from './inventory';
@@ -77,7 +77,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     };
   };
   const camp = button('C', 'build_campfire');
-  const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
+  const survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
@@ -274,7 +274,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (action) {
         const finite = Number.isFinite(action.durationDays);
         progress.hidden = action.id === 'survey'; // the spyglass says it
-        progress.querySelector('span')!.textContent = `${action.label}…`;
+        const hours = (days: number) => Math.floor(days * 24 + 1e-6);
+        progress.querySelector('span')!.textContent = action.id === 'craft'
+          ? `${action.label}, ${hours(action.progressDays)} of ${hours(action.durationDays)} hours` : `${action.label}…`;
         (progress.querySelector('i') as HTMLElement).hidden = !finite;
         if (finite) progress.querySelector('b')!.style.width = `${100 * action.progressDays / action.durationDays}%`;
       }
@@ -306,8 +308,6 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
       const grounded = s.flying ? 'Land first (F).' : null;
       camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
-      rest(isBedtime(stats.daysTraveled) ? 'Sleep until dawn' : 'Rest 2 hours', grounded ?? expedition.restRefusal(s.x, s.y));
-
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
       canoe(CANOE_LABELS[option], grounded ?? expedition.canoeRefusal(s.x, s.y));

@@ -1,5 +1,5 @@
-// Settling down to rest and getting up again, as you see it: in camp you lie
-// down in your bedroll, then your eyes close; anywhere else they just close.
+// Settling down to rest and getting up again, as you see it: you lie down in
+// your bedroll, then your eyes close. Swept under by a river, they just close.
 // Headless; main.ts moves the camera and index.html's #asleep is the eyelids.
 
 const LIE_DOWN = 2.6, GET_UP = 1.7, GET_UP_FAST = 0.7; // seconds

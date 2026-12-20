@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
+import { CRAFT_PACE, Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
+import { insulation, Workshop } from './crafting';
 import { HARVEST } from './harvest';
+import { Inventory, type Item } from './inventory';
 import { createTerrain } from './terrain';
 import type { WeatherEvent, WeatherType } from '../weather';
 
@@ -53,8 +55,8 @@ describe('Expedition', () => {
     expect(e.isByFire(plains.x, plains.y)).toBe(false);
     expect(run(e, plains, 120, () => !e.action)).toEqual([]); // you can see it for yourself
     expect(e.isByFire(plains.x, plains.y)).toBe(true);
-    run(e, plains, 0.1);
-    expect(e.stats.warmth).toBeGreaterThanOrEqual(81);
+    run(e, plains, SECONDS_PER_DAY / 24 / 2);
+    expect(e.stats.warmth).toBeGreaterThanOrEqual(81); // in half an hour
     e.fires[0].burnDays = 0;
     expect(run(e, plains, 0.1)).not.toContain('A campfire has burned out.');
     expect(e.fires).toHaveLength(0);
@@ -289,6 +291,115 @@ describe('Expedition', () => {
     expect(loaded.stats.energy).toBe(7);
     expect(loaded.fires).toHaveLength(1);
     expect(loaded.weatherSeed).toBe(e.weatherSeed);
+  });
+
+  describe('through the seasons', () => {
+    const snow = find((s, b) => (b === 'mountains' || b === 'snow') && s.wet < -3 && s.elev > 0.72 && s.elev < 0.755);
+    const WINTER = 52, CLOTHES = ['hat', 'boots', 'trousers', 'coat'] as const;
+    // A night in camp by a fire, from 8 PM. Your warmth when you wake, and when that is.
+    const night = (day: number, at: typeof plains, gear: readonly Item[], warmth = 100) => {
+      const e = create(20);
+      e.stats.daysTraveled += day;
+      e.stats.warmth = warmth;
+      e.insulation = asleep => insulation(i => gear.includes(i), asleep);
+      e.fires.push({ x: at.x + 0.4, y: at.y, litDays: 0, burnDays: 1 });
+      e.camp = { x: at.x, y: at.y, heading: 0, packX: at.x, packY: at.y, packFacing: 0, fire: null, made: true };
+      expect(e.startRest(at.x, at.y)).toBeNull();
+      const said = run(e, at, 60, () => !e.action);
+      return { hour: e.hour, warmth: e.stats.warmth, health: e.stats.health, said: said.join() };
+    };
+
+    it('a fire sees you through spring, summer and fall nights on the plains', () => {
+      for (const day of [1, 22, 37]) {
+        const woke = night(day, plains, []);
+        expect(woke.hour, `day ${day}`).toBeCloseTo(6, 0);
+        expect(woke.warmth, `day ${day}`).toBeGreaterThan(60);
+      }
+    });
+
+    it('a fire alone isn’t enough in winter, but is with a set of clothes or a bedroll', () => {
+      const bare = night(WINTER, plains, []);
+      expect(bare.said).toMatch(/fire isn’t enough/);
+      expect(bare.hour < 5 || bare.hour > 20).toBe(true);
+      for (const gear of [CLOTHES, ['bedroll'] as const]) {
+        const woke = night(WINTER, plains, gear);
+        expect(woke.said).toBe('');
+        expect(woke.hour).toBeCloseTo(6, 0);
+        expect(woke.warmth).toBeGreaterThan(50);
+      }
+    });
+
+    it('snow country in winter wants both, when you come in from a cold day', () => {
+      for (const gear of [CLOTHES, ['bedroll'] as const]) expect(night(WINTER, snow, gear, 60).said).toMatch(/fire isn’t enough/);
+      const woke = night(WINTER, snow, [...CLOTHES, 'bedroll'], 60);
+      expect(woke.said).toBe('');
+      expect(woke.health).toBeGreaterThan(90);
+    });
+
+    it('clothes keep you going on a winter’s day', () => {
+      const after = (gear: readonly Item[]) => {
+        const e = create(8);
+        e.stats.daysTraveled += WINTER;
+        e.insulation = asleep => insulation(i => gear.includes(i), asleep);
+        run(e, plains, SECONDS_PER_DAY / 3);
+        return e.stats.warmth;
+      };
+      expect(after([])).toBeLessThan(50);
+      expect(after(CLOTHES)).toBeGreaterThan(65);
+    });
+  });
+
+  describe('making things', () => {
+    const HOUR = SECONDS_PER_DAY / 24, WORK_HOUR = HOUR / CRAFT_PACE;
+    const start = (hour = 10, pelts = 10) => {
+      const e = create(hour), pack = new Inventory({ pelts }), shop = new Workshop(pack), stopped: string[] = [];
+      e.onWorkStopped = (id, why) => stopped.push(`${id} ${why}`);
+      return { e, pack, shop, stopped };
+    };
+
+    it('makes the clock go faster, work and all, and keeps what you’ve done when you stop', () => {
+      const { e, pack, shop, stopped } = start();
+      expect(e.startCraft(plains.x, plains.y, 'hat', shop)).toBeNull();
+      run(e, plains, 3 * WORK_HOUR);
+      expect(e.hour).toBeCloseTo(13, 1);
+      expect(shop.progress('hat').hours).toBeCloseTo(3, 1);
+      expect(e.action?.progressDays).toBeCloseTo(3 / 24, 2);
+      e.cancelAction();
+      expect(e.craft).toBeNull();
+      run(e, plains, HOUR);
+      expect(e.hour).toBeCloseTo(14, 1);
+      expect(shop.progress('hat').hours).toBeCloseTo(3, 1);
+      e.startCraft(plains.x, plains.y, 'hat', shop);
+      run(e, plains, 5.1 * WORK_HOUR);
+      expect(stopped).toEqual(['hat done']);
+      expect([pack.count('hat'), pack.count('pelts'), e.action]).toEqual([1, 8, null]);
+    });
+
+    it('stops when the pelts run out', () => {
+      const { e, shop, stopped } = start(8, 1);
+      e.startCraft(plains.x, plains.y, 'hat', shop);
+      run(e, plains, 5 * WORK_HOUR);
+      expect(stopped).toEqual(['hat short']);
+      expect(e.startCraft(plains.x, plains.y, 'hat', shop)).toMatch(/pelts/);
+    });
+
+    it('needs daylight, firelight or a lit lantern', () => {
+      const { e, shop } = start(22);
+      expect(e.craftRefusal(plains.x, plains.y)).toBe('It’s too dark to work. Light a fire.');
+      e.stats.worklightLantern = 1;
+      expect(e.craftRefusal(plains.x, plains.y)).toBe('It’s too dark to work. Light a fire or your lantern.');
+      e.stats.worklightOn = true;
+      expect(e.craftRefusal(plains.x, plains.y)).toBeNull();
+      e.stats.worklightOn = false;
+      e.fires.push({ ...plains, litDays: 0, burnDays: 1 });
+      expect(e.startCraft(plains.x, plains.y, 'hat', shop)).toBeNull();
+      run(e, plains, 1);
+      expect(e.craft).toBe('hat');
+      e.douse(e.fires[0]);
+      expect(run(e, plains, 0.1).join()).toMatch(/too dark to keep working/);
+      expect(e.craft).toBeNull();
+      expect(shop.progress('hat').hours).toBeGreaterThan(0);
+    });
   });
 
   describe('canoes', () => {

@@ -1,4 +1,4 @@
-// Where the bedroll and pack go when you make camp: on the flattest clear
+// Where the bedroll, pack and seat go when you make camp: on the flattest clear
 // ground round the fire. In metres, z southward. Headless.
 
 export interface CampGround {
@@ -8,7 +8,11 @@ export interface CampGround {
 
 // heading is the way the head end points, as the player's yaw; packFacing is
 // a turn about the vertical from facing +z.
-export interface CampSpot { x: number; z: number; heading: number; packX: number; packZ: number; packFacing: number }
+export interface CampSpot {
+  x: number; z: number; heading: number; packX: number; packZ: number; packFacing: number;
+  seat: SeatSpot | null; // null if there's no room for one
+}
+export interface SeatSpot { x: number; z: number; facing: number } // facing: your yaw when you sit on it
 
 export const BED = { length: 2, width: 0.75 };
 const FROM_FIRE = [1.9, 2.4, 3];  // from the fire's middle to the bed's
@@ -59,10 +63,35 @@ export function findCampSpot(centre: Spot, you: Spot, hasFire: boolean, ground: 
       const p = spotOn(x, z, heading, across, along);
       if (!ground.isClear(p.x, p.z) || Math.hypot(p.x - you.x, p.z - you.z) < YOUR_ROOM) continue;
       const to = hasFire ? centre : { x, z };
-      return { x, z, heading, packX: p.x, packZ: p.z, packFacing: Math.atan2(to.x - p.x, to.z - p.z) };
+      return {
+        x, z, heading, packX: p.x, packZ: p.z, packFacing: Math.atan2(to.x - p.x, to.z - p.z),
+        seat: findSeat(to, you, { x, z, heading }, p, ground),
+      };
     }
   }
   return null;
+}
+
+const SEAT = { from: [1.7, 2, 2.4], room: 0.65, across: 0.35, step: 0.6 }; // metres: from the fire, from the bed, pack and you, half its length, and the most the ground may differ from the fire's
+
+// Facing the fire, or the bed if there's none, a little to one side of you.
+function findSeat(centre: Spot, you: Spot, bed: { x: number; z: number; heading: number }, pack: Spot, ground: CampGround): SeatSpot | null {
+  const toYou = Math.atan2(you.z - centre.z, you.x - centre.x);
+  const taken = [pack, you, ...[-1, -0.5, 0, 0.5, 1].map(along => spotOn(bed.x, bed.z, bed.heading, 0, along))];
+  let best: SeatSpot | null = null, least = Infinity;
+  for (const d of SEAT.from) for (let i = 0; i < AROUND; i++) {
+    const a = i / AROUND * Math.PI * 2, x = centre.x + Math.cos(a) * d, z = centre.z + Math.sin(a) * d;
+    const off = Math.abs(Math.atan2(Math.sin(a - toYou), Math.cos(a - toYou)));
+    const step = Math.abs(ground.height(x, z) - ground.height(centre.x, centre.z));
+    const score = (d - SEAT.from[0]) * 0.5 + Math.abs(off - 0.9) * 0.3 + step;
+    if (score >= least || step > SEAT.step) continue;
+    const facing = Math.atan2(x - centre.x, z - centre.z);
+    const spots = [-1, 0, 1].map(s => spotOn(x, z, facing, SEAT.across * s, 0));
+    if (!spots.every(p => ground.isClear(p.x, p.z) && taken.every(t => Math.hypot(t.x - p.x, t.z - p.z) > SEAT.room))) continue;
+    least = score;
+    best = { x, z, facing };
+  }
+  return best;
 }
 
 // A spot on or beside a bed: metres to the right of its middle, and towards its head.

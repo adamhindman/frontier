@@ -79,10 +79,30 @@ const SEASON_TRANSITIONS = [
   TRANSITIONS_WINTER,
 ];
 
-const DAYS_PER_MONTH  = 30;
+const DAYS_PER_MONTH  = 5;
 const MONTHS_PER_SEASON = 3;
-const DAYS_PER_SEASON = DAYS_PER_MONTH * MONTHS_PER_SEASON; // 90
-const DAYS_PER_YEAR   = DAYS_PER_SEASON * 4;               // 360
+export const DAYS_PER_SEASON = DAYS_PER_MONTH * MONTHS_PER_SEASON; // 15
+const DAYS_PER_YEAR   = DAYS_PER_SEASON * 4;                      // 60
+
+// What each season adds to the air temperature at its middle, in °F, at noon
+// and at midnight. Summer nights are mild; winter is bitter day and night.
+const SEASON_TEMPS = [
+  { noon: 3, midnight: 5 },     // spring
+  { noon: 10, midnight: 18 },   // summer
+  { noon: -8, midnight: -8 },   // fall
+  { noon: -40, midnight: -40 }, // winter
+];
+
+// What the time of year adds to the air temperature, in °F, sliding from the
+// middle of one season to the middle of the next. The game's first spring is
+// mild from the start; later ones thaw out of winter.
+export function seasonTemp(daysTraveled: number): number {
+  const middles = Math.max(0, daysTraveled / DAYS_PER_SEASON - 0.5); // seasons since the first mid-spring
+  const from = SEASON_TEMPS[Math.floor(middles) % 4], to = SEASON_TEMPS[(Math.floor(middles) + 1) % 4], along = middles % 1;
+  const noonish = (1 - Math.cos((daysTraveled % 1) * Math.PI * 2)) / 2;
+  const at = (s: typeof from) => s.midnight + (s.noon - s.midnight) * noonish;
+  return at(from) + (at(to) - at(from)) * along;
+}
 
 function seasonIndex(daysTraveled: number): number {
   return Math.floor((daysTraveled % DAYS_PER_YEAR) / DAYS_PER_SEASON);

@@ -1,7 +1,7 @@
 // Harvesting what you kill: how much meat and how many pelts each kind of
 // animal gives, and how long it takes. Meat is meat and a pelt a pelt,
-// whatever it came from. expedition.ts times the work, and remains.ts draws
-// what's left.
+// whatever it came from; a bigger animal's skin counts as more of them.
+// expedition.ts times the work, and remains.ts draws what's left.
 
 export interface Harvest {
   meat: number; pelts: number;
@@ -12,14 +12,14 @@ export interface Harvest {
 // By an animal's kind, not its herd's. A new animal needs an entry.
 export const HARVEST: Record<string, Harvest> = {
   rabbit: { meat: 1,  pelts: 1, hours: 0.1,  seconds: 2 },
-  wolf:   { meat: 3,  pelts: 1, hours: 0.75, seconds: 5 },
-  goat:   { meat: 4,  pelts: 1, hours: 0.75, seconds: 5 },
-  sheep:  { meat: 4,  pelts: 1, hours: 0.75, seconds: 5 },
-  doe:    { meat: 6,  pelts: 1, hours: 1,    seconds: 6 },
-  stag:   { meat: 8,  pelts: 1, hours: 1.2,  seconds: 7 },
-  horse:  { meat: 15, pelts: 1, hours: 2,    seconds: 9 },
-  moose:  { meat: 20, pelts: 1, hours: 2.5,  seconds: 10 },
-  bison:  { meat: 30, pelts: 1, hours: 3,    seconds: 12 },
+  wolf:   { meat: 3,  pelts: 2, hours: 0.75, seconds: 5 },
+  goat:   { meat: 4,  pelts: 2, hours: 0.75, seconds: 5 },
+  sheep:  { meat: 4,  pelts: 2, hours: 0.75, seconds: 5 },
+  doe:    { meat: 6,  pelts: 3, hours: 1,    seconds: 6 },
+  stag:   { meat: 8,  pelts: 4, hours: 1.2,  seconds: 7 },
+  horse:  { meat: 15, pelts: 5, hours: 2,    seconds: 9 },
+  moose:  { meat: 20, pelts: 6, hours: 2.5,  seconds: 10 },
+  bison:  { meat: 30, pelts: 8, hours: 3,    seconds: 12 },
 };
 
 // A dead animal, and the share of the work on it done, 0 to 1: if you break

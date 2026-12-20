@@ -1,5 +1,6 @@
-// Your camp: a bedroll spread on the ground and your pack set down by it. The
-// fire is in campfires.ts. Visuals only; campSite.ts chooses where they go.
+// Your camp: a bedroll spread on the ground, your pack set down by it, and
+// something to sit on. The fire is in campfires.ts. Visuals, and picking the
+// bed and seat; campSite.ts chooses where they go.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -42,6 +43,30 @@ const PACK = (() => {
   return b.build().geometry;
 })();
 
+// Something to sit on: a length of log lying across the way you face (-z), or
+// a flat stone where there's no wood. Both sunk in a little, for sloping ground.
+export const SEAT_HEIGHT = 0.38; // metres
+const SEATS = {
+  log: (() => {
+    const b = new Builder('seat-log'), r = 0.21, y = SEAT_HEIGHT - r;
+    b.add(new THREE.CylinderGeometry(r, r * 0.94, 0.86, 11, 3, true).rotateZ(Math.PI / 2).translate(0, y, 0), '#5a4632', 0.16);
+    for (const s of [-1, 1]) {
+      const end = r * (s > 0 ? 0.94 : 1);
+      b.add(new THREE.CircleGeometry(end, 11).rotateY(s * Math.PI / 2).translate(0.43 * s, y, 0), '#6b543b', 0.04);        // the bark's edge
+      b.add(new THREE.CircleGeometry(end * 0.87, 11).rotateY(s * Math.PI / 2).translate(0.432 * s, y, 0), '#c29a68', 0.05); // and the cut wood
+      b.add(new THREE.RingGeometry(end * 0.42, end * 0.5, 11).rotateY(s * Math.PI / 2).translate(0.434 * s, y, 0), '#a67f50', 0.05);
+    }
+    b.limb([[0.2, y, -0.12], [0.25, y + 0.1, -0.29]], [0.05, 0.035], '#5a4632', 6); // a lopped branch
+    return b.build().geometry;
+  })(),
+  stone: (() => {
+    const b = new Builder('seat-stone');
+    b.rock(0, 0.1, 0, 0.5, 0.3, 0.36, '#85817a', 0.1, 2);
+    return b.build().geometry;
+  })(),
+};
+const SEAT_CLICK = 0.42; // metres from its middle
+
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class CampModel {
@@ -49,8 +74,24 @@ export class CampModel {
   private material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private bed = new THREE.Mesh(BEDROLL, this.material);
   private pack = new THREE.Mesh(PACK, this.material);
+  private seat = new THREE.Mesh(SEATS.log, this.material);
 
-  constructor() { this.group.add(this.bed, this.pack); }
+  constructor() { this.group.add(this.bed, this.pack, this.seat); }
+
+  // Which of the seat and the bed a ray meets first within its reach, if
+  // either, and how many metres away.
+  pick(ray: THREE.Raycaster): { what: 'seat' | 'bed'; distance: number } | null {
+    if (!this.group.visible) return null;
+    const onBed = this.bed.visible ? ray.intersectObject(this.bed)[0]?.distance ?? Infinity : Infinity;
+    let onSeat = Infinity;
+    if (this.seat.visible) {
+      const middle = this.seat.position.clone().addScaledVector(UP, SEAT_HEIGHT / 2);
+      const at = ray.ray.intersectSphere(new THREE.Sphere(middle, SEAT_CLICK), new THREE.Vector3());
+      if (at) onSeat = at.distanceTo(ray.ray.origin);
+    }
+    const distance = Math.min(onBed, onSeat);
+    return distance > ray.far ? null : { what: onSeat < onBed ? 'seat' : 'bed', distance };
+  }
 
   // height is the ground's, in metres at a spot in metres.
   update(camp: Camp | null, metresPerTile: number, height: (x: number, z: number) => number) {
@@ -70,5 +111,13 @@ export class CampModel {
     const px = camp.packX * metresPerTile, pz = camp.packY * metresPerTile;
     this.pack.position.set(px, height(px, pz) - 0.02, pz);
     this.pack.quaternion.setFromAxisAngle(UP, camp.packFacing);
+
+    const { seat } = camp;
+    this.seat.visible = camp.made && !!seat;
+    if (!seat) return;
+    const sx = seat.x * metresPerTile, sz = seat.y * metresPerTile;
+    this.seat.geometry = SEATS[seat.kind];
+    this.seat.position.set(sx, height(sx, sz) - 0.02, sz);
+    this.seat.quaternion.setFromAxisAngle(UP, seat.facing);
   }
 }

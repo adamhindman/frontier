@@ -23,6 +23,18 @@ describe('findCampSpot', () => {
     }
   });
 
+  it('puts a seat by the fire, facing it, clear of you, the bed and the pack', () => {
+    for (let a = 0; a < 6.28; a += 0.3) {
+      const s = findCampSpot(FIRE, you(a), true, flat)!, seat = s.seat!;
+      expect(toFire(seat)).toBeGreaterThan(1.5);
+      expect(toFire(seat)).toBeLessThan(2.5);
+      // A step the way you face takes you nearer the fire.
+      expect(toFire({ x: seat.x - Math.sin(seat.facing), z: seat.z - Math.cos(seat.facing) })).toBeCloseTo(toFire(seat) - 1);
+      for (const p of [...overBed(s), you(a), { x: s.packX, z: s.packZ }]) expect(Math.hypot(p.x - seat.x, p.z - seat.z)).toBeGreaterThan(0.5);
+    }
+    expect(findCampSpot(FIRE, you(1), false, flat)!.seat).not.toBeNull();
+  });
+
   it('lays the bed right before you, across your way, when there is no fire', () => {
     const s = findCampSpot(FIRE, you(1), false, flat)!;
     expect(toFire(s)).toBeCloseTo(0);
