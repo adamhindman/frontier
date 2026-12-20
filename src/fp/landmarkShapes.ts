@@ -289,7 +289,8 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       // Lying on its back, its head (worn smooth) rolled away, an arm and chunks broken off.
       b.posed([0, 1.3, 7], [-Math.PI / 2, 0, 0.1], () => figure(b, 22));
       b.posed([3.5, 1.4, -16.5], [0.4, 0.7, 0.35], () => { b.rock(0, 0, 0, 1.9, 1.8, 2.4, PALE, 0.06, 2); });
-      b.limb([[8, 0.9, -1], [9.5, 1, -6.5], [10.2, 0.9, -9]], [1.15, 1, 0.85], PALE, 8, 0.1);
+      // Drawn upright and laid down, as a limb's rings are always level. It starts at a point, to close the broken end.
+      b.posed([8, 0.8, -1], [-Math.PI / 2, 0, 0], () => b.limb([[0, -0.25, 0], [0, 0, 0], [1.5, 5.5, 0.1], [2.2, 8, 0]], [0.02, 1.15, 1, 0.85], PALE, 8, 0.1));
       for (const [x, z, r] of [[-6, -6, 1.3], [5.5, 4, 0.9], [-4, 10, 1], [8, -13, 0.8], [-7.5, -14, 1.1]]) b.rock(x, 0.2, z, r * 1.2, r, r, PALE, 0.25);
       b.wall(0, -2, 6, 18, 3).wall(3.5, -16.5, 4.6, 4.6, 3).wall(9.2, -5, 2.4, 8, 1.6);
     },
@@ -374,6 +375,7 @@ function figure(b: Builder, height: number, raised = false) {
   for (const s of [-1, 1]) {
     b.box(s * 7 * h, 0, 4 * h, 9 * h, 4 * h, 18 * h, PALE, false);
     b.limb([at(s * 7, 2), at(s * 7, 22), at(s * 6.5, 44)], [4.6 * h, 5.2 * h, 7 * h], PALE, 9, 0.05);
+    b.rock(s * 17 * h, 77 * h, 0, 5.3 * h, 4.6 * h, 5.3 * h, PALE, 0.04); // the shoulder, closing the top of the arm
     if (raised && s === 1) {
       b.limb([at(17, 76), at(22, 90, 2), at(24, 103, 3)], [5 * h, 4.2 * h, 3.4 * h], PALE, 8, 0.05);
       continue;
@@ -381,7 +383,8 @@ function figure(b: Builder, height: number, raised = false) {
     b.limb([at(s * 17, 77), at(s * 20, 62, 1), at(s * 19, 45, 4)], [5 * h, 4.2 * h, 3.4 * h], PALE, 8, 0.05);
     b.rock(19 * s * h, 41 * h, 5 * h, 3.4 * h, 4.4 * h, 3.4 * h, PALE, 0.08);
   }
-  b.loft([[17, 12, 24], [15, 11, 38], [13, 9, 50], [12, 8.4, 56], [15, 9.5, 66], [19, 9.5, 76], [16, 8, 80], [5, 4, 82]]
+  // Closed at the hem and the neck, as it's solid stone.
+  b.loft([[0, 0, 24], [17, 12, 24], [15, 11, 38], [13, 9, 50], [12, 8.4, 56], [15, 9.5, 66], [19, 9.5, 76], [16, 8, 80], [5, 4, 82], [0, 0, 82.6]]
     .map(([w, d, y]) => oval(w * h, d * h, y * h)), PALE);
   b.drum(0, 52 * h, 0, 13.4 * h, 13.4 * h, 3.4 * h, STONE, 12);
   b.box(0, 24 * h, 11.4 * h, 7 * h, 27 * h, 1.4 * h, STONE, false);

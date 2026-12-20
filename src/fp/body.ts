@@ -106,7 +106,7 @@ export class Body {
     this.stick.position.copy(tip);
     this.stick.quaternion.setFromUnitVectors(UP, hand.clone().sub(tip).normalize());
 
-    const plant = planted && !this.wasPlanted && walking > 0.2 && this.carried < 0.5;
+    const plant = this.stick.visible && planted && !this.wasPlanted && walking > 0.2 && this.carried < 0.5;
     this.wasPlanted = planted;
     return plant;
   }

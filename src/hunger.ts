@@ -3,12 +3,12 @@
 // says when it rumbles. Pure rules: no DOM, no Three.js.
 
 // In hours since you were full.
-export const HUNGRY = 12;   // your stomach rumbles, and you'd eat if you could
+export const HUNGRY = 8;    // your stomach rumbles, and you'd eat if you could
 export const STARVING = 24; // it growls, you stop healing, and you begin to weaken
 export const WASTING = 48;  // your health goes fast
 const WEAKEST = 72;
 
-export const STEAK_HOURS = 12; // what one takes off your hunger
+export const STEAK_HOURS = 8;  // what one takes off your hunger
 const ASLEEP = 0.5;            // how fast you get hungry at rest, against awake
 
 const HEALTH_LOSS = { starving: 5, wasting: 25 }; // a day

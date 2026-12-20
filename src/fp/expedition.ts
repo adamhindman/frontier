@@ -8,7 +8,7 @@ import {
   createStats, updateStats, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
-  CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, restUntilDawnDays,
+  CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, isBedtime, restUntilDawnDays,
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
@@ -56,6 +56,7 @@ export interface Campfire {
   on?: Ashes;                // while being built, the old fire it's built on, back if you stop
   turned?: number;           // which way from the middle its flat stone lies, in radians from east to south
   steaks?: Steak[];          // cooking on the stone
+  layout?: CampLayout;       // how camp was last laid out round it, to put it back the same way
 }
 
 // What's left of a campfire put out or burned out: cold, charred wood. In tiles.
@@ -71,6 +72,7 @@ export interface Camp extends CampLayout {
   made: boolean;                         // false while you're still at it
 }
 const CAMP_RADIUS = 10 / 6;  // tiles from your bed: in camp. Beyond it, you've packed up and gone.
+const CAMP_BY_FIRE = 1;      // tiles: this near a lit fire, you camp by it rather than build another. The bed is up to 3 m beyond it, and must be within CAMP_RADIUS
 
 // A canoe on land: pulled up on a bank, set down, or still being built.
 export interface Canoe {
@@ -196,7 +198,20 @@ export class Expedition {
     return this.campBlocked(x, y, 'rest') ?? this.tooColdToSleep(x, y);
   }
 
-  campRefusal(x: number, y: number): string | null { return this.campBlocked(x, y, 'camp'); }
+  campRefusal(x: number, y: number): string | null {
+    return this.campBlocked(x, y, 'camp')
+      ?? (this.isInCamp(x, y) && this.fireToCampBy(x, y) ? 'Your camp is already made.' : null);
+  }
+
+  // The nearest lit fire close enough to make camp by, if any.
+  fireToCampBy(x: number, y: number): Campfire | null {
+    let found: Campfire | null = null, nearest = CAMP_BY_FIRE;
+    for (const f of this.fires) {
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (f.litDays !== null && d <= nearest) { found = f; nearest = d; }
+    }
+    return found;
+  }
 
   // Whether there's wood here for a fire. Without it, you camp without one.
   hasFirewood(x: number, y: number): boolean {
@@ -212,8 +227,8 @@ export class Expedition {
   startRest(x: number, y: number): string | null {
     const refusal = this.restRefusal(x, y);
     if (refusal) return refusal;
-    // After dark, sleep until morning. By day, take a two-hour break.
-    const night = !isDaylight(this.stats.daysTraveled);
+    // In the evening or at night, sleep until morning. By day, take a two-hour break.
+    const night = isBedtime(this.stats.daysTraveled);
     this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, this.isInCamp(x, y) ? 'bedroll' : 'ground'));
     return null;
   }
@@ -231,10 +246,18 @@ export class Expedition {
 
   // Makes camp, with a fire if there's wood. (fx, fy) is where the fire goes,
   // or the old fire near it if there is one; (x, y) is where the player
-  // stands. Any camp you had is packed up first.
+  // stands. By a fire that's already lit, only the bed and pack are laid out.
+  // Any camp you had is packed up first.
   startCamp(x: number, y: number, fx: number, fy: number, layout: CampLayout): string | null {
     const refusal = this.campRefusal(x, y);
     if (refusal) return refusal;
+    const lit = this.fireToCampBy(x, y);
+    if (lit) {
+      this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: CAMPFIRE_BASE_DAYS, progressDays: 0 });
+      this.camp = { ...layout, fire: { x: lit.x, y: lit.y }, made: false };
+      lit.layout = layout;
+      return null;
+    }
     const { biome, weather } = this.conditions(x, y);
     const fireDays = campfireBuildDays(biome, weather);
     const on = fireDays === null ? null : this.ashesNear(fx, fy);
@@ -245,7 +268,7 @@ export class Expedition {
     if (fireDays === null) return null;
     // Its flat stone is on your side, or where the old fire's was.
     const turned = on ? on.turned : Math.atan2(y - fy, x - fx);
-    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, ...(on ? { on } : {}) });
+    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, layout, ...(on ? { on } : {}) });
     if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
@@ -255,7 +278,10 @@ export class Expedition {
   douse(fire: Campfire): boolean {
     if (!this.goOut(fire)) return false;
     const own = this.camp?.fire;
-    if (own && own.x === fire.x && own.y === fire.y) this.camp = null;
+    if (own && own.x === fire.x && own.y === fire.y) {
+      if (!this.camp?.made) this.cancelAction(); // you were still laying it out
+      this.camp = null;
+    }
     return true;
   }
 

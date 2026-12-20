@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { afterSteak, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, Stomach, WASTING, weakness } from './hunger';
+import { afterSteak, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, STEAK_HOURS, Stomach, WASTING, weakness } from './hunger';
 
 describe('hunger', () => {
   it('goes from fed to wasting', () => {
@@ -18,8 +18,8 @@ describe('hunger', () => {
     expect(growHungry(0, 1, true)).toBe(12);
   });
 
-  it('is put off half a day by a steak, and the first always stops you wasting', () => {
-    expect(afterSteak(30)).toBe(18);
+  it('is put off by a steak, and the first always stops you wasting', () => {
+    expect(afterSteak(30)).toBe(30 - STEAK_HOURS);
     expect(afterSteak(5)).toBe(0);
     expect(hungerStage(afterSteak(500))).toBe('starving');
   });
@@ -34,8 +34,8 @@ describe('Stomach', () => {
   }
 
   it('is quiet when fed, rumbles when hungry and growls when starving', () => {
-    expect(listen(new Stomach(0), 0, 11)).toEqual([]);
-    expect(new Set(listen(new Stomach(0), 11, 12))).toEqual(new Set(['rumble']));
+    expect(listen(new Stomach(0), 0, HUNGRY - 1)).toEqual([]);
+    expect(new Set(listen(new Stomach(0), HUNGRY - 1, 12))).toEqual(new Set(['rumble']));
     expect(new Set(listen(new Stomach(STARVING), STARVING, 40))).toEqual(new Set(['growl']));
   });
 
@@ -64,6 +64,6 @@ describe('Stomach', () => {
   it('falls quiet once you have eaten', () => {
     const s = new Stomach(STARVING);
     listen(s, STARVING, 5);
-    expect(listen(s, 0, 11)).toEqual([]);
+    expect(listen(s, 0, HUNGRY - 1)).toEqual([]);
   });
 });

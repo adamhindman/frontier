@@ -44,6 +44,7 @@
       #hud button.active { background: #f1e8d4; color: #222; text-shadow: none; }
       #hud button.unavailable { color: #fff7; }
       #menu { position: absolute; top: 0; right: 0; display: flex; gap: 8px; }
+      #fps { align-self: center; margin-right: 6px; opacity: 0.75; font-variant-numeric: lining-nums tabular-nums; }
       #journal { position: absolute; top: 56px; right: 0; width: 400px; max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #journal h2 { font-size: 15px; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
@@ -145,6 +146,7 @@
       </div>
       <div id="vitals"><section id="conditions"></section></div>
       <div id="menu">
+        <span id="fps"></span>
         <button id="lantern" hidden><kbd>L</kbd>Lantern</button>
         <button id="rifle-button"><kbd>1</kbd>Rifle</button>
         <button id="pack-button"><kbd>I</kbd>Pack</button>

@@ -53,6 +53,12 @@ export const TREELINE_ELEV = 0.76;
 export const FREEZING_WARMTH_THRESHOLD = 21;
 
 const DAWN = 6 / 24;
+const BEDTIME = 18 / 24; // from 6 PM, while it's still light
+
+// Whether resting now means sleeping until dawn, rather than a two-hour break.
+export function isBedtime(daysTraveled: number): boolean {
+  return daysTraveled % 1 >= BEDTIME || !isDaylight(daysTraveled);
+}
 
 // Game hours until the next 6 AM.
 export function hoursUntilNextDawn(daysTraveled: number): number {

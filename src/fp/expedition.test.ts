@@ -86,6 +86,29 @@ describe('Expedition', () => {
     expect(e.fires).toHaveLength(1);
   });
 
+  it('puts camp back by a fire still burning, without building another', () => {
+    const e = create();
+    camp(e, plains);
+    run(e, plains, 120, () => !e.action);
+    const fire = e.fires[0], made = e.camp, lit = fire.litDays!;
+    expect(camp(e, plains)).toBe('Your camp is already made.');
+    expect(e.camp).toBe(made);
+    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    expect(e.camp).toBeNull();
+    // From elsewhere by the fire, facing away from it.
+    expect(e.startCamp(plains.x, plains.y, plains.x - 0.4, plains.y, fire.layout!)).toBeNull();
+    expect(run(e, plains, 120, () => !e.action)).toEqual([]);
+    expect(e.camp).toEqual(made);
+    expect(e.fires).toEqual([fire]);
+    expect(fire.litDays).toBeGreaterThan(lit); // it burned on
+    // Putting the fire out while you're at it stops you.
+    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    camp(e, plains);
+    e.douse(fire);
+    expect(e.action).toBeNull();
+    expect(e.camp).toBeNull();
+  });
+
   it('makes camp without a fire where there is nothing to burn', () => {
     const e = create();
     expect(e.hasFirewood(desert.x, desert.y)).toBe(false);
@@ -402,7 +425,7 @@ describe('Expedition', () => {
       run(e, plains, 10);
       expect(heard).toEqual(['growl']);
       expect(e.eat()).toBeNull();
-      expect(e.stats.hunger).toBeCloseTo(12.4, 1);
+      expect(e.stats.hunger).toBeCloseTo(16.4, 1);
       expect(new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave()))).stats.hunger).toBe(e.stats.hunger);
     });
 

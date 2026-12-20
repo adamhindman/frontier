@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getTravel, hoursUntilNextDawn, restUntilDawnDays, campfireBuildDays, campfireBurnHours, formatTime } from './survival';
+import { getTravel, hoursUntilNextDawn, isBedtime, restUntilDawnDays, campfireBuildDays, campfireBurnHours, formatTime } from './survival';
 import { createStats } from './playerStats';
 import { BIOMES } from './biomes';
 import { getWeatherEffects, type WeatherEvent, type WeatherType } from './weather';
@@ -50,6 +50,10 @@ describe('rest and campfire timing', () => {
   it('counts hours to the next 6 AM', () => {
     expect(hoursUntilNextDawn(3 + 22 / 24)).toBeCloseTo(8);
     expect(hoursUntilNextDawn(3 + 2 / 24)).toBeCloseTo(4);
+  });
+
+  it('sleeps rather than takes a break from 6 PM until 5 AM', () => {
+    expect([17.9, 18, 23, 0, 4.9, 5, 12].map(h => isBedtime(3 + h / 24))).toEqual([false, true, true, true, true, false, false]);
   });
 
   it('sleeps through to the following dawn when dawn is under 2 hours away', () => {

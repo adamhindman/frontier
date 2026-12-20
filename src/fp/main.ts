@@ -692,29 +692,35 @@ const roaming = drawnHeight(terrain, false); // animals go everywhere: don't rem
 herds.surface = (x, z) => roaming(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
 
 // Makes camp just ahead: a fire if there's wood, with your bedroll and pack
-// on clear ground round it. Returns why not, or null.
+// on clear ground round it. By a fire already lit, you only lay those out, the
+// way they were before if nothing's in the way. Returns why not, or null.
 function makeCamp(): string | null {
   const { x, y } = player, m = settings.metresPerTile, reach = FIRE_DISTANCE / m;
   const refusal = expedition.campRefusal(x, y);
   if (refusal) return refusal;
-  const hasFire = expedition.hasFirewood(x, y);
+  const lit = expedition.fireToCampBy(x, y);
+  const hasFire = lit !== null || expedition.hasFirewood(x, y);
   let fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach;
   // Near where a fire burned before, you build on it.
-  const old = hasFire ? expedition.ashesNear(fx, fy) : null;
-  if (old) ({ x: fx, y: fy } = old);
+  const old = hasFire && !lit ? expedition.ashesNear(fx, fy) : null;
+  const at = lit ?? old;
+  if (at) ({ x: fx, y: fy } = at);
   if (solids.floorAt(x * m, y * m, player.feet) !== null
-    || (hasFire && (solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1))) {
+    || (hasFire && !lit && (solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1))) {
     return 'There’s something in the way. Make camp on open ground.';
   }
   const taken = [
     ...[...expedition.fires, ...expedition.ashes.filter(a => a !== old)].map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
     ...expedition.canoes.flatMap(c => [-1.8, -0.9, 0, 0.9, 1.8].map(along => ({ ...spotOn(c.x * m, c.y * m, c.heading, 0, along), r: 0.9 }))),
   ];
-  const spot = findCampSpot({ x: fx * m, z: fy * m }, { x: x * m, z: y * m }, hasFire, {
-    height: drawnAt,
-    isClear: (px, pz) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
-      && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r),
-  });
+  const isClear = (px: number, pz: number) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
+    && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r);
+  const before = lit?.layout;
+  if (before && isClear(before.packX * m, before.packY * m) && [-0.9, 0, 0.9].every(along => {
+    const p = spotOn(before.x * m, before.y * m, before.heading, 0, along);
+    return isClear(p.x, p.z);
+  })) return expedition.startCamp(x, y, fx, fy, before);
+  const spot = findCampSpot({ x: fx * m, z: fy * m }, { x: x * m, z: y * m }, hasFire, { height: drawnAt, isClear });
   if (!spot) return 'There’s no room here to lay out your bedroll. Find flatter, more open ground.';
   const said = expedition.startCamp(x, y, fx, fy, {
     x: spot.x / m, y: spot.z / m, heading: spot.heading, packX: spot.packX / m, packY: spot.packZ / m, packFacing: spot.packFacing,
@@ -1771,7 +1777,7 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) ? 'carrying' : 'walking'; // no stick with your hands full
+    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) ? 'carrying' : 'walking'; // no stick with your hands full or in camp
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());
@@ -1847,7 +1853,7 @@ function tick(now: number) {
   hud.update(now, {
     rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready',
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly, paused: isPaused(),
-    milesCounted,
+    milesCounted, fps,
     surveying: surveying ? '' : null,
   });
   hud.updateLabels(labelsInView());

@@ -2,8 +2,8 @@
 // styles live in index.html.
 
 import { hungerStage } from '../hunger';
-import { isDaylight, getWarmthLabel } from '../playerStats';
-import { formatTime } from '../survival';
+import { getWarmthLabel } from '../playerStats';
+import { formatTime, isBedtime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
 import type { Inventory } from './inventory';
@@ -17,7 +17,7 @@ const MESSAGE_SECONDS = 4;
 const NOTICE = { fadeIn: 0.25, fadeOut: 2 }; // seconds
 const NAMED = 5; // seconds a condition's icon has its name beside it
 const ICONS = {
-  wet: '<path d="M12 2C12 2 5 10.5 5 15a7 7 0 0 0 14 0C19 10.5 12 2 12 2Z"/>',
+  wet: '<path fill-rule="evenodd" d="M8 1.5L1 5.5L3.5 11.5L5.5 10.7V22.5H18.5V10.7L20.5 11.5L23 5.5L16 1.5C15 4 9 4 8 1.5ZM12 7C12 7 8 12.6 8 15.5a4 4 0 0 0 8 0C16 12.6 12 7 12 7Z"/>',
   bowl: '<path d="M1.5 10h21c0 5-2.6 8.3-6.5 9.6V22H8v-2.4C4.1 18.3 1.5 15 1.5 10Z"/><ellipse cx="12" cy="8" rx="10.5" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
 };
 const CANOE_LABELS: Record<CanoeOption, string> = {
@@ -29,6 +29,7 @@ export interface HudState {
   headingDeg: number;
   milesCounted: number; // since the counter was last reset
   flying: boolean;
+  fps: number;
   paused: boolean;
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
   rifle: 'away' | 'ready' | 'aiming';
@@ -286,6 +287,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const passed = (now - updatedAt) / 1000;
       updatedAt = now;
       health(stats.health / 100, `${Math.round(stats.health)}`);
+      $('fps').textContent = `${Math.round(s.fps)} FPS`;
       energy(stats.energy / 100, `${Math.round(stats.energy)}`);
       warmth(stats.warmth / 100, getWarmthLabel(stats.warmth));
       if (!s.paused) {
@@ -303,7 +305,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
       const grounded = s.flying ? 'Land first (F).' : null;
       camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
-      rest(isDaylight(stats.daysTraveled) ? 'Rest 2 hours' : 'Sleep until dawn', grounded ?? expedition.restRefusal(s.x, s.y));
+      rest(isBedtime(stats.daysTraveled) ? 'Sleep until dawn' : 'Rest 2 hours', grounded ?? expedition.restRefusal(s.x, s.y));
 
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
