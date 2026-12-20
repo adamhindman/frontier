@@ -14,13 +14,12 @@ import type { NationId } from './peoples';
 import { turn } from './solids';
 import { treeShape } from './trees';
 import { TURF, Village, type Who } from './village';
+import { ashore, landAt, type Lake } from './villagePlan';
+
+export type { Lake };
 
 const DRIFT = ['#8d8478', '#7d7468', '#9a9184', '#857a68'], REED = ['#7f8f4a', '#8f9a52', '#a39a5c', '#6f8244'];
-const DEEP = -2.6, BANK = 1.1; // metres: the lake's bed, and the land just back from the shore
-const SEAT = 0.5;              // how far a grown sitter's feet are below what they sit on
-
-// A lake, an ellipse more or less: its middle on the z axis, and how far it reaches.
-export interface Lake { z: number; rx: number; rz: number }
+const SEAT = 0.5; // how far a grown sitter's feet are below what they sit on
 
 // Something to walk on, sloping from y0 at its -z end to y1 at its +z end.
 interface Deck { x: number; z: number; rot: number; w: number; d: number; y0: number; y1: number }
@@ -39,28 +38,20 @@ export abstract class Waterside extends Village {
   private decks: Deck[] = [];
   private ducks: Ducks[] = [];
 
-  constructor(material: THREE.Material, nation: NationId, private readonly lake: Lake) { super(material, nation); }
+  constructor(material: THREE.Material, nation: NationId, private readonly lake: Lake, seed = '') { super(material, nation, seed); }
 
   // ── The lake ────────────────────────────────────────────────────────────────
 
   // How far a point is outside the water's edge, in metres, or inside for less than 0.
-  protected ashore(x: number, z: number): number {
-    const { z: mid, rx, rz } = this.lake, a = Math.atan2(x / rx, (z - mid) / rz);
-    const wavy = Math.sin(a * 9 + 1) * 1.1 + Math.sin(a * 23) * 0.6 + Math.sin(a * 4) * 2;
-    return (Math.hypot(x / rx, (z - mid) / rz) - 1) * rz + wavy;
-  }
+  protected ashore(x: number, z: number): number { return ashore(this.lake, x, z); }
 
-  private land(x: number, z: number): number {
-    const d = this.ashore(x, z);
-    if (d < 0) return DEEP * soft(-d, 0, 13);
-    return BANK * soft(d, 0, 9) + soft(d, 45, 300) * (9 + 6 * Math.sin(x * 0.011) * Math.cos(z * 0.013));
-  }
+  private land(x: number, z: number): number { return landAt(this.lake, x, z); }
 
   override groundAt(x: number, z: number): number {
     let y = this.land(x, z);
     for (const d of this.decks) {
       const [u, v] = turn(x - d.x, z - d.z, -d.rot);
-      if (Math.abs(u) <= d.w / 2 && Math.abs(v) <= d.d / 2) y = Math.max(y, d.y0 + (d.y1 - d.y0) * (v / d.d + 0.5));
+      if (Math.abs(u) <= d.w / 2 + 1e-6 && Math.abs(v) <= d.d / 2 + 1e-6) y =Math.max(y, d.y0 + (d.y1 - d.y0) * (v / d.d + 0.5));
     }
     return y;
   }
@@ -206,7 +197,7 @@ export abstract class Waterside extends Village {
       const { group, phase } = o;
       if (o.course) {
         o.at += o.speed * (1 + Math.sin(time * 1.85 + phase) * 0.25) * dt; // a little surge with each push
-        const u = (o.at / o.long) % 1, p = o.course.getPointAt(u), t = o.course.getTangentAt(u);
+        const u = ((o.at / o.long) % 1 + 1) % 1, p = o.course.getPointAt(u), t = o.course.getTangentAt(u);
         group.position.set(p.x, 0, p.z);
         group.rotation.y = Math.atan2(t.x, t.z);
       }
