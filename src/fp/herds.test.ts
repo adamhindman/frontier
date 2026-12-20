@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Biome } from '../biomes';
+import { RUN_SPEED } from './expedition';
 import { HERDS, Herds, herdIn, packAwake, warrenIn, type HerdTerrain } from './herds';
 
 // Level, dry ground, all of one country.
@@ -110,6 +111,25 @@ describe('herds', () => {
     expect(bolted.get('bison')!).toBeLessThan(35);
     // Walking at deer puts them to flight well before they'd go for someone standing.
     expect(bolted.get('deer')!).toBeGreaterThan(HERDS.deer.flight * 1.3);
+  });
+
+  it('can never be caught, however long you sprint after them, in the open or through a wood', () => {
+    const sprint = 6 * RUN_SPEED * 1.15; // walkSpeed in main.ts, running, down a gentle slope
+    const trunk = (x: number, z: number, body: number) => Math.hypot(x - Math.round(x / 5) * 5, z - Math.round(z / 5) * 5) < 0.3 + body;
+    for (const [kind, biome] of Object.entries({ ...HOME, wolf: 'snow' as Biome })) for (const wood of [false, true]) {
+      const { herds, herd, step } = herdOf(kind, biome);
+      if (wood) herds.blocked = trunk;
+      let px = herd.x, pz = herd.z + 120, closest = Infinity;
+      for (let t = 0; t < 60 * 20; t++) {
+        // Straight at whichever is nearest.
+        const a = herd.animals.reduce((b, c) => Math.hypot(c.x - px, c.z - pz) < Math.hypot(b.x - px, b.z - pz) ? c : b);
+        const d = Math.hypot(a.x - px, a.z - pz) || 1;
+        px += (a.x - px) / d * sprint / 20; pz += (a.z - pz) / d * sprint / 20;
+        step(1 / 20, px, pz);
+        closest = Math.min(closest, nearest(herd, px, pz));
+      }
+      expect(closest, `${kind}${wood ? ' in a wood' : ''}`).toBeGreaterThan(4);
+    }
   });
 
   it('settle if you keep your distance: bison soon graze again, deer keep watching', () => {

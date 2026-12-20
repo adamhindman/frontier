@@ -251,6 +251,22 @@ export class Trees {
     return false;
   }
 
+  // The trunks that would hide something `body` metres round at (x, y) from
+  // (fromX, fromY), in tiles: how far each is from (x, y), in metres.
+  between(x: number, y: number, fromX: number, fromY: number, body: number, metresPerTile: number): number[] {
+    const dx = fromX - x, dy = fromY - y, length = Math.hypot(dx, dy) || 1e-6, found: number[] = [];
+    const cell = (a: number, b: number) => [Math.floor((Math.min(a, b) - 0.5) / CELL), Math.floor((Math.max(a, b) + 0.5) / CELL)];
+    const [x0, x1] = cell(x, fromX), [y0, y1] = cell(y, fromY);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      for (const t of this.cells.get(`${cx},${cy}`)?.trunks ?? []) {
+        const along = ((t.x - x) * dx + (t.y - y) * dy) / length;
+        if (along <= 0 || along >= length) continue;
+        if (Math.abs((t.x - x) * dy - (t.y - y) * dx) / length < (t.r + body) / metresPerTile) found.push(along * metresPerTile);
+      }
+    }
+    return found;
+  }
+
   // How many trees stand within `radius` tiles of (x, y). Only trees already
   // grown around the player count.
   countNear(x: number, y: number, radius: number): number {

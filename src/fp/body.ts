@@ -70,7 +70,9 @@ export class Body {
       const y = LIFT * walking * Math.max(0, Math.sin(a));
       const x = (i ? -1 : 1) * HIP_X;
       this.boots[i].position.set(x, y, z);
-      const ankle = new THREE.Vector3(x, y + 0.12, z + 0.05), hip = new THREE.Vector3(x, Math.min(HIP_Y, eye - 0.75), FEET_BACK);
+      // Crouched, your hips come down and back.
+      const hipY = Math.min(HIP_Y, Math.max(0.4, eye - 0.75));
+      const ankle = new THREE.Vector3(x, y + 0.12, z + 0.05), hip = new THREE.Vector3(x, hipY, FEET_BACK + (HIP_Y - hipY) * 0.5);
       const along = hip.clone().sub(ankle);
       this.legs[i].position.copy(ankle);
       this.legs[i].scale.set(1, along.length(), 1);

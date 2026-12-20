@@ -31,7 +31,7 @@ const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour i
 const TOO_TIRED = 10;     // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
-const RUN_SPEED  = 1.9;
+export const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
 const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
 const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch

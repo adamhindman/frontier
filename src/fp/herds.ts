@@ -13,6 +13,11 @@
 // differ by kind (HERDS): deer are the quickest to go, bison the slowest.
 // Each animal steers round trunks, water and cliffs, and tilts with the ground.
 //
+// All those distances stretch and shrink with how plainly each of them can see
+// or hear you (stealth.ts, and `sight` for what's in the way). Wary, they grow
+// suspicious while they can tell you're there, until they bolt; keep still or
+// out of sight and they soon go back to grazing.
+//
 // A shot puts every herd in earshot to flight (startle). An animal that's hit
 // (wound) drops dead, or leaves the others as a herd of its own, slowed and
 // perhaps bleeding to death. The dead lie where they fell until you've gone,
@@ -27,9 +32,10 @@
 
 import type { Biome } from '../biomes';
 import { randomFrom } from './landmarks';
+import type { Presence } from './stealth';
 import type { TerrainSample } from './terrain';
 import { buildHoofed, coatFor, type Rig } from './animalShapes';
-import { GALLOP, TROT, WALK, advance, motionAt, watch, type Motion } from './animalMotion';
+import { TROT, WALK, advance, motionAt, watch, type Motion } from './animalMotion';
 
 export const CELL = 60; // tiles
 const LIVE = 450;       // metres within which herds are alive
@@ -43,11 +49,12 @@ export interface HerdKind {
   wary: number;         // metres at which they stop and watch you
   flight: number;       // and bolt
   pressed: number;      // how much further off they bolt if you come straight at them, at walking pace
+  // (These are for when you're seen as plainly as 1 in stealth.ts; walking upright in the open is 2.)
   patience: number;     // seconds they'll put up with you halfway between wary and flight
   settle: number;       // seconds of you keeping your distance before they graze again, watched
   lookout: number;      // the share of a grazing herd with its head up
   run: number;          // metres they run before settling
-  pace: number;         // how they run, in gaits (animalMotion's GALLOP, TROT)
+  bolt: number;         // metres a second they flee at: always more than you can sprint (about 13 down a gentle slope)
   lag: number;          // seconds the slowest is behind the first to bolt
   climber: boolean;     // at home on steep ground
   health: number;       // how much of WOUNDS' damage kills it
@@ -67,29 +74,29 @@ export interface HerdKind {
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, and go far, in great bounds.
   deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6,
-    wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, pace: GALLOP, lag: 0.2, climber: false, health: 100 },
-  // A moose lets you nearer, watches a long while, and trots off.
+    wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, bolt: 17, lag: 0.2, climber: false, health: 100 },
+  // A moose lets you nearer, watches a long while, and makes off.
   moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0,
-    wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, pace: TROT * 1.3, lag: 0, climber: false, health: 240 },
+    wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, bolt: 14.5, lag: 0, climber: false, health: 240 },
   // Bison hardly mind you: they soon graze again, and lumber off late and not far.
   bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7,
-    wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, pace: GALLOP * 0.75, lag: 1.6, climber: false, health: 300 },
+    wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, bolt: 14.5, lag: 1.6, climber: false, health: 300 },
   // Horses are watchful and run far, all together.
   horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6,
-    wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, pace: GALLOP, lag: 0.4, climber: false, health: 200 },
+    wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, bolt: 18, lag: 0.4, climber: false, health: 200 },
   sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5,
-    wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, pace: GALLOP, lag: 0.6, climber: true, health: 80 },
+    wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, bolt: 14.5, lag: 0.6, climber: true, health: 80 },
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
-    wary: 38, flight: 16, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, pace: GALLOP, lag: 0.3, climber: true, health: 80 },
+    wary: 38, flight: 16, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, bolt: 14.5, lag: 0.3, climber: true, health: 80 },
   // Wolves keep their distance: they get up and watch you from far off, then
-  // lope away, and soon stop to look back.
+  // run, and soon stop to look back.
   wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
-    wary: 50, flight: 30, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, pace: TROT * 1.3, lag: 0.6, climber: false, health: 80,
+    wary: 50, flight: 30, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, bolt: 16, lag: 0.6, climber: false, health: 80,
     pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
   // Rabbits sit tight until you're close, then dash for their burrows.
   rabbit: { members: ['rabbit'], size: [2, 6], home: { plains: 0.3, hills: 0.3, forest: 0.12, desert: 0.12, beach: 0.08 }, spread: 3,
-    wary: 22, flight: 11, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, pace: GALLOP * 1.4, lag: 0.5, climber: false, health: 15,
+    wary: 22, flight: 11, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, bolt: 15, lag: 0.5, climber: false, health: 15,
     warren: { holes: [2, 5], hide: [20, 60], range: [20, 30] } },
 };
 
@@ -214,7 +221,7 @@ export interface Animal {
   slot: [number, number];          // its place in the herd, metres from the middle
   until: number;                   // seconds before it next changes its mind
   looking: number;                 // where it's glancing while grazing, + to its left
-  leg: number;                     // its natural pace: speed = pace * leg
+  leg: number;                     // its natural pace: walking or trotting speed = gait * leg
   lag: number;                     // seconds it takes to bolt after the first
   rank: number;                    // its place in the herd's order: 0 leads a pack's file
   body: number;                    // metres from its middle that it keeps off tree trunks
@@ -228,6 +235,8 @@ export interface Animal {
   fall: number;                    // seconds since it dropped dead
   side: number;                    // which way it falls: 1 onto its right, -1 onto its left
   harvested: number;               // the share of the work of harvesting it done (harvest.ts)
+  sees: number;                    // how much of you it can see past what's in the way, 0 to 1
+  glance: number;                  // seconds until that's looked into again
 }
 
 export interface Herd {
@@ -244,6 +253,8 @@ export interface Herd {
   closing: number;                 // how fast you're coming nearer, metres a second (smoothed)
   still: number;                   // seconds since you last came nearer
   suffer: number;                  // metres within which they no longer graze: `wary`, or nearer once they've settled with you about
+  suspicion: number;               // 0 to 1, when they bolt: grows while they're wary and can tell you're there, and fades while they graze
+  lost: number;                    // seconds since they could last tell you were there
   animals: Animal[];               // the living
   fallen: Animal[];                // the dead, where they lie
   // A pack's: when it's on the move through the day (hours, its own), and its howling.
@@ -260,6 +271,12 @@ export type Blocked = (x: number, z: number, body: number) => boolean;
 const rigs = new Map<string, Rig>();
 const rigOf = (kind: string) => { let r = rigs.get(kind); if (!r) rigs.set(kind, r = buildHoofed(kind).rig); return r; };
 
+const PLAIN: Presence = { seen: 1, heard: 1 }; // noticed at just the distances in HERDS
+const HEAD_DOWN = 0.75; // how far off a grazing or resting animal sees you, as a share of one that's looking up
+const LEAST = 0.25;     // the share of `flight` within which they always bolt, however well you're hidden
+const NOTICED = 0.35;   // how suspicious they are as they look up
+const SHAKEN = 0.6;    // how suspicious they still are after bolting
+
 const STRAY = '#'; // in the key of a wounded animal gone off by itself, after its herd's
 
 // Herds come to life in one grid, warrens in a finer one, nearer you.
@@ -274,7 +291,11 @@ export class Herds {
   // The height of the ground as drawn at (x, z) metres, scaled, if the herds
   // are told of it, so that small animals stand on it rather than in or over it.
   surface: ((x: number, z: number) => number) | null = null;
+  // How much of you shows from an eye at (x, y, z) metres, 0 to 1, if the
+  // herds are told of what's in the way.
+  sight: (x: number, y: number, z: number) => number = () => 1;
   private hour = 12;
+  private you: Presence = PLAIN;
   private empty = new Set<string>(); // cells near you with nothing in them
   private strays = 0; // wounded animals gone off by themselves, so far
 
@@ -297,9 +318,11 @@ export class Herds {
 
   // Brings herds near (px, pz) to life, drops far ones, and moves them on by
   // dt seconds. Positions are metres; m metres to a tile, vs the vertical
-  // scale; `hour` the time of day, which wolves go by.
-  update(dt: number, px: number, pz: number, m: number, vs: number, hour = 12) {
+  // scale; `hour` the time of day, which wolves go by; `you`, how plainly you
+  // can be seen and heard (stealth.ts).
+  update(dt: number, px: number, pz: number, m: number, vs: number, hour = 12, you = PLAIN) {
     this.hour = hour;
+    this.you = you;
     const near = new Set<string>();
     for (const { cell, live, plan: planOf, prefix } of LAYERS) {
       const span = Math.ceil(live / m / cell), pcx = Math.floor(px / m / cell), pcy = Math.floor(pz / m / cell);
@@ -315,8 +338,9 @@ export class Herds {
       }
     }
     for (const [key, herd] of this.live) {
-      const gone = key.includes(STRAY) ? Math.hypot(herd.x - px, herd.z - pz) > LIVE : !near.has(key);
-      if (gone) this.live.delete(key);
+      // Not while it's still about, however far from home it has run.
+      const far = Math.hypot(herd.x - px, herd.z - pz) > (herd.kind.warren ? WARREN_LIVE : LIVE);
+      if (far && !near.has(key)) this.live.delete(key);
     }
     for (const key of this.empty) if (!near.has(key)) this.empty.delete(key);
     if (dt > 0) for (const herd of this.live.values()) this.step(herd, dt, px, pz, m, vs);
@@ -333,6 +357,7 @@ export class Herds {
     herd.ran = 0;
     herd.howling = -1;
     herd.suffer = herd.kind.wary;
+    herd.suspicion = SHAKEN;
     if (herd.mode === 'flee') return;
     herd.mode = 'flee';
     herd.since = 0;
@@ -431,7 +456,7 @@ export class Herds {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.standAt(ax, az, m, vs),
         heading: rand() * Math.PI * 2, m: motion, slot: [ax - x, az - z], until: rand() * 20, looking: 0,
         leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
-        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0,
+        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0, sees: 1, glance: i % 6 * 0.07, // (staggered, without drawing on rand, which would move them all)
       };
     });
     const holes = (plan.holes ?? []).map(({ dx, dy }): [number, number, number] => [x + dx, this.standAt(x + dx, z + dy, m, vs), z + dy]);
@@ -441,9 +466,26 @@ export class Herds {
     else if (kind.pack) for (const a of animals) a.m.graze = 0;
     return {
       plan, kind, x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0,
-      near: Infinity, closing: 0, still: 0, suffer: kind.wary, animals, fallen: [],
+      near: Infinity, closing: 0, still: 0, suffer: kind.wary, suspicion: 0, lost: 0, animals, fallen: [],
       offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0), holes,
     };
+  }
+
+  // How near you seem to whichever of them notices you most: its distance in
+  // metres, over how plainly (`reach`) it sees or hears you.
+  private sense(herd: Herd, above: Animal[], dt: number, px: number, pz: number): { felt: number; reach: number } {
+    let felt = Infinity, reach = 0;
+    for (const a of above) {
+      const d = Math.hypot(a.x - px, a.z - pz);
+      if (d < herd.kind.wary * 4 && (a.glance -= dt) < 0) {
+        a.sees = this.sight(a.x, a.y + Math.max(0.5, a.rig.shoulder * 1.2), a.z);
+        a.glance = 0.25 + Math.random() * 0.2;
+      }
+      const down = a.m.graze > 0.5 || a.m.rest > 0.5;
+      const plain = Math.max(0.01, this.you.heard, this.you.seen * a.sees * (down ? HEAD_DOWN : 1));
+      if (d / plain < felt) { felt = d / plain; reach = plain; }
+    }
+    return { felt, reach };
   }
 
   private step(herd: Herd, dt: number, px: number, pz: number, m: number, vs: number) {
@@ -463,22 +505,36 @@ export class Herds {
 
     // What the herd as a whole does. Coming straight at them puts them to flight
     // from further off; keeping your distance lets them settle, watchfully.
-    const flight = k.flight * (1 + (k.pressed - 1) * Math.min(1.6, Math.max(0, herd.closing / 1.4)));
+    // Run at them and they go sooner still, to have got up speed before you arrive.
+    // All of it goes by how near you seem, so the stealthier you are, the nearer you get.
+    const { felt, reach } = this.sense(herd, above, dt, px, pz);
+    const pressed = k.flight * (1 + (k.pressed - 1) * Math.min(1.6, Math.max(0, herd.closing / 1.4))) + 2 * Math.max(0, herd.closing - 6);
+    const flight = Math.max(k.flight * LEAST, pressed * reach ** 0.75);
+    herd.lost = felt > k.wary * 1.25 ? herd.lost + dt : 0;
     if (herd.mode === 'calm') {
-      if (above.length && near < Math.min(herd.suffer, k.wary)) become('wary');
-      if (near > k.wary * 1.3) herd.suffer = k.wary; // you've gone: they forget you
+      herd.suspicion = Math.max(0, herd.suspicion - dt / (k.settle * 1.5));
+      if (above.length && (felt < Math.min(herd.suffer, k.wary) || near < k.flight * LEAST)) {
+        become('wary');
+        herd.suspicion = Math.max(NOTICED, herd.suspicion);
+      }
+      if (felt > k.wary * 1.3) herd.suffer = k.wary; // you've gone: they forget you
     } else if (herd.mode === 'wary') {
-      if (near < flight || (herd.since > k.patience && near < (k.wary + k.flight) / 2)) {
+      // Hardly growing at the edge of what they notice, fast close to.
+      const sure = Math.min(2, Math.max(0, (k.wary - felt) / ((k.wary - k.flight) / 2)));
+      herd.suspicion += sure ** 3 * dt / k.patience;
+      if (above.length && (near < flight || herd.suspicion >= 1)) {
         become('flee');
         herd.ran = 0;
+        herd.suspicion = SHAKEN;
         if (warren) for (const a of above) this.chooseHole(herd, a, px, pz);
       }
-      else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = near * 0.85; become('calm'); }
-      else if (near > k.wary * 1.25 && herd.since > 5) become('calm');
+      else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = felt * 0.85; become('calm'); }
+      // Nothing there after all: the jumpier the kind, the longer it takes to be sure.
+      else if (herd.lost > 3 + k.settle * 0.12 && herd.since > 5) become('calm');
     } else if (warren) {
       // Gone to ground: they stay down while you're about.
       if (!above.length && near > k.wary) { herd.suffer = k.wary; become('calm'); }
-    } else if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; become('calm'); }
+    } else if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; become(felt < k.wary ? 'wary' : 'calm'); } // looking back, if you still show
     // Down below, they wait a while, and longer if you're near, then come up
     // one at a time; one put to flight while up runs for a burrow too.
     if (warren) for (const a of herd.animals) {
@@ -505,7 +561,7 @@ export class Herds {
     // each rabbit runs for its own burrow.
     let speed = 0, dir: [number, number] = [Math.sin(herd.drift), Math.cos(herd.drift)];
     if (warren) {
-      const dash = herd.mode === 'flee' ? Math.min(...herd.animals.map(a => a.leg)) * k.pace : 0;
+      const dash = herd.mode === 'flee' ? k.bolt : 0;
       for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, dash, climber);
       return;
     }
@@ -527,12 +583,13 @@ export class Herds {
         const ux = this.grade(herd.x, herd.z, 1, 0, m, vs), uz = this.grade(herd.x, herd.z, 0, 1, m, vs);
         if (Math.hypot(ux, uz) > 0.1) dir = norm([dir[0] + ux / Math.hypot(ux, uz) * 0.6, dir[1] + uz / Math.hypot(ux, uz) * 0.6]);
       }
-      speed = Math.min(...herd.animals.map(a => a.leg * vigour(a, k))) * k.pace * 0.85 * (herd.ran > k.run ? 0.5 : 1);
+      // Once they've run their distance they ease off, unless you're still close behind.
+      speed = Math.min(...herd.animals.map(a => vigour(a, k))) * k.bolt * (herd.ran > k.run && near > k.wary ? 0.5 : 1);
       herd.ran += speed * dt;
     }
     if (speed > 0) {
       // Round water and cliffs: the nearest clear way within a half-turn.
-      const look = Math.max(12, speed * 3);
+      const look = Math.max(12, speed * 1.2);
       let clear: [number, number] | null = null;
       for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6]) {
         const c = Math.cos(turn), s = Math.sin(turn), d: [number, number] = [dir[0] * c + dir[1] * s, -dir[0] * s + dir[1] * c];
@@ -576,8 +633,8 @@ export class Herds {
   private stepAnimal(herd: Herd, a: Animal, dt: number, px: number, pz: number, m: number, vs: number, herdSpeed: number, climber: boolean) {
     if (a.under >= 0) return;
     const k = herd.kind, ease = (rate: number) => 1 - Math.exp(-dt * rate);
-    // The slow to react keep watching a moment after the rest have gone.
-    const mode: Mode = herd.mode === 'flee' && herd.since < a.lag ? 'wary' : herd.mode;
+    // The slow to react keep watching a moment after the rest have gone, unless you're nearly on them.
+    const mode: Mode = herd.mode === 'flee' && herd.since < a.lag && Math.hypot(a.x - px, a.z - pz) > k.flight * 1.5 ? 'wary' : herd.mode;
     a.until -= dt;
     let tx = herd.x + a.slot[0], tz = herd.z + a.slot[1];
     let want = 0, graze = 0, alert = 0, lookAt = a.looking, rest = 0, howl = 0;
@@ -631,7 +688,7 @@ export class Herds {
     } else if (k.warren) {
       // Straight for its burrow, and down it.
       [tx, , tz] = herd.holes[a.hole];
-      if (Math.hypot(tx - a.x, tz - a.z) < 0.5) { this.goUnder(herd, a); return; }
+      if (Math.hypot(tx - a.x, tz - a.z) < Math.max(0.5, a.m.speed * dt)) { this.goUnder(herd, a); return; }
       want = herdSpeed;
     } else {
       // Keep up with the herd, catching up on its place in it, aiming a little ahead.
@@ -640,7 +697,7 @@ export class Herds {
       want = Math.max(0, herdSpeed + Math.max(-2, Math.min(3, behind * 0.4)));
     }
 
-    if (a.bleed || a.lame) want = Math.min(want, a.leg * k.pace * vigour(a, k));
+    if (a.bleed || a.lame) want = Math.min(want, k.bolt * vigour(a, k));
 
     // Turn towards where it's going, round any trunk, water or drop in the way;
     // then go, slower while still turning, and slower uphill.
@@ -659,11 +716,12 @@ export class Herds {
         const h = [goal + side * swerve, goal - side * swerve].find(clear);
         if (h !== undefined) { goal = h; break; }
       }
-      const turn = wrap(goal - a.heading), most = (mode === 'flee' ? 3 : 1.6) * dt;
+      const turn = wrap(goal - a.heading), most = (mode === 'flee' ? 6 : 1.6) * dt;
       a.heading = wrap(a.heading + Math.max(-most, Math.min(most, turn)));
       want *= Math.max(0.2, Math.cos(Math.min(Math.PI / 2, Math.abs(turn))));
       const up = this.grade(a.x, a.z, Math.sin(a.heading), Math.cos(a.heading), m, vs);
-      if (up > 0) want *= Math.max(0.35, 1 - up * (climber ? 0.5 : 1.5));
+      // (Fleeing, a slope slows them no more than it does you.)
+      if (up > 0) want *= Math.max(0.35, 1 - up * (climber ? 0.5 : mode === 'flee' ? 0.9 : 1.5));
     } else want = 0;
     a.m.speed += (want - a.m.speed) * ease(mode === 'flee' ? 3 : 2);
     const fx = Math.sin(a.heading), fz = Math.cos(a.heading);

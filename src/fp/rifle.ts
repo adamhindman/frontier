@@ -3,6 +3,7 @@
 // hits here: rifleModel.ts draws it, and main.ts finds what the ball strikes.
 
 import type { Inventory } from './inventory';
+import { CROUCH } from './stealth';
 
 export const rifleTuning = {
   reload: 6, // seconds from one shot until you could aim the next
@@ -19,6 +20,7 @@ export interface Steadiness {
   tired: boolean;
   weak: number;   // from hunger, 0 to 1
   moving: number; // as a share of a walk
+  crouched?: number; // 0 to 1
 }
 
 export type RifleSound = 'ram' | 'cock';
@@ -86,8 +88,9 @@ export class Rifle {
   }
 
   // Where the aim wanders to at `time` seconds, in radians: [left, up].
-  wander(time: number, { winded, tired, weak, moving }: Steadiness): [number, number] {
-    const size = 0.0011 * rifleTuning.sway * this.aimed * (1 + 4 * winded + (tired ? 1.5 : 0) + 3 * weak + 3 * moving);
+  wander(time: number, { winded, tired, weak, moving, crouched = 0 }: Steadiness): [number, number] {
+    const size = 0.0011 * rifleTuning.sway * this.aimed * (1 + 4 * winded + (tired ? 1.5 : 0) + 3 * weak + 3 * moving)
+      * (1 - CROUCH.steady * crouched * (1 - moving));
     return [size * (Math.sin(time * 0.9) + 0.5 * Math.sin(time * 2.1 + 1)), size * (Math.sin(time * 1.3 + 2) + 0.4 * Math.sin(time * 2.9))];
   }
 }

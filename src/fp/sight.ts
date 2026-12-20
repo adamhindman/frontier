@@ -35,9 +35,9 @@ export function raiseGaze(from: Point, yaw: number, pitch: number, near: number,
   return pitch;
 }
 
-// Whether the ground leaves a clear line between two points.
-export function canSee(from: Point, to: Point, ground: Ground): boolean {
-  const steps = Math.ceil(Math.min(200, Math.hypot(to.x - from.x, to.z - from.z) / 12));
+// Whether the ground leaves a clear line between two points, checked `every` so many metres.
+export function canSee(from: Point, to: Point, ground: Ground, every = 12): boolean {
+  const steps = Math.ceil(Math.min(200, Math.hypot(to.x - from.x, to.z - from.z) / every));
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const y = from.y + (to.y - from.y) * t;

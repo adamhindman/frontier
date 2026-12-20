@@ -33,6 +33,7 @@ export interface HudState {
   paused: boolean;
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
   rifle: 'away' | 'ready' | 'aiming';
+  crouching: boolean;
 }
 
 // A name floating over a place in the world.
@@ -77,7 +78,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const camp = button('C', 'build_campfire');
   const rest = button('R', 'rest'), survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
   }
@@ -286,8 +287,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (now - updatedAt < 150) return;
       const passed = (now - updatedAt) / 1000;
       updatedAt = now;
-      health(stats.health / 100, `${Math.round(stats.health)}`);
       $('fps').textContent = `${Math.round(s.fps)} FPS`;
+      health(stats.health / 100, `${Math.round(stats.health)}`);
       energy(stats.energy / 100, `${Math.round(stats.energy)}`);
       warmth(stats.warmth / 100, getWarmthLabel(stats.warmth));
       if (!s.paused) {
@@ -318,6 +319,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('map-button').classList.toggle('active', !$('map-panel').hidden);
       if (!$('pack').hidden) fillPack();
       $('pack-button').classList.toggle('active', !$('pack').hidden);
+      $('crouch-button').classList.toggle('active', s.crouching);
       $('rifle-button').hidden = !inventory.has('rifle');
       $('rifle-button').classList.toggle('active', s.rifle !== 'away');
       $('rifle-button').classList.toggle('unavailable', !inventory.has('cartridges'));

@@ -59,9 +59,11 @@ export function watch(m: Motion, want: number, dt: number, moving = m.speed > 0.
 export const pace = (rig: Rig, speed: number) => speed / Math.sqrt(9.8 * rig.leg);
 export const WALK = 0.45, TROT = 1.3, GALLOP = 2.6; // typical paces of each gait
 
-// Strides a second at this speed.
+// Strides a second at this speed. Flat out, most of the speed comes from longer
+// strides, but they quicken a little too.
 export function cadence(rig: Rig, speed: number): number {
-  return Math.sqrt(9.8 / rig.leg) * (0.17 + 0.13 * Math.min(pace(rig, speed), 2.8));
+  const p = pace(rig, speed);
+  return Math.sqrt(9.8 / rig.leg) * (0.17 + 0.13 * Math.min(p, 2.8) + 0.05 * Math.min(Math.max(p - 2.8, 0), 4));
 }
 
 // Moves the stride on by dt seconds.

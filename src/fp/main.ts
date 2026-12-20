@@ -31,7 +31,8 @@ import { getSeasonLabel } from '../weather';
 import { createTerrain, drawnHeight, findStart, METRES_PER_TILE } from './terrain';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
-import { Grass, grassTuning } from './grass';
+import { Grass, coverAt, grassTuning } from './grass';
+import { CROUCH, coverFrom, pastTrunks, presence } from './stealth';
 import { Debris, debrisTuning } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform } from './environment';
 import { Expedition, type Campfire, type Canoe } from './expedition';
@@ -455,6 +456,7 @@ function groundUnderfoot(): Ground {
 // few times a second, since it changes slowly.
 let heard: Pick<Surroundings, 'river' | 'rapids' | 'still' | 'surf' | 'wooded' | 'barren'> = { river: 0, rapids: 0, still: 0, surf: 0, wooded: 0, barren: false };
 let heardAt = 0;
+let cover = 0; // how well what grows about you would hide you, crouched: 0 to 1
 function listen() {
   let river = 0, rapids = 0, still = 0, surf = 0, total = 0;
   for (const r of [0, 1, 3, 6, 10]) {
@@ -472,6 +474,8 @@ function listen() {
   const norm = (v: number) => Math.min(1, v / total * 4);
   const biome = terrain.biomeOf(terrain.sample(player.x, player.y));
   const wooded = { forest: 1, swamp: 0.8, plains: 0.4, hills: 0.3 }[biome as string] ?? 0;
+  cover = settings.grass && !onStone(player.x, player.y) && roads.underfoot(player.x, player.y) < 0.5
+    ? coverFrom(coverAt(terrain, terrain.sample(player.x, player.y), player.x, player.y, 0)) : 0;
   heard = { river: norm(river), rapids: norm(rapids), still: norm(still), surf: norm(surf), wooded,
     barren: biome === 'snow' || biome === 'desert' || biome === 'mountains' };
 }
@@ -518,6 +522,7 @@ function act(code: string) {
   if (code === 'KeyK') { toggleMouseLook(); return; }
   if (code === 'KeyI') { hud.togglePack(); syncMouse(); return; }
   if (code === 'Digit1') { handleRifle(); return; }
+  if (code === 'KeyX') { crouch(); return; }
   if (code === 'KeyE') { eat(); return; }
   const id = { KeyC: 'build_campfire', KeyR: 'rest', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
@@ -556,6 +561,44 @@ function toggleLantern() {
   const { stats } = expedition;
   if (stats.worklightLantern > 0) stats.worklightOn = !stats.worklightOn;
 }
+
+// --- Crouching, and hiding from animals (stealth.ts) ---
+// Only the camera comes down: player.eye stays at standing height, so that
+// where you can walk is the same.
+let crouching = false;
+let low = 0; // 0 upright to 1 crouched, easing between
+
+// Why you can't crouch here, or null.
+function mustStand(): string | null {
+  const s = terrain.sample(player.x, player.y);
+  if (expedition.hasCanoe) return 'You can’t crouch with the canoe.';
+  if (climb || (s.wet > 0 && !onStone(player.x, player.y) && (s.waterLevel - s.height) * settings.verticalScale > WADING)) return 'You can’t crouch in deep water.';
+  return null;
+}
+function crouch() {
+  if (player.fly || isHelpless() || bed) return;
+  const refusal = crouching ? null : mustStand();
+  if (refusal) hud.say(refusal); else crouching = !crouching;
+}
+
+// How plainly animals see and hear you now, whatever's between you.
+function myPresence(weather: WeatherEvent) {
+  const paddling = paddler.afloat;
+  return presence({
+    speed: isHelpless() ? 0 : paddling ? paddleEffort * settings.walkSpeed * 0.6 : Math.hypot(velocity.x, velocity.y),
+    walk: settings.walkSpeed, running: runningNow, low: bed ? 1 : low, ground: groundUnderfoot(), cover,
+    dark: THREE.MathUtils.clamp((1 - env.daylight) / 0.7, 0, 1), lamp: expedition.stats.worklightOn, weather,
+    water: Math.max(heard.river, heard.rapids, heard.surf),
+  });
+}
+// How much of you shows from an animal's eye: none past a hill or a wall, less past trees.
+herds.sight = (x, y, z) => {
+  const m = settings.metresPerTile, to = camera.position, from = { x, y, z };
+  if (!canSee(from, to, herds.surface!, 2)) return 0;
+  const d = Math.hypot(to.x - x, to.y - y, to.z - z) || 1;
+  if (solids.strike(from, { x: (to.x - x) / d, y: (to.y - y) / d, z: (to.z - z) / d }, d) !== null) return 0;
+  return settings.trees ? pastTrunks(trees.between(to.x / m, to.z / m, x / m, z / m, 0.1, m)) : 1;
+};
 
 // --- The rifle ---
 const rifle = new Rifle(inventory), rifleView = new RifleView(), smoke = new Gunsmoke();
@@ -1556,7 +1599,8 @@ function move(dt: number) {
     const dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / len;
     const dy = (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / len;
     const wantsToRun = held('ShiftLeft', 'ShiftRight') > 0 && !rifle.isAiming;
-    let speed = settings.walkSpeed * (1 - 0.6 * rifle.aimed); // you creep while you aim
+    if (wantsToRun) crouching = false;
+    let speed = settings.walkSpeed * (1 - 0.6 * rifle.aimed) * (1 - (1 - CROUCH.pace) * low); // you creep while you aim
     if (player.fly) {
       speed *= wantsToRun ? 25 : 10;
     } else {
@@ -1650,7 +1694,7 @@ function move(dt: number) {
   });
   if (footfalls) {
     const ground = groundUnderfoot();
-    sound.footstep(ground, (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1));
+    sound.footstep(ground, (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1) * (1 - (1 - CROUCH.tread) * low));
     leavePrint(ground);
   }
   if (paddler.strokes !== strokesHeard) { strokesHeard = paddler.strokes; if (paddling) sound.stroke(); }
@@ -1744,7 +1788,10 @@ function tick(now: number) {
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
   }
 
-  camera.position.set(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile);
+  if (crouching && (player.fly || swept || bed || mustStand())) crouching = false;
+  low += ((crouching ? 1 : 0) - low) * (1 - Math.exp(-dt * 8));
+  if (Math.abs(low - (crouching ? 1 : 0)) < 0.001) low = crouching ? 1 : 0;
+  camera.position.set(player.x * settings.metresPerTile, player.eye - CROUCH.drop * low, player.y * settings.metresPerTile);
   const here = terrain.sample(player.x, player.y);
   const boat = player.fly || !expedition.hasCanoe ? 'none' : here.wet > 0 ? 'paddling' : 'carrying';
   // Your head moves with your stride; afloat, you rock with the canoe.
@@ -1760,7 +1807,7 @@ function tick(now: number) {
   }
   if (rifle.raised > 0) {
     const [left, up] = rifle.wander(clock, {
-      winded, tired: expedition.stats.energy < 25, weak: weakness(expedition.stats.hunger), moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed),
+      winded, tired: expedition.stats.energy < 25, weak: weakness(expedition.stats.hunger), moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed), crouched: low,
     });
     camera.rotation.y += left;
     camera.rotation.x += up + rifle.kick * 0.03;
@@ -1777,7 +1824,7 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) ? 'carrying' : 'walking'; // no stick with your hands full or in camp
+    const mode = player.fly || bed || swept || climb || boat === 'paddling' || isSurveying() ? 'hidden' : boat === 'carrying' || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) || low > 0.3 ? 'carrying' : 'walking'; // no stick with your hands full, in camp or crouched
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
     if (body.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, mode)) {
       sound.tap(groundUnderfoot());
@@ -1814,7 +1861,7 @@ function tick(now: number) {
   if (settings.grass) updateGrass(wind, 3);
   if (settings.animals) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
-    herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour);
+    herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour, myPresence(weather));
     if (toKill) layOneDead();
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
     herdSound.update(dt, herds, feetX, feetY, yaw, m, expedition.hour);
@@ -1851,7 +1898,7 @@ function tick(now: number) {
   renderer.render(scene, camera);
   rifleView.draw(renderer, scene, camera);
   hud.update(now, {
-    rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready',
+    rifle: !rifle.out ? 'away' : rifle.isAiming || !rifle.isLoaded ? 'aiming' : 'ready', crouching,
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly, paused: isPaused(),
     milesCounted, fps,
     surveying: surveying ? '' : null,
