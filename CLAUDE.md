@@ -23,7 +23,7 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 - **The HUD** shows no heading, position or distances. Directions give only an eight-point heading and a distance rounded to five miles.
 - **The mouse** is captured while playing (`syncMouse()` in `main.ts`). Anything new that needs the cursor must count in `wantsCapture()`.
 - **Anything on the ground** takes its height from `drawnHeight()` in `terrain.ts`, not `sample()`, or it floats over ridges.
-- **Test URL parameters** are listed at the top of `src/fp/main.ts`, for example `seed`, `x`, `y`, `day`, `hour`, `weather`, `run`, `near=…`, `away`. `animals.html` and `landmarks.html` are dev-only galleries.
+- **Test URL parameters** are listed at the top of `src/fp/main.ts`, for example `seed`, `x`, `y`, `day`, `hour`, `weather`, `run`, `near=…`, `away`. `animals.html`, `landmarks.html`, `people.html` and `village.html` are dev-only galleries.
 - **Named places** use an invented late-Roman/Byzantine-sounding language (`randomRuinName` in `ruins.ts`). Pins have colours, never names.
 
 ## Key modules (`src/fp/`)
@@ -48,6 +48,8 @@ A browser first-person expedition game (Three.js, Vite, TypeScript). The player 
 - `trees.ts`, `grass.ts`, `debris.ts`: ground cover. Nothing here is saved.
 - `environment.ts`: the sky (`SKY_KEYS`, `skyAt()`), and the ground and plant materials. `sound.ts`: all sound, synthesised with Web Audio.
 - `renown.ts`: the score. Finds (landmarks, lone peaks (off the route only if snow-capped), large lakes, ruins, the capital) are sighted through the spyglass for part of their worth, and discovered up close for the rest, and named then. `naturalFinds.ts` finds peaks and lakes anywhere. Wired up in `main.ts` (`sightFinds`, `findUnder`, `creditPlace`).
+- `peoples.ts`, `peopleShapes.ts`, `peopleMotion.ts`, `peopleModels.ts`, `homeShapes.ts` (the chief's house) and `humbleHomes.ts` (everyone else's): the four nations, how they dress and move, and their houses. `aurenniVillage.ts` and `harganVillage.ts` are whole villages, laid out by hand, for `village.html`. `village.ts` is what villages share (routines, riders, animals, collision) and `villageProps.ts` what's found in any; the Aurenni one was written first and still has its own copy of both. None of it is in the game yet. They mustn't resemble any real people, and no nation has a complexion of its own.
+- `masonry.ts`: the ancients' stonework, shared by every built landmark and what the Aurenni live in, so they look like the same people's work.
 - `save.ts`: a single autosave.
 
 ## Not built yet

@@ -202,6 +202,7 @@ const BILLBOARD_FOG = /* glsl */`
 export function createHaloMaterial(color: string, size: number, lift: number): THREE.Material {
   return new THREE.ShaderMaterial({
     uniforms: { ...uniforms, uColor: { value: new THREE.Color(color) }, uSize: { value: size }, uLift: { value: lift } },
+    side: THREE.DoubleSide, // or it would vanish from a mirrored model
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */`
       uniform float uSize, uNight, uLift; varying vec2 vAt; varying float vDepth, vClear;

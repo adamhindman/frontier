@@ -4,11 +4,13 @@
 
 import * as THREE from 'three';
 import type { KindId } from './landmarks';
+import { OLD_PALE, OLD_STONES, domeCourses, fallenStones, masonry, ringCourse, roundWall, stack } from './masonry';
 import { Builder, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
 import { treeShape } from './trees';
 
 const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
+const PALES = ['#cfc8b8', '#d8d1c2', '#c4bcaa', '#cbbfab', '#ddd6c6']; // for domes
 // Carvings are the stone's own grey, only darker, cut almost flush.
 const CUT = '#5f5f5a';
 const WOOD = '#6b5238', PLANK = '#7d6244', BONE = '#ddd5c0', DEADWOOD = '#d9d3c6', MOSS = '#5c6b3f';
@@ -22,40 +24,42 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   },
   tower: {
     broken(b) {
-      const N = 12;
       // A round wall, standing full height on one side and fallen on the other.
-      for (let i = 0; i < N; i++) {
-        const a = i / N * Math.PI * 2, h = 4 + 15 * Math.max(0, Math.sin(a / 2)) ** 1.6;
-        if (i === 0) continue;
-        const g = new THREE.BoxGeometry(2.1, h + 6, 0.9).translate(0, (h - 6) / 2, 3.6).rotateY(a);
-        b.add(g, STONE, 0.14);
-        const [x, z] = turn(0, 3.6, a);
-        b.solid.push({ x, z, w: 2.1, d: 0.9, rot: a, y0: -6, y1: h });
+      const left = (a: number) => 4 + 15 * Math.max(0, Math.sin((a < 0 ? a + Math.PI * 2 : a) / 2)) ** 1.6;
+      const slits = [[2.6, 6], [-2.5, 9.5], [3.1, 13]];
+      b.drum(0, -6, 0, 4.0, 4.0, 5.2, STONE, 14);
+      roundWall(b, { r0: 4.05, y0: -0.8, y1: 18.6, thick: 0.9, open: (a, y) =>
+        Math.abs(a) < 0.3 || y > left(a) + Math.sin(a * 11) * 0.7 || slits.some(([at, up]) => Math.abs(Math.atan2(Math.sin(a - at), Math.cos(a - at))) < 0.13 && y > up && y < up + 1.5) });
+      const N = 12;
+      for (let i = 1; i < N; i++) {
+        const a = i / N * Math.PI * 2, [x, z] = turn(0, 3.6, a);
+        b.solid.push({ x, z, w: 2.1, d: 0.9, rot: a, y0: -6, y1: left(a) });
       }
-      for (const [x, z, s] of [[1, 7, 1.6], [-2, 8.5, 1.2], [3, 10, 0.9], [-0.5, 5.5, 1.1], [4.5, 7, 0.8]]) {
-        b.box(x, -1.5, z, s, 1.5 + s * 0.6, s * 1.2, STONE);
-      }
+      fallenStones(b, 0.8, 7.2, 22, 3, 1.7);
+      for (const [x, z, s] of [[1, 7, 1.6], [-2, 8.5, 1.2], [3, 10, 0.9]]) { b.posed([x, s * 0.3, z], [0.15, s * 2, 0.1], () => b.box(0, -s, 0, s, s * 1.5, s * 1.2, STONE, false)); b.wall(x, z, s, s * 1.2, s * 0.8); }
+      for (let i = 0; i < 9; i++) { const a = b.random(0.8, 5.5); b.blob(Math.sin(a) * 4.2, 0.15, Math.cos(a) * 4.2, b.random(0.3, 0.7), b.random(0.2, 0.5), MOSS); }
     },
   },
   dome: {
     whole(b) {
-      b.add(new THREE.CylinderGeometry(8.4, 8.8, 9, 16).translate(0, -1.5, 0), STONE, 0.12);
-      b.add(new THREE.SphereGeometry(8, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 3, 0), PALE, 0.1);
+      b.drum(0, -6, 0, 8.5, 8.1, 9.4, STONE, 20);
+      roundWall(b, { r0: 8.8, r1: 8.55, y0: -0.8, y1: 3.5, thick: 0.7, stone: [1.2, 2.2] });
+      b.add(new THREE.SphereGeometry(7.6, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 3, 0), DARK);
+      domeCourses(b, { r: 8, y: 3, thick: 0.5, hexes: PALES });
       b.add(new THREE.ConeGeometry(0.7, 2.6, 6).translate(0, 12, 0), STONE);
-      b.box(0, -1, 8.2, 3, 4, 1.6, STONE, false).box(0, -1, 8.95, 1.6, 3.1, 0.2, SHADOW, false);
+      for (const s of [-1, 1]) stack(b, { x: s * 1.25, z: 8.5, w: 0.8, d: 1.5, y0: -0.8, y1: 2.3, stone: 1.5 });
+      b.box(0, 2.3, 8.5, 3.7, 0.7, 1.7, OLD_PALE, false).box(0, -1, 8.75, 1.75, 3.35, 0.4, SHADOW, false);
       b.wall(0, 0, 15, 15, 9);
     },
     broken(b) {
-      b.add(new THREE.CylinderGeometry(8.4, 8.8, 7.6, 16).translate(0, -2.2, 0), STONE, 0.12);
+      b.drum(0, -6, 0, 8.5, 8.1, 7.4, STONE, 20);
+      roundWall(b, { r0: 8.8, r1: 8.55, y0: -0.8, y1: 1.7, thick: 0.7, stone: [1.2, 2.2] });
       // A cracked eggshell: every side has lost a different amount, so it looks
       // broken from all round.
       const lost = [0.95, 1.25, 1.35, 1.15, 0.6, 0.25, 0.1, 0.3, 0.2, 0.7, 1.1, 0.75];
-      lost.forEach((from, i) => {
-        const slice = Math.PI * 2 / lost.length;
-        const shell = (r: number) => new THREE.SphereGeometry(r, 2, 5, i * slice, slice, from, Math.PI / 2 - from).translate(0, 1.5, 0);
-        b.add(shell(8), PALE, 0.1).add(shell(7.3), DARK, 0.1);
-      });
-      for (const [x, z, s] of [[2, -4, 2.2], [-3, -5, 1.7], [0, -10.5, 2], [5, -9.5, 1.4], [-5, -10, 1.2]]) b.box(x, -2, z, s, 3.5 + s * 0.5, s * 1.3, PALE, false);
+      domeCourses(b, { r: 8, y: 1.5, thick: 0.75, bands: 10, stone: 1.4, hexes: PALES, open: (a, up) => Math.PI / 2 - up < lost[Math.floor(((a / (Math.PI * 2) + 1.25) % 1) * lost.length)] });
+      for (const [x, z, s] of [[2, -4, 2.2], [-3, -5, 1.7], [0, -10.5, 2], [5, -9.5, 1.4], [-5, -10, 1.2]]) b.posed([x, Math.hypot(x, z) < 8 ? 1.6 : 0.2, z], [0.2, s, -0.15], () => b.box(0, -s * 0.5, 0, s, s * 1.2, s * 1.3, PALE, false));
+      fallenStones(b, -1, -10.5, 14, 3.4, 1.8);
       b.wall(0, 0, 15, 15, 6);
     },
   },
@@ -64,6 +68,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   },
   aqueduct: {
     gap(b) {
+      fallenStones(b, 0, 0.5, 16, 4, 2);
       aqueduct(b, [-25, -15, -5, 5, 15, 25], [[-25, 5], [-15, 5], [-5, 1.8], [3.2, 1.8], [5, 5], [15, 5]]);
       for (let i = 0; i < 6; i++) b.rock(b.random(-3.5, 3.5), 0.3, b.random(-3, 4), 1.4, 1, 1.2, STONE);
     },
@@ -97,18 +102,22 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   drowned: {
     tower(b) {
       b.posed([0, 0, 0], [0.04, 0, -0.14], () => {
-        b.drum(0, -25, 0, 4.6, 4, 36, STONE, 14).drum(0, 10.2, 0, 4.2, 4.7, 1.2, STONE, 14);
+        b.drum(0, -25, 0, 4.6, 4.5, 23.6, STONE, 14).drum(0, -1.5, 0, 3.7, 3.4, 12, SHADOW, 12);
+        const windows = [0, 2.1, -2.08];
+        roundWall(b, { r0: 4.65, r1: 4.15, y0: -1.5, y1: 10.2, thick: 0.8, stone: [1, 1.9], open: (a, y) => y > 5 && y < 7.2 && windows.some(w => Math.abs(a - w) < 0.25) });
+        ringCourse(b, { r: 4.1, y: 10.2, h: 0.6, thick: 1.0, stone: [1, 1.6] });
+        ringCourse(b, { r: 4.25, y: 10.8, h: 0.6, thick: 1.1, stone: [1, 1.6] });
         for (let i = 0; i < 8; i++) if (i !== 2 && i !== 3) {
-          const [x, z] = turn(0, 4.1, i / 8 * Math.PI * 2);
-          b.box(x, 11.4, z, 1.5, 1.6, 1.5, STONE, false);
+          const a = i / 8 * Math.PI * 2, [x, z] = turn(0, 4.1, a);
+          b.posed([x, 0, z], [0, a, 0], () => stack(b, { w: 1.5, d: 1.1, y0: 11.4, y1: i === 4 ? 12.1 : 13, stone: 1 }));
         }
-        for (const a of [0, 2.1, 4.2]) { const [x, z] = turn(0, 4.1, a); b.box(x, 5, z, 1.1, 2.2, 1.1, SHADOW, false); }
-        b.drum(0, -0.4, 0, 4.5, 4.45, 1.1, MOSS, 14);
+        for (let i = 0; i < 22; i++) { const a = i / 22 * Math.PI * 2, t = b.random(0.1, 0.9); b.posed([Math.sin(a) * 4.6, t * 0.4, Math.cos(a) * 4.6], [0, a, 0], () => b.box(0, -1, 0, 1.4, 1.2 + t * 0.6, 0.16, MOSS, false)); }
       });
       b.wall(0.6, 0, 7, 7, 11);
     },
     dome(b) {
-      b.add(new THREE.SphereGeometry(10, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -2.5, 0), PALE, 0.1);
+      b.add(new THREE.SphereGeometry(9.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -2.5, 0), DARK);
+      domeCourses(b, { r: 10, y: -2.5, thick: 0.6, bands: 10, stone: 1.9, hexes: PALES });
       b.drum(0, -22, 0, 10.6, 10.6, 19.8, STONE, 18);
       for (let i = 0; i < 9; i++) b.add(new THREE.TorusGeometry(10.05, 0.28, 4, 10, Math.PI / 2).rotateY(i / 9 * Math.PI * 2).translate(0, -2.5, 0), STONE);
       b.drum(0, 7, 0, 1.6, 1.4, 1.9, STONE, 8).drum(0, 8.9, 0, 1.8, 0.1, 2, '#6f8f7c', 8);
@@ -120,14 +129,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     split(b) {
       for (const s of [-1, 1]) {
         b.posed([s * 4, 0, 0], [0, 0, s * -0.13], () => {
-          const N = 6;
-          for (let i = 0; i < N; i++) {
-            const a = (i + 0.5) / N * Math.PI, h = 17 - i * 1.1 - b.random(0, 2);
-            b.add(new THREE.BoxGeometry(2.4, h + 6, 0.9).translate(0, (h - 6) / 2, 4.2).rotateY(s * a), STONE, 0.14);
-          }
+          roundWall(b, { r0: 4.65, y0: -0.8, y1: 17.4, thick: 0.9, stone: [1, 1.9], open: (a, y) => a * s < 0.04 || y > 17 - a * s / Math.PI * 6.6 + Math.sin(a * 9 + s) * 0.9 });
+          roundWall(b, { r0: 4.6, y0: -6, y1: -0.8, thick: 0.9, course: [5, 6], stone: [2, 2.4], open: a => a * s < 0.04 });
         });
         b.wall(s * 7.5, 0, 2.6, 7, 14);
       }
+      for (const s of [-1, 1]) fallenStones(b, s * 6, 5, 12, 2.6, 1.7);
       // One of the ordinary oaks, grown huge.
       b.addColored(treeShape('oak').scale(5, 5, 5).translate(0, -1.5, 0));
       b.wall(0, 0, 4.6, 4.6, 14);
@@ -135,17 +142,28 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   },
   shrine: {
     roofless(b) {
-      b.box(0, -3, 0, 6, 3.4, 6, STONE);
-      for (const [x, h] of [[-2.2, 3.6], [2.2, 3.2]]) for (const z of [-2.2, 2.2]) b.box(x, 0.4, z, 0.8, z > 0 ? h : h - 0.9, 0.8, STONE);
-      b.box(0, 0.4, -2.3, 3.6, 2.2, 0.6, STONE).box(0, 0.4, -0.3, 1.5, 1.1, 1, PALE);
+      stack(b, { w: 6, d: 6, y0: -0.4, y1: 0.4, deep: -3, course: [0.36, 0.44] });
+      b.wall(0, 0, 6, 6, 0.4);
+      for (const [x, h] of [[-2.2, 3.6], [2.2, 3.2]]) for (const z of [-2.2, 2.2]) {
+        const top = 0.4 + (z > 0 ? h : h - 0.9);
+        stack(b, { x, z, w: 1.1, d: 1.1, y0: 0.4, y1: 0.7 });
+        stack(b, { x, z, w: 0.8, d: 0.8, y0: 0.7, y1: top, course: [0.4, 0.65], stone: 0.7 });
+        b.wall(x, z, 0.8, 0.8, top);
+      }
+      b.posed([0, 0.4, -2.3], [0, 0, 0], () => masonry(b, { long: 3.6, thick: 0.6, base: 0, top: u => 2.2 - Math.max(0, u) * 0.55, mossy: 0.5 }));
+      b.wall(0, -2.3, 3.6, 0.6, 2.2);
+      b.box(0, 0.4, -0.3, 1.5, 1.1, 1, PALE).box(0, 1.42, -0.3, 1.75, 0.14, 1.2, OLD_PALE, false);
+      fallenStones(b, 3.6, -2.6, 10, 1.2);
     },
     peaked(b) {
-      b.box(0, -3, 0, 6, 3.4, 6, STONE);
-      for (const x of [-2, 2]) for (const z of [-2, 2]) b.box(x, 0.4, z, 0.7, 2.6, 0.7, STONE);
-      b.box(0, 0.4, 0, 1.5, 1.1, 1.5, PALE);
-      // A corbelled roof: square slabs stacked, each a little smaller, up to a capstone.
-      for (let i = 0; i < 7; i++) b.box(0, 3 + i * 0.68, 0, 5.4 - i * 0.7, 0.62, 5.4 - i * 0.7, i % 2 ? STONE : '#968a70', false);
-      b.box(0, 7.76, 0, 0.7, 0.24, 0.7, STONE, false);
+      stack(b, { w: 6, d: 6, y0: -0.4, y1: 0.4, deep: -3, course: [0.36, 0.44] });
+      b.wall(0, 0, 6, 6, 0.4);
+      for (const x of [-2, 2]) for (const z of [-2, 2]) { stack(b, { x, z, w: 0.75, d: 0.75, y0: 0.4, y1: 3, course: [0.4, 0.6], stone: 0.65 }); b.wall(x, z, 0.7, 0.7, 3); }
+      b.box(0, 0.4, 0, 1.5, 1.1, 1.5, PALE).box(0, 1.42, 0, 1.7, 0.14, 1.7, OLD_PALE, false);
+      // A corbelled roof: square courses stacked, each a little smaller, up to a capstone.
+      for (let i = 0; i < 7; i++) { const w = 5.4 - i * 0.7; stack(b, { w, d: w, y0: 3 + i * 0.68, y1: 3.68 + i * 0.68, course: [0.68, 0.68], stone: 1 }); }
+      b.box(0, 7.76, 0, 0.7, 0.24, 0.7, OLD_PALE, false);
+      for (let i = 0; i < 9; i++) { const k = Math.floor(b.random(0, 4)), w = 2.6 - k * 0.35; b.box((i % 2 ? 1 : -1) * w, 3.67 + k * 0.68, b.random(-w, w) * 0.8, 0.35, 0.07, b.random(0.4, 0.9), MOSS, false); }
     },
   },
   stones: {
@@ -193,8 +211,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   mound: {
     door(b) {
       barrow(b);
-      for (const s of [-1, 1]) b.box(s * 1.35, -0.6, 10.3, 0.8, 3.3, 1, STONE);
-      b.box(0, 2.6, 10.3, 3.7, 0.7, 1.2, STONE).box(0, -0.6, 10.05, 1.9, 3.2, 0.4, SHADOW, false);
+      for (const s of [-1, 1]) {
+        stack(b, { x: s * 1.35, z: 10.3, w: 0.85, d: 1, y0: -0.6, y1: 2.6, course: [0.4, 0.65], stone: 0.9 });
+        stack(b, { x: s * 2.5, z: 10.4, w: 1.5, d: 0.7, y0: -0.6, y1: 1.5, course: [0.3, 0.5], stone: 0.7 }); // walls holding back the earth
+        b.wall(s * 1.35, 10.3, 0.8, 1, 2.7);
+      }
+      b.box(0, 2.6, 10.3, 3.7, 0.7, 1.2, OLD_PALE).box(0, -0.6, 10.05, 1.9, 3.2, 0.4, SHADOW, false);
     },
     ringed(b) {
       barrow(b);
@@ -231,8 +253,9 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   // On a summit: deep footings, since the ground falls away on every side.
   summit: {
     beacon(b) {
-      b.box(0, -6, 0, 10.5, 7.5, 10.5, STONE).box(0, 1.5, 0, 8.4, 1.2, 8.4, STONE);
-      b.drum(0, 2.7, 0, 3.6, 3, 24.3, STONE, 14);
+      stack(b, { w: 10.5, d: 10.5, y0: -0.8, y1: 1.5, deep: -6, stone: 2 }); stack(b, { w: 8.4, d: 8.4, y0: 1.5, y1: 2.7, stone: 1.7 });
+      b.drum(0, 2.7, 0, 3.2, 2.6, 24.3, STONE, 12);
+      roundWall(b, { r0: 3.65, r1: 3.05, y0: 2.7, y1: 27, thick: 0.6, course: [0.75, 1.1], stone: [1.2, 2.2] });
       for (const y of [10.5, 19.5]) b.drum(0, y, 0, 3.75, 3.6, 0.7, PALE, 14);
       b.box(0, 2.7, 3.4, 1.8, 3.4, 0.6, SHADOW, false);
       for (const [a, y] of [[0, 14], [2.1, 16.5], [4.2, 14], [1, 23], [3.6, 23]]) { const [x, z] = turn(0, 3.3, a); b.box(x, y, z, 0.75, 2, 0.75, SHADOW, false); }
@@ -243,13 +266,13 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 10.5, 10.5, 2.7).wall(0, 0, 7, 7, 27);
     },
     statue(b) {
-      b.box(0, -6, 0, 9, 10.5, 9, STONE).box(0, 4.5, 0, 7.5, 0.9, 7.5, PALE);
+      stack(b, { w: 9, d: 9, y0: -0.8, y1: 4.5, deep: -6, course: [0.8, 1.1], stone: 2 }); b.box(0, 4.5, 0, 7.5, 0.9, 7.5, PALE);
       b.posed([0, 5.4, 0], [0, 0, 0], () => figure(b, 22.5, true));
       b.rock(0, 5.4 + 22.5 * 0.885, 0.3, 1.6, 1.9, 1.65, PALE, 0.06, 2); // the head, worn smooth
       b.wall(0, 0, 9, 9, 5.4).wall(0, 0, 6, 4.5, 22);
     },
     column(b) {
-      b.box(0, -6, 0, 7.5, 7.5, 7.5, STONE).box(0, 1.5, 0, 6, 0.9, 6, STONE);
+      stack(b, { w: 7.5, d: 7.5, y0: -0.8, y1: 1.5, deep: -6, stone: 1.8 }); stack(b, { w: 6, d: 6, y0: 1.5, y1: 2.4, stone: 1.5 });
       b.drum(0, 2.4, 0, 1.9, 1.6, 19.5, PALE, 14);
       for (let i = 0; i < 3; i++) b.drum(0, 6 + i * 6, 0, 1.85 - i * 0.08, 1.85 - i * 0.08, 0.3, STONE, 14);
       b.box(0, 21.9, 0, 4.2, 1.35, 4.2, STONE);
@@ -258,7 +281,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 7.5, 7.5, 1.5).wall(0, 0, 3.8, 3.8, 23.25);
     },
     obelisk(b) {
-      b.box(0, -6, 0, 7.5, 7.2, 7.5, STONE).box(0, 1.2, 0, 5.4, 0.9, 5.4, STONE);
+      stack(b, { w: 7.5, d: 7.5, y0: -0.8, y1: 1.2, deep: -6, stone: 1.8 }); stack(b, { w: 5.4, d: 5.4, y0: 1.2, y1: 2.1, stone: 1.4 });
       b.drum(0, 2.1, 0, 2, 1.3, 24.9, PALE, 4).drum(0, 27, 0, 1.3, 0.05, 3, '#c9ae62', 4);
       b.wall(0, 0, 7.5, 7.5, 1.2).wall(0, 0, 3.9, 3.9, 27);
     },
@@ -271,7 +294,8 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     },
     pair(b) { milestone(b, 7, -1.7); milestone(b, 6.3, 1.7); },
     snapped(b) {
-      b.box(0, -2, 0, 3.4, 2.8, 3.4, STONE).drum(0, 0.8, 0, 1.25, 1.2, 3.6, PALE, 12);
+      stack(b, { w: 3.4, d: 3.4, y0: -0.4, y1: 0.8, deep: -2, stone: 1.1 });
+      b.drum(0, 0.8, 0, 1.25, 1.2, 3.6, PALE, 12);
       b.rock(0.1, 4.2, 0, 1.15, 0.8, 1.1, PALE, 0.3);
       b.posed([3.4, 0.9, 1.6], [0, 0.6, -1.5], () => { b.drum(0, -1.6, 0, 1.15, 1.05, 3.2, PALE, 12); });
       b.wall(0, 0, 3.4, 3.4, 0.8).wall(0, 0, 2.4, 2.4, 4.6);
@@ -297,29 +321,58 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   },
   house: {
     roofless(b) {
-      const W = 8, D = 6, H = 3.2, T = 0.6;
-      b.box(0, -0.5, -D / 2, W, H + 0.5, T, STONE);
-      b.box(-W / 4 - 0.6, -0.5, D / 2, W / 2 - 1.2, H + 0.5, T, STONE).box(W / 4 + 0.6, -0.5, D / 2, W / 2 - 1.2, H + 0.5, T, STONE);
-      b.box(0, 2.3, D / 2, 2.4, H - 2.3, T, STONE, false);
+      const W = 8, D = 6, H = 3.2, T = 0.6, PEAK = 5.6;
+      // The long walls have lost their tops, most at one corner; the gables keep theirs.
+      const worn = (u: number, low: number) => H - low * Math.max(0, u / (W / 2)) ** 2 - 0.35 * Math.abs(Math.sin(u * 2.3));
+      b.posed([0, 0, -D / 2], [0, 0, 0], () => masonry(b, { long: W, thick: T, top: u => worn(-u, 1.7), mossy: 0.5 }));
+      b.posed([0, 0, D / 2], [0, 0, 0], () => {
+        masonry(b, { long: W, thick: T, top: u => Math.abs(u) < 1.7 ? H : worn(u, 1.3), holes: [[-1.2, 1.2, -0.5, 2.3]], mossy: 0.5 });
+        b.box(0, 2.3, 0, 3.1, 0.42, T + 0.1, OLD_PALE, false);                     // the lintel
+        b.box(0, -0.5, 0.1, 2.7, 0.62, T + 0.5, OLD_PALE, false);                  // and a worn step
+      });
       for (const s of [-1, 1]) {
-        const gable = new THREE.Shape([new THREE.Vector2(-D / 2 - T / 2, -0.5), new THREE.Vector2(D / 2 + T / 2, -0.5), new THREE.Vector2(D / 2 + T / 2, H), new THREE.Vector2(0, 5.6), new THREE.Vector2(-D / 2 - T / 2, H)]);
-        b.add(new THREE.ExtrudeGeometry(gable, { depth: T, bevelEnabled: false }).translate(0, 0, -T / 2).rotateY(Math.PI / 2).translate(s * W / 2, 0, 0), STONE, 0.12);
-        b.box(s * W / 2, 1.4, 0, T + 0.04, 0.9, 0.7, SHADOW, false);
+        b.posed([s * W / 2, 0, 0], [0, Math.PI / 2, 0], () => {
+          masonry(b, { long: D + T, thick: T, top: u => H + (PEAK - H) * (1 - Math.abs(u) / (D / 2 + T / 2)) + 0.12, holes: [[-0.4, 0.4, 1.3, 2.4]], mossy: 0.3 });
+          b.box(0, 2.4, 0, 1.3, 0.28, T + 0.1, OLD_PALE, false);
+          // Holes where the beams of the upper floor went in.
+          for (const u of [-2, -1.2, 1.2, 2]) b.box(u, 2.75, 0, 0.2, 0.2, T + 0.14, SHADOW, false);
+        });
         b.wall(s * W / 2, 0, T, D, H);
+        b.wall(s * (W / 4 + 0.6), D / 2, W / 2 - 1.2, T, H);
       }
       b.wall(0, -D / 2, W, T, H);
+      fallenStones(b, 3.6, 4.2, 12, 1.7);
+      fallenStones(b, -2.6, -1.4, 10, 1.4);
+      for (const [x, z] of [[-4.5, 3.1], [4.5, -2.7], [-1.9, 3.5]]) for (let i = 0; i < 4; i++) b.blob(x + b.random(-0.3, 0.3), 0.15 + i * 0.1, z + b.random(-0.2, 0.2), b.random(0.2, 0.42), b.random(0.16, 0.3), MOSS);
     },
+    // Dry stone all the way up, each course of the roof a little further in, and part of it fallen through.
     round(b) {
-      b.drum(0, -0.6, 0, 3.2, 3.1, 3.2, '#8b8b86', 16);
-      b.drum(0, 2.5, 0, 3.6, 0.25, 1.9, DARK, 16);
-      b.box(0, -0.2, 3.0, 1.1, 1.8, 0.4, SHADOW, false);
+      b.drum(0, -0.6, 0, 2.75, 2.7, 3.0, SHADOW, 16).drum(0, 2.3, 0, 2.7, 0.3, 1.55, SHADOW, 16);
+      let y = -0.5;
+      while (y < 2.4) {
+        const h = b.random(0.28, 0.42), from = y;
+        ringCourse(b, { r: 2.95, y, h, thick: 0.5, open: a => from < 1.75 && Math.abs(a) < 0.2 });
+        y += h;
+      }
+      const eave = y;
+      for (let i = 0; i < 8; i++) {
+        const t = i / 8, r = 2.95 * Math.sqrt(1 - t ** 1.7) + 0.1;
+        ringCourse(b, { r, y: eave + i * 0.24, h: 0.26, thick: 0.75, open: a => i > 2 && Math.abs(a - 0.95) < 0.12 + i * 0.07 });
+      }
+      b.box(0, 1.7, 2.98, 1.9, 0.34, 0.75, OLD_PALE, false).box(0, -0.2, 2.75, 1.1, 1.95, 0.3, SHADOW, false);
+      for (const s of [1, -1]) b.box(s * 0.68, -0.3, 2.98, 0.3, 2.0, 0.66, OLD_PALE, false);
+      fallenStones(b, 2.9, 2.9, 11, 1.2);
+      for (let i = 0; i < 12; i++) { const a = b.random(1.6, 5.6); b.blob(Math.sin(a) * 3.15, 0.1, Math.cos(a) * 3.15, b.random(0.2, 0.45), b.random(0.12, 0.3), MOSS); }
       b.wall(0, 0, 6, 6, 2.6);
     },
   },
   well: {
     old(b) {
-      b.drum(0, -0.8, 0, 1.45, 1.4, 1.75, STONE, 14).drum(0, 0.95, 0, 1.0, 1.0, 0.03, SHADOW, 14);
-      b.add(new THREE.TorusGeometry(1.22, 0.24, 5, 16).rotateX(Math.PI / 2).translate(0, 0.95, 0), PALE, 0.12);
+      b.drum(0, -0.8, 0, 1.2, 1.2, 1.35, SHADOW, 14);
+      roundWall(b, { r0: 1.5, r1: 1.44, y0: -0.5, y1: 0.95, thick: 0.45, course: [0.26, 0.4], stone: [0.35, 0.75] });
+      ringCourse(b, { r: 1.23, y: 0.95, h: 0.2, thick: 0.6, stone: [0.6, 0.95], open: a => Math.abs(a - 0.9) < 0.3 });
+      fallenStones(b, 1.5, 1.6, 4, 0.5, 0.9);
+      for (let i = 0; i < 7; i++) { const a = b.random(0, 6.3); b.blob(Math.sin(a) * 1.52, 0.06, Math.cos(a) * 1.52, b.random(0.14, 0.3), b.random(0.1, 0.22), MOSS); }
       b.wall(0, 0, 2.9, 2.9, 1);
     },
   },
@@ -348,12 +401,17 @@ function carve(b: Builder, inside: (x: number, y: number) => boolean) {
 }
 
 function archway(b: Builder, cx: number, height: number, width: number) {
-  const r = width / 2, spring = height - r, N = 9, t = r * 0.34;
-  for (const s of [-1, 1]) b.box(cx + s * r, -5, 0, t * 1.35, spring + 5, t * 1.5, STONE);
-  for (let i = 0; i < N; i++) {
-    const a = (i + 0.5) / N * Math.PI;
-    b.add(new THREE.BoxGeometry(Math.PI * r / N * 1.22, t, t * 1.4).rotateZ(a + Math.PI / 2).translate(cx + Math.cos(a) * r, spring + Math.sin(a) * r, 0), STONE);
+  const r = width / 2, spring = height - r, N = 15, t = r * 0.34;
+  for (const s of [-1, 1]) {
+    stack(b, { x: cx + s * r, w: t * 1.35, d: t * 1.5, y0: -0.8, y1: spring - 0.5, deep: -5, course: [0.6, 1], stone: 1.3 });
+    b.box(cx + s * r, spring - 0.5, 0, t * 1.6, 0.5, t * 1.75, OLD_PALE, false);
+    b.wall(cx + s * r, 0, t * 1.35, t * 1.5, spring);
   }
+  for (let i = 0; i < N; i++) {
+    const a = (i + 0.5) / N * Math.PI, key = i === (N - 1) / 2;
+    b.add(new THREE.BoxGeometry(Math.PI * r / N * 1.16, t * (key ? 1.16 : 1), t * (key ? 1.6 : b.random(1.34, 1.44))).rotateZ(a + Math.PI / 2).translate(cx + Math.cos(a) * r, spring + Math.sin(a) * r, 0), key ? OLD_PALE : OLD_STONES[(i * 5) % 6], 0.08);
+  }
+  fallenStones(b, cx + r + 1.5, 2, 7, 1.4, 1.5);
 }
 
 function menhir(b: Builder, x: number, z: number, h: number, rot: number) {
@@ -411,7 +469,11 @@ function face(b: Builder, r: number) {
 // Arches along x between piers, with the channel on top. Spans are [start, length].
 function aqueduct(b: Builder, piers: number[], spans: [number, number][]) {
   const SPRING = 10, TOP = 14.6;
-  for (const x of piers) b.box(x, -10, 0, 2.2, SPRING + 10, 3.4, STONE).box(x, SPRING, 0, 2.7, 0.6, 3.9, STONE, false);
+  for (const x of piers) {
+    stack(b, { x, w: 2.2, d: 3.4, y0: -0.8, y1: SPRING, deep: -10, course: [0.7, 1.05], stone: 1.4 });
+    b.wall(x, 0, 2.2, 3.4, SPRING);
+    b.box(x, SPRING, 0, 2.7, 0.6, 3.9, OLD_PALE, false);
+  }
   const r = 3.95;
   const centres = piers.slice(1).map((x, i) => (x + piers[i]) / 2);
   for (const [from, length] of spans) {
@@ -419,7 +481,8 @@ function aqueduct(b: Builder, piers: number[], spans: [number, number][]) {
     for (let x = from + 0.45; x < to; x += 0.9) {
       const centre = centres.find(c => Math.abs(x - c) < 5) ?? (x < piers[0] ? piers[0] - 5 : piers[piers.length - 1] + 5);
       const u = x - centre, y = Math.abs(u) < r ? SPRING + Math.sqrt(r * r - u * u) : SPRING;
-      b.box(x, y, 0, 0.92, TOP - y, 3, STONE, false);
+      const courses = Math.max(1, Math.round((TOP - y) / 0.85)), h = (TOP - y) / courses;
+      for (let i = 0; i < courses; i++) b.box(x, y + i * h, 0, 0.91, h - 0.015, 3 + b.random(-0.04, 0.08), OLD_STONES[Math.floor(b.random(0, 6))], false);
       const isEnd = (length !== 5) && (x > to - 1 || x < from + 0.5);
       if (!isEnd) b.box(x, TOP, 1.35, 0.92, 2 + b.random(-0.15, 0.1), 0.6, PALE, false).box(x, TOP, -1.35, 0.92, 2 + b.random(-0.15, 0.1), 0.6, PALE, false);
     }
@@ -429,17 +492,28 @@ function aqueduct(b: Builder, piers: number[], spans: [number, number][]) {
 
 // A round Roman milestone on a square foot, its face cut with lines of writing.
 function milestone(b: Builder, top: number, x = 0) {
-  b.box(x, -2, 0, 2.4, 2.7, 2.4, STONE).drum(x, 0.7, 0, 0.8, 0.72, top - 0.7, PALE, 12);
+  stack(b, { x, w: 2.4, d: 2.4, y0: -0.4, y1: 0.7, deep: -2, course: [0.45, 0.6], stone: 0.9 });
+  b.drum(x, 0.7, 0, 0.8, 0.72, top - 0.7, PALE, 12);
   for (let row = 0; row < 5; row++) b.box(x, 1.7 + row * 0.42, 0.74, 0.8 - (row % 2) * 0.2, 0.18, 0.1, CUT, false);
   b.wall(x, 0, 2.4, 2.4, 0.7).wall(x, 0, 1.5, 1.5, top);
 }
 
-function obeliskBase(b: Builder) { b.box(0, -4, 0, 6, 4.5, 6, STONE).box(0, 0.5, 0, 4.4, 0.7, 4.4, STONE); }
+function obeliskBase(b: Builder) {
+  stack(b, { w: 6, d: 6, y0: -0.4, y1: 0.5, deep: -4, course: [0.4, 0.5], stone: 1.4 }); stack(b, { w: 4.4, d: 4.4, y0: 0.5, y1: 1.2, stone: 1.1 });
+  b.wall(0, 0, 6, 6, 0.5).wall(0, 0, 4.4, 4.4, 1.2);
+}
 
 function doorway(b: Builder) {
-  b.box(0, -3, 0, 10, 3.4, 5, STONE).box(0, 0.4, 0, 8.6, 0.4, 3.6, STONE);
-  for (const s of [-1, 1]) b.box(s * 3.6, 0.8, 0, 1.6, 8, 1.8, STONE).box(s * 3.6, 0.8, 0, 2, 0.8, 2.2, DARK, false);
-  b.box(0, 8.8, 0, 9.6, 1.5, 2.2, STONE).box(0, 10.3, 0, 7, 0.8, 1.8, STONE, false);
+  stack(b, { w: 10, d: 5, y0: -0.5, y1: 0.4, deep: -3, course: [0.4, 0.5], stone: 1.5 }); stack(b, { w: 8.6, d: 3.6, y0: 0.4, y1: 0.8, course: [0.4, 0.4], stone: 1.3 });
+  b.wall(0, 0, 10, 5, 0.4).wall(0, 0, 8.6, 3.6, 0.8);
+  for (const s of [-1, 1]) {
+    stack(b, { x: s * 3.6, w: 2, d: 2.2, y0: 0.8, y1: 1.5, stone: 2 }); stack(b, { x: s * 3.6, w: 1.6, d: 1.8, y0: 1.5, y1: 8.8, course: [0.75, 1.15], stone: 1.3 });
+    b.wall(s * 3.6, 0, 1.6, 1.8, 8.8);
+  }
+  // One great lintel, and what's left of the cornice over it.
+  b.box(0, 8.8, 0, 9.6, 1.5, 2.2, OLD_PALE).box(0, 9.35, 1.1, 8.6, 0.3, 0.12, DARK, false);
+  b.posed([-0.8, 10.3, 0], [0, 0, 0], () => masonry(b, { long: 7, thick: 1.8, base: 0, top: u => 0.85 - Math.max(0, u - 1) * 0.3, mossy: 0.6, course: [0.38, 0.45], stone: [0.9, 1.7] }));
+  fallenStones(b, 4.4, 3.4, 9, 1.4, 1.5);
 }
 
 function slab(b: Builder) {

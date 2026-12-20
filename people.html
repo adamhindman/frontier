@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>People gallery</title>
+    <style>
+      body { margin: 0; padding: 20px 24px; background: #14181c; color: #e8e4da; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      h2 { font-size: 14px; margin: 28px 0 10px; color: #d9c48f; }
+      p { margin: 0; color: #a9a597; }
+      canvas { display: block; width: 100%; max-width: 1400px; border-radius: 4px; }
+      #live canvas { cursor: grab; touch-action: none; }
+      .row { margin: 10px 0 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .row span { color: #8d897c; width: 60px; }
+      button { font: inherit; background: #262c31; color: #e8e4da; border: 1px solid #3a4247; border-radius: 4px; padding: 4px 12px; cursor: pointer; }
+      button.on { background: #d9c48f; color: #14181c; border-color: #d9c48f; }
+    </style>
+  </head>
+  <body>
+    <h1>People gallery</h1>
+    <p>The four nations and their houses. Drag to look round, scroll to come closer; people watch the mouse. Not part of the game: open it from the dev server.</p>
+    <div class="row" id="views"><span>Show</span></div>
+    <div class="row" id="styles"><span>Houses</span></div>
+    <div class="row" id="acts"><span>Doing</span></div>
+    <div class="row" id="hours"><span>Time</span></div>
+    <div id="live"></div>
+    <p id="caption" style="margin-top: 8px"></p>
+    <h2>By outline alone</h2>
+    <div id="outlines"></div>
+    <h2>More of each, to show how people vary</h2>
+    <div id="crowd"></div>
+    <script type="module" src="/src/fp/peopleGallery.ts"></script>
+  </body>
+</html>

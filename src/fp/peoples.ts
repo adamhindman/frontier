@@ -1,0 +1,57 @@
+// The nations who live on the continent now: mostly descendants of the
+// ancients, mixed with the armies that broke the empire. Names are still
+// provisional. No nation has a complexion: any person in any of them can have
+// any in SKINS, since the empire was wide and its invaders came from
+// everywhere. You tell nations apart by their clothes and houses.
+
+export interface Nation {
+  name: string;
+  land: string;
+  descent: string;
+  men: string[];
+  women: string[];
+  villages: string[];
+}
+
+export const NATIONS = {
+  aurenni: {
+    name: 'Aurenni', land: 'hills', descent: 'mostly the ancients',
+    men: ['Cassian', 'Maurin', 'Domnel'], women: ['Ioveta', 'Serenna', 'Calda'],
+    villages: ['Aurovessa', 'Calidon Vey', 'Serrapont'],
+  },
+  hargan: {
+    name: 'Hargan', land: 'open plains', descent: 'mostly the invaders’ cavalry',
+    men: ['Tolgar', 'Brusk', 'Ordrun'], women: ['Heska', 'Yrsel', 'Dagna'],
+    villages: ['Hargath', 'Tol Varresh', 'Ordrumar'],
+  },
+  lethmari: {
+    name: 'Lethmari', land: 'rivers, lakes and the coast', descent: 'the empire’s bargemen, and everyone they carried',
+    men: ['Maro', 'Pell', 'Istan'], women: ['Sanniv', 'Lirra', 'Omeya'],
+    villages: ['Lethmar', 'Sannoway', 'Pellamere'],
+  },
+  brennoi: {
+    name: 'Brennoi', land: 'deep forest', descent: 'deserters from both armies',
+    men: ['Odrec', 'Hale', 'Garrow'], women: ['Wenna', 'Brisa', 'Tamsel'],
+    villages: ['Brennick', 'Odderholt', 'Garrowmark'],
+  },
+} as const satisfies Record<string, Nation>;
+
+export type NationId = keyof typeof NATIONS;
+export const NATION_IDS = Object.keys(NATIONS) as NationId[];
+
+export const SKINS = ['#f0cfb0', '#dfb48e', '#c6946a', '#a87349', '#80532f', '#573823'];
+export const HAIRS = ['#1d1815', '#33241a', '#573820', '#8a5a2c', '#b98d4e', '#97928a'];
+
+// Those you'd go to see, told by what they wear or carry.
+export type Role = 'chief' | 'trader' | 'hunter' | 'keeper';
+
+// What one person looks like. dye picks among their nation's colours.
+export interface Look { nation: NationId; woman: boolean; skin: string; hair: string; dye: number; height: number; breadth: number; role?: Role; child?: boolean }
+
+export function lookFor(nation: NationId, woman: boolean, rand: () => number): Look {
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
+  return {
+    nation, woman, skin: pick(SKINS), hair: pick(HAIRS), dye: Math.floor(rand() * 3),
+    height: (woman ? 0.94 : 1) * (0.95 + rand() * 0.1), breadth: 0.94 + rand() * 0.16,
+  };
+}
