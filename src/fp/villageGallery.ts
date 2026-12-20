@@ -34,11 +34,11 @@ scene.add(meadow);
 const material = createModelMaterial(2.2, true);
 const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
-  hargan: { whole: () => new HarganVillage(material), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
+  hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
   lethmari: { whole: () => new LethmariVillage(material), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
   brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
 };
-const VARIES = ['brennoi']; // nations whose villages differ, so far
+const VARIES = ['brennoi', 'hargan']; // nations whose villages differ, so far
 let which = number('seed', 1);
 const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
@@ -56,6 +56,7 @@ function visit(to: Where, how: Size) {
   stand(...(how === 'village' ? start : [1.5, 25]) as [number, number]);
   foot.turn = 0; foot.tilt = -0.02; above.tilt = overlook();
   if (village instanceof BrennoiVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, GATE_LONG / 2 + 7); stand(x, z); foot.turn = gate.facing; }
+  if (village instanceof HarganVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, 14); stand(x, z); foot.turn = gate.facing; } // outside, where the riders go round
 }
 const varies = () => size === 'village' && VARIES.includes(where);
 // Goes to another village of the same nation, and forgets this one, as there's no end of them.

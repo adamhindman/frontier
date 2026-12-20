@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { AurenniVillage } from './aurenniVillage';
 import { HarganVillage } from './harganVillage';
 import { TRADES, everything, planBrennoi, within, type BrennoiPlan } from './brennoiPlan';
+import { TRADES as HARGAN_TRADES, everything as harganThings, planHargan, type HarganPlan } from './harganPlan';
 import { BrennoiVillage } from './brennoiVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead } from './homesteads';
 import { LethmariVillage } from './lethmariVillage';
@@ -18,7 +19,7 @@ beforeAll(() => {
 const material = new THREE.MeshBasicMaterial();
 const PLACES: Record<string, () => Village> = {
   'the Aurenni village': () => new AurenniVillage(material),
-  'the Hargan village': () => new HarganVillage(material),
+  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Hargan village ${seed}`, () => new HarganVillage(material, seed)])),
   'two Aurenni families’ home': () => new AurenniHomestead(material, 2),
   'one Aurenni family’s home': () => new AurenniHomestead(material, 1),
   'two Hargan families’ home': () => new HarganHomestead(material, 2),
@@ -143,15 +144,59 @@ describe('a homestead', () => {
   }, 30000); // it builds every place there is
 });
 
-describe('the Hargan village', () => {
-  let village: Village;
-  beforeAll(() => { village = new HarganVillage(material); });
+// Seeds that between them have every layout, way in, stand for the horn and trade, with and without a statue.
+const HARGAN = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
-  it.each(['the Hargan village', 'two Hargan families’ home'])('keeps riders going round, and off people on foot: %s', name => {
+describe('Hargan villages', () => {
+  it('come in every sort there is', () => {
+    const plans = HARGAN.map(planHargan), sorts = (of: (p: HarganPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
+    expect(sorts(p => [p.layout])).toBe(3);
+    expect(sorts(p => [p.way])).toBe(3);
+    expect(sorts(p => [p.stand])).toBe(3);
+    expect(sorts(p => [p.statue === null])).toBe(2);
+    expect(sorts(p => p.trades.map(t => t.kind))).toBe(Object.keys(HARGAN_TRADES).length);
+    expect(sorts(p => [p.carts.length])).toBeGreaterThan(3);
+  });
+
+  it('are the same for the same seed', () => {
+    expect(JSON.stringify(planHargan('7'))).toBe(JSON.stringify(planHargan('7')));
+  });
+
+  it('can be laid out from any seed, with nothing on top of anything else or across a path, and the riders clear of it all', () => {
+    for (let i = 0; i < 150; i++) {
+      const p = planHargan(`any ${i}`), things = harganThings(p), where = `seed ${i}`;
+      expect(p.carts.length).toBeGreaterThanOrEqual(4);
+      expect(p.trades.length).toBeGreaterThanOrEqual(2);
+      things.forEach((a, k) => things.slice(k + 1).forEach(b => {
+        if (a === p.chief && b === p.back) return; // the hall's shafts
+        expect(Math.hypot(a.x - b.x, a.z - b.z), where).toBeGreaterThan(a.walk + b.walk);
+      }));
+      const walked = [p.paths[0].slice(4), ...p.paths.slice(1)];
+      for (const s of things) for (const path of p.paths) expect(fromPath(s.x, s.z, path), where).toBeGreaterThan(s.walk - 0.8);
+      for (const h of [p.chief, ...p.carts]) expect(fromPath(h.x, h.z, [within(p.gate, 0, -6), within(p.gate, 0, -20)]), `a cart blocks the way in, ${where}`).toBeGreaterThan(4.5);
+      for (const s of things) expect(fromPath(s.x, s.z, p.circuit, true), `riders too near, ${where}`).toBeGreaterThan(s.walk + 2.5);
+      for (const path of walked) for (const { x, z } of path) expect(fromPath(x, z, p.circuit, true), `a path too near the riders, ${where}`).toBeGreaterThan(2.5);
+    }
+  }, 30000);
+
+  it.each(HARGAN)('can be walked into and all round: %s', seed => {
+    const village = new HarganVillage(material, seed), { paths } = village.plan;
+    for (const path of paths) {
+      const points = path.map(({ x, z }): [number, number] => [x, z]), end = points[points.length - 1], at = stroll(village, points[0], points.slice(1));
+      expect(Math.hypot(at.x - end[0], at.z - end[1]), `stopped at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`).toBeLessThan(0.1);
+    }
+  });
+});
+
+describe('Hargan riders', () => {
+  let village: Village;
+  beforeAll(() => { village = new HarganVillage(material, '1'); });
+
+  it.each([...HARGAN.slice(0, 6).map(seed => `Hargan village ${seed}`), 'two Hargan families’ home'])('keep going round, and off people on foot: %s', name => {
     const village = PLACES[name]();
     const visited = village.riders.map(() => new Set<number>());
     let nearest = Infinity;
-    for (let t = 0; t < 120; t += 0.1) {
+    for (let t = 0; t < 160; t += 0.1) { // long enough to go all the way round the biggest
       village.update(0.1, t, 1, null);
       village.riders.forEach((r, i) => {
         visited[i].add(r.next);
@@ -163,7 +208,7 @@ describe('the Hargan village', () => {
     expect(nearest).toBeGreaterThan(0.9);
   });
 
-  it('has riders pull up for you, and go on when you move', () => {
+  it('pull up for you, and go on when you move', () => {
     const { beast } = village.riders[0], { position, rotation } = beast.group;
     const you = new THREE.Vector3(position.x + Math.sin(rotation.y) * 4, 1.6, position.z + Math.cos(rotation.y) * 4);
     for (let t = 0; t < 6; t += 0.1) village.update(0.1, t, 1, you);
