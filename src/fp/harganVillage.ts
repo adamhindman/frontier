@@ -9,8 +9,8 @@ import { beam, buildHome, jar } from './homeShapes';
 import { buildHumbleHome, hearth, type Variation } from './humbleHomes';
 import { Builder, type Point } from './modelBuilder';
 import { treeShape } from './trees';
-import { Village } from './village';
-import { blanket, peltRack } from './villageProps';
+import { Village, fromPath } from './village';
+import { blanket, feltLine, hitchingLine, peltRack } from './villageProps';
 
 const TIMBER = '#75583d', DARK = '#4d3826', ROPE = '#d8cba6', RED = '#8e3b2c', BLUE = '#3c5878', CREAM = '#d8cdb4', OCHRE = '#c08a3a', GILT = '#c9a13e', IRON = '#34302d';
 
@@ -33,17 +33,6 @@ const CARTS: { x: number; z: number; plan: Variation }[] = [
   { x: RANK, z: 1, plan: { seed: 'e', felt: GREY, cloth: ['#4d6b62', '#e2d7bd', OCHRE] } },
   { x: RANK, z: 14, plan: { seed: 'f', felt: BROWN, cloth: [RED, CREAM, BLUE], awning: false } },
 ];
-
-// How far a point is from a path through points.
-function fromPath(x: number, z: number, path: { x: number; z: number }[], closed = false) {
-  let best = Infinity;
-  for (let i = 0; i < path.length - (closed ? 0 : 1); i++) {
-    const a = path[i], c = path[(i + 1) % path.length], dx = c.x - a.x, dz = c.z - a.z;
-    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
-    best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
-  }
-  return best;
-}
 
 export class HarganVillage extends Village {
   constructor(material: THREE.Material) {
@@ -163,10 +152,8 @@ export class HarganVillage extends Village {
       b.solid.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: Math.hypot(x1 - x0, z1 - z0), d: 0.15, rot: Math.atan2(-(z1 - z0), x1 - x0), y0: -1, y1: 1.2 });
     }
     const { x0, x1, z: lz } = LINE;
-    for (let i = 0; i <= 4; i++) { const px = x0 + (x1 - x0) * i / 4; b.limb([[px, -0.4, lz], [px, 1.4, lz]], [0.085, 0.065], TIMBER, 6); b.wall(px, lz, 0.2, 0.2, 1.4); }
-    beam(b, [x0, 1.2, lz], [x1, 1.2, lz], 0.03, ROPE, 5);
-    // Hay along it, and a trough hollowed from a trunk.
-    for (let i = 0; i < 26; i++) b.rock(x0 + 0.8 + i * 0.47, 0.1, lz + 0.35 + b.random(-0.2, 0.2), 0.42, b.random(0.14, 0.26), 0.35, ['#c2aa5e', '#b39a50', '#cdb86e'][i % 3], 0.3, 0);
+    hitchingLine(b, x0, x1, lz);
+    // A trough hollowed from a trunk.
     b.posed([LINE.x1 + 2.4, 0.32, lz - 2], [Math.PI / 2, 0, 0.2], () => b.drum(0, -1.3, 0, 0.36, 0.36, 2.6, TIMBER, 9));
     b.posed([LINE.x1 + 2.4, 0.62, lz - 2], [0, -0.2, 0], () => b.box(0, 0, 0, 0.5, 0.075, 2.3, '#4f7c94', false));
     b.wall(LINE.x1 + 2.4, lz - 2, 0.8, 2.6, 0.7);
@@ -197,15 +184,8 @@ export class HarganVillage extends Village {
       b.wall(x, z, 1.1, 1.1, 0.9);
       for (let k = 0; k < 8; k++) b.rock(x + Math.cos(k * 0.8) * 0.72, 0.06, z + Math.sin(k * 0.8) * 0.72, 0.16, 0.12, 0.16, '#7f7a70', 0.25, 0);
     });
-    for (const [row, z] of [-6.2, -9.4].entries()) {
-      for (const x of [-21.8, -25.6, -29.4]) b.limb([[x, -0.4, z], [x, 2.5, z]], [0.07, 0.05], TIMBER, 6);
-      for (const x of [-21.8, -25.6]) b.limb(Array.from({ length: 5 }, (_, i): Point => [x - i * 0.95, 2.4 - Math.sin(i / 4 * Math.PI) * 0.1, z]), Array(5).fill(0.018), ROPE, 4);
-      for (let i = 0; i < 4; i++) {
-        const x = -22.75 - i * 1.9 - (i > 1 ? 0.05 : 0), hex = [BLUE, OCHRE, RED, CREAM, '#4d6b62', RED, BLUE, OCHRE][row * 4 + i], low = 0.55 + ((i * 7 + row * 3) % 4) * 0.14;
-        b.loft(Array.from({ length: 6 }, (_, v) => Array.from({ length: 6 }, (_, k): Point => [x + (k / 5 - 0.5) * 1.5, 2.33 - (2.33 - low) * v / 5, z + Math.sin(k * 1.4 + i) * 0.07 * v / 5 + Math.sin(v * 0.9 + i) * 0.05])), hex, 0.05);
-        b.wall(x, z, 1.4, 0.15, 2.3);
-      }
-    }
+    feltLine(b, -21.8, -6.2, [BLUE, OCHRE, RED, CREAM]);
+    feltLine(b, -21.8, -9.4, ['#4d6b62', RED, BLUE, OCHRE]);
   }
 
   // A cart with its wheel off, and the wheel being mended.
@@ -238,7 +218,7 @@ export class HarganVillage extends Village {
     // On horseback: one at a trot, and a child on a pony keeping up behind.
     this.ride(RIDE, 0, 48, 3.3, { saddle: RED });
     this.ride(RIDE, 0.6, 55, 3.3, { child: true, woman: true, size: 0.72, saddle: OCHRE });
-    this.ride(RIDE, 20.6, 8, 3.3, { woman: true, saddle: BLUE });
+    this.ride(RIDE, 20.6, 8, 3.3, { woman: true, saddle: BLUE, next: 6 });
     this.school(RING.x, RING.z, RING.r, 3.7, { dye: 1 });
     // At the rope: some saddled, one being brushed, and mares and foals loose beyond.
     for (let i = 0; i < 5; i++) this.beast('horse', 25.9 + i * 2.5, LINE.z - 1.75, (i % 2 - 0.5) * 0.25, { saddle: [RED, undefined, OCHRE, undefined, BLUE][i] });

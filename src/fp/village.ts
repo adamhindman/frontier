@@ -1,7 +1,7 @@
 // What every village has in common: houses and ruins set down in it, what you
 // bump into, smoke, and the people and animals who live there and what they do
-// all day. Each nation's village (aurenniVillage.ts, harganVillage.ts) lays
-// itself out with these. Metres, its middle at the origin, the way in from +z.
+// all day. Each nation's village (aurenniVillage.ts, harganVillage.ts) and the
+// homes of one or two families (homesteads.ts) lay themselves out with these. Metres, its middle at the origin, the way in from +z.
 
 import * as THREE from 'three';
 import { AnimalMesh } from './animalModels';
@@ -39,6 +39,17 @@ const SADDLE = 1.6;     // how high a rider's hips are on a full-grown horse, me
 const HIPS_RIDING = 0.75; // and above their own origin, in the pose for riding
 const HAND: Point = [-0.2, 1.3, 0.55]; // the hand holding a rein out, for `lead`
 const TURNING = 1.25;   // radians a second a ridden horse comes round
+
+// How far a point is from a path through points, in metres.
+export function fromPath(x: number, z: number, path: { x: number; z: number }[], closed = false) {
+  let best = Infinity;
+  for (let i = 0; i < path.length - (closed ? 0 : 1); i++) {
+    const a = path[i], c = path[(i + 1) % path.length], dx = c.x - a.x, dz = c.z - a.z;
+    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
+  }
+  return best;
+}
 
 export abstract class Village {
   readonly group = new THREE.Group();
@@ -141,9 +152,9 @@ export abstract class Village {
     return beast;
   }
 
-  // Someone riding round and round a route, starting towards its first stop.
-  protected ride(route: Rider['route'], x: number, z: number, speed: number, { size = 1, saddle = '#8e3b2c', ...who }: Who & { size?: number; saddle?: string } = {}) {
-    const beast = this.beast('horse', x, z, Math.atan2(route[0].x - x, route[0].z - z), { size, grazes: false, saddle });
+  // Someone riding round and round a route, making first for stop `next`.
+  protected ride(route: Rider['route'], x: number, z: number, speed: number, { size = 1, saddle = '#8e3b2c', next = 0, ...who }: Omit<Who, 'route'> & { size?: number; saddle?: string; next?: number } = {}) {
+    const beast = this.beast('horse', x, z, Math.atan2(route[next].x - x, route[next].z - z), { size, grazes: false, saddle });
     const person = new Person(this.look(who), this.material, this.rand() * 20);
     person.act = 'ride';
     person.settle();
@@ -151,7 +162,7 @@ export abstract class Village {
     person.scale.divideScalar(size);
     person.position.set(0, SADDLE - HIPS_RIDING * person.scale.y, -0.02);
     beast.tack.add(person);
-    this.riders.push({ beast, person, route, next: 0, speed });
+    this.riders.push({ beast, person, route, next, speed });
   }
 
   // A horse kept going round in a ring on a long rein, by someone in the middle.
@@ -224,13 +235,14 @@ export abstract class Village {
   }
 
   // A horse can't turn on the spot, so it steers for each stop in a curve. It
-  // pulls up for you, and for another rider in front.
+  // pulls up for you, and for another rider in front going the same way (two
+  // meeting head on would both wait for ever).
   private riding(r: Rider, dt: number, eye: THREE.Vector3 | null) {
     const { group, m } = r.beast, at = group.position;
     if (Math.hypot(r.route[r.next].x - at.x, r.route[r.next].z - at.z) < 3) r.next = (r.next + 1) % r.route.length;
     const to = r.route[r.next], off = (x: number, z: number) => { const a = Math.atan2(x - at.x, z - at.z) - group.rotation.y; return Math.atan2(Math.sin(a), Math.cos(a)); };
     const inWay = (x: number, z: number, near: number) => Math.hypot(x - at.x, z - at.z) < near && Math.abs(off(x, z)) < 0.7;
-    const stop = (eye && inWay(eye.x, eye.z, REIN_IN)) || this.riders.some(o => o !== r && inWay(o.beast.group.position.x, o.beast.group.position.z, 4));
+    const stop = (eye && inWay(eye.x, eye.z, REIN_IN)) || this.riders.some(o => o !== r && Math.cos(o.beast.group.rotation.y - group.rotation.y) > 0 && inWay(o.beast.group.position.x, o.beast.group.position.z, 4));
     m.speed += ((stop ? 0 : r.speed) - m.speed) * (1 - Math.exp(-dt * (stop ? 4 : 1.2)));
     if (stop && m.speed < 0.05) m.speed = 0;
     const turning = THREE.MathUtils.clamp(off(to.x, to.z) * 2, -TURNING, TURNING) * m.speed / r.speed;

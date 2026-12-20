@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, it, expect, beforeAll } from 'vitest';
+import { AurenniVillage } from './aurenniVillage';
 import { HarganVillage } from './harganVillage';
+import { AurenniHomestead, HarganHomestead } from './homesteads';
 import type { Village } from './village';
 
 // Smoke's puffs are painted on a canvas, which there isn't one of here.
@@ -9,11 +11,19 @@ beforeAll(() => {
   (globalThis as { document?: unknown }).document ??= { createElement: () => ({ getContext: () => context }) };
 });
 
-describe('the Hargan village', () => {
-  let village: Village;
-  beforeAll(() => { village = new HarganVillage(new THREE.MeshBasicMaterial()); });
+const material = new THREE.MeshBasicMaterial();
+const PLACES: Record<string, () => Village> = {
+  'the Aurenni village': () => new AurenniVillage(material),
+  'the Hargan village': () => new HarganVillage(material),
+  'two Aurenni families’ home': () => new AurenniHomestead(material, 2),
+  'one Aurenni family’s home': () => new AurenniHomestead(material, 1),
+  'two Hargan families’ home': () => new HarganHomestead(material, 2),
+  'one Hargan family’s home': () => new HarganHomestead(material, 1),
+};
 
+describe.each(Object.keys(PLACES))('%s', name => {
   it('has nobody standing or walking inside anything, all day', () => {
+    const village = PLACES[name]();
     const stuck = new Set<string>();
     for (let t = 0; t < 120; t += 0.1) {
       village.update(0.1, t, 1, null);
@@ -29,8 +39,23 @@ describe('the Hargan village', () => {
     }
     expect([...stuck]).toEqual([]);
   });
+});
 
-  it('keeps its riders going round, and off people on foot', () => {
+describe('a homestead', () => {
+  it('is small enough to fit where a village wouldn’t', () => {
+    for (const [name, build] of Object.entries(PLACES)) {
+      const reach = Math.max(...build().people.map(v => Math.hypot(v.home.x, v.home.z)));
+      if (name.includes('village')) expect(reach, name).toBeGreaterThan(25); else expect(reach, name).toBeLessThan(16);
+    }
+  });
+});
+
+describe('the Hargan village', () => {
+  let village: Village;
+  beforeAll(() => { village = new HarganVillage(material); });
+
+  it.each(['the Hargan village', 'two Hargan families’ home'])('keeps riders going round, and off people on foot: %s', name => {
+    const village = PLACES[name]();
     const visited = village.riders.map(() => new Set<number>());
     let nearest = Infinity;
     for (let t = 0; t < 120; t += 0.1) {

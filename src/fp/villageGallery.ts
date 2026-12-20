@@ -1,11 +1,12 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
-// parameters: nation=aurenni|hargan, view=foot|above, hour=23, x, z, turn and
-// tilt (radians), zoom, t (seconds to let pass first).
+// parameters: nation=aurenni|hargan, size=village|two|one, view=foot|above,
+// hour=23, x, z, turn and tilt (radians), zoom, t (seconds to let pass first).
 
 import * as THREE from 'three';
-import { AurenniVillage, groundAt } from './aurenniVillage';
+import { AurenniVillage } from './aurenniVillage';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
 import { HarganVillage } from './harganVillage';
+import { AurenniHomestead, HarganHomestead, type Families } from './homesteads';
 import { NATIONS } from './peoples';
 import type { Village } from './village';
 
@@ -23,33 +24,37 @@ const land = new THREE.PlaneGeometry(2400, 2400, 10, 10).rotateX(-Math.PI / 2), 
 land.setAttribute('color', new THREE.BufferAttribute(new Float32Array(land.getAttribute('position').count * 3).map((_, i) => green.toArray()[i % 3]), 3));
 scene.add(new THREE.Mesh(land, createGroundMaterial()));
 // Each is built the first time you go there. `start` is where you come in.
-type Place = Pick<Village, 'group' | 'solids' | 'update'>;
+const material = createModelMaterial(2.2, true);
 const VILLAGES = {
-  aurenni: { build: (): Place => new AurenniVillage(createModelMaterial(2.2, true)), start: [0.5, 24], groundAt },
-  hargan: { build: (): Place => new HarganVillage(createModelMaterial(2.2, true)), start: [2.6, 44], groundAt: () => 0 },
+  aurenni: { whole: () => new AurenniVillage(material), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
+  hargan: { whole: () => new HarganVillage(material), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
 };
+const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
-const built = new Map<Where, Place>(), feet = new THREE.Vector3();
-let where: Where, village: Place;
-function visit(to: Where) {
+type Size = keyof typeof SIZES;
+const built = new Map<string, Village>(), feet = new THREE.Vector3();
+let where: Where, size: Size, village: Village;
+function visit(to: Where, how: Size) {
   if (village) scene.remove(village.group);
-  where = to;
-  village = built.get(to) ?? VILLAGES[to].build();
-  built.set(to, village);
+  where = to; size = how;
+  const { whole, small, start } = VILLAGES[to], key = `${to} ${how}`;
+  village = built.get(key) ?? (how === 'village' ? whole() : small(how === 'two' ? 2 : 1));
+  built.set(key, village);
   scene.add(village.group);
-  const [x, z] = VILLAGES[to].start;
+  const [x, z] = how === 'village' ? start : [1.5, 25];
   feet.set(x, 0, z);
 }
-visit(params.get('nation') === 'hargan' ? 'hargan' : 'aurenni');
+const asked = params.get('size') ?? '';
+visit(params.get('nation') === 'hargan' ? 'hargan' : 'aurenni', asked in SIZES ? asked as Size : 'village');
 feet.set(number('x', feet.x), 0, number('z', feet.z));
 
 let view = params.get('view') ?? 'foot', hour = number('hour', 10.5);
 const foot = { turn: 0, tilt: -0.02 }, above = { turn: 0.35, tilt: 0.42, zoom: number('zoom', 1) };
 Object.assign(view === 'foot' ? foot : above, { turn: number('turn', view === 'foot' ? 0 : 0.35), tilt: number('tilt', view === 'foot' ? -0.02 : 0.42) });
 
-const size = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; };
-size();
-addEventListener('resize', size);
+const fit = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; };
+fit();
+addEventListener('resize', fit);
 
 const bar = document.getElementById('bar')!, help = document.getElementById('help')!;
 const choice = (names: [string, string][], current: () => string, pick: (key: string) => void) => {
@@ -65,8 +70,11 @@ const choice = (names: [string, string][], current: () => string, pick: (key: st
   };
   show();
 };
+const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); foot.turn = 0; foot.tilt = -0.02; } };
 const space = () => bar.append(Object.assign(document.createElement('span'), { className: 'gap' }));
-choice(Object.keys(VILLAGES).map((key): [string, string] => [key, NATIONS[key as Where].name]), () => where, key => { if (key !== where) { visit(key as Where); foot.turn = 0; foot.tilt = -0.02; } });
+choice(Object.keys(VILLAGES).map((key): [string, string] => [key, NATIONS[key as Where].name]), () => where, key => go(key as Where, size));
+space();
+choice(Object.entries(SIZES), () => size, key => go(where, key as Size));
 space();
 choice([['foot', 'on foot'], ['above', 'from above']], () => view, key => { view = key; });
 space();
@@ -93,7 +101,7 @@ function walk(dt: number) {
   if (!ahead && !side) return;
   const step = (held.has('ShiftLeft') || held.has('ShiftRight') ? RUN : PACE) * dt / Math.hypot(ahead, side), s = Math.sin(foot.turn), c = Math.cos(foot.turn);
   const dx = (-s * ahead + c * side) * step, dz = (-c * ahead - s * side) * step;
-  const { groundAt } = VILLAGES[where], height = (x: number, z: number) => Math.max(groundAt(x, z), village.solids.floorAt(x, z, feet.y) ?? -1);
+  const groundAt = (x: number, z: number) => village.groundAt(x, z), height = (x: number, z: number) => Math.max(groundAt(x, z), village.solids.floorAt(x, z, feet.y) ?? -1);
   for (const [x, z] of [[feet.x + dx, feet.z + dz], [feet.x + dx, feet.z], [feet.x, feet.z + dz]]) {
     if (village.solids.blocked(x, z, feet.y) || groundAt(x, z) - feet.y > 0.65) continue;
     feet.set(x, height(x, z), z);
@@ -110,7 +118,7 @@ const frame = (dt: number) => {
     camera.position.set(feet.x, camera.position.y + (feet.y + EYE - camera.position.y) * (time < 0.2 ? 1 : 1 - Math.exp(-dt * 12)), feet.z);
     camera.rotation.set(foot.tilt, foot.turn, 0, 'YXZ');
   } else {
-    const away = 92 * above.zoom;
+    const away = (size === 'village' ? 92 : 55) * above.zoom;
     camera.fov = 34;
     camera.position.set(Math.sin(above.turn) * Math.cos(above.tilt) * away, 2 + Math.sin(above.tilt) * away, -4 + Math.cos(above.turn) * Math.cos(above.tilt) * away);
     camera.lookAt(0, 2, -4);
