@@ -145,7 +145,7 @@ function burrow(): THREE.BufferGeometry {
 
 // Draws the live herds (herds.ts), each kind as one mesh. Animals beyond
 // `reach` metres aren't drawn, nor rabbits underground.
-const MOST = 96; // of a kind at once
+const MOST = 192; // of a kind at once
 const MOST_HOLES = 256;
 const HOLES_SEEN = 90; // metres
 export class Animals {

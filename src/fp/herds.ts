@@ -38,7 +38,7 @@ import { buildHoofed, coatFor, type Rig } from './animalShapes';
 import { TROT, WALK, advance, motionAt, watch, type Motion } from './animalMotion';
 
 export const CELL = 60; // tiles
-const LIVE = 450;       // metres within which herds are alive
+export const LIVE = 900; // metres within which herds are alive (and drawn)
 
 export interface HerdKind {
   members: string[];    // the first animal's kind, then the rest's: a stag leads hinds
@@ -73,18 +73,18 @@ export interface HerdKind {
 }
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, and go far, in great bounds.
-  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.22, plains: 0.1, hills: 0.08 }, spread: 6,
+  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.35, plains: 0.1, hills: 0.12 }, spread: 6,
     wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, bolt: 17, lag: 0.2, climber: false, health: 100 },
   // A moose lets you nearer, watches a long while, and makes off.
-  moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.06 }, spread: 0,
+  moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.1 }, spread: 0,
     wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, bolt: 14.5, lag: 0, climber: false, health: 240 },
   // Bison hardly mind you: they soon graze again, and lumber off late and not far.
-  bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.05 }, spread: 7,
+  bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.08 }, spread: 7,
     wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, bolt: 14.5, lag: 1.6, climber: false, health: 300 },
   // Horses are watchful and run far, all together.
-  horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.08 }, spread: 6,
+  horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.1 }, spread: 6,
     wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, bolt: 18, lag: 0.4, climber: false, health: 200 },
-  sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.14, mountains: 0.18 }, spread: 5,
+  sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.22, mountains: 0.18 }, spread: 5,
     wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, bolt: 14.5, lag: 0.6, climber: true, health: 80 },
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,

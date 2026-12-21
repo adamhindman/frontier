@@ -20,6 +20,7 @@ const BUILT = { village: 160, homestead: 90 }; // tiles off within which one is 
 const DROPPED = 1.3;    // and how many times as far off it's let go
 const SMOKE = 520;      // tiles off from which its smoke is seen
 const REFRESH = 4;      // tiles you walk before looking again at what's about
+const SETTLE_MS = 4;    // a frame's time for working out where they are, beyond where they're built
 const PLUME = { village: 0.8, homestead: 0.5 }; // how high its smoke rises beside a landmark's, which is all that's seen of its fires from afar
 const SHORE = 8.1;      // metres from a Lethmari homestead's middle to its shore (homesteads.ts)
 
@@ -44,9 +45,11 @@ export class SettlementModels {
 
   // Builds what's near (x, y), in tiles, one at a time, lets go of what's far, and moves everyone on. eye is where you are, in metres, if you're on foot.
   update(x: number, y: number, m: number, dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
-    if (!this.at || Math.hypot(x - this.at.x, y - this.at.y) > REFRESH) {
+    // Those whose smoke is all that's seen are worked out a few a frame.
+    const settled = this.prepare(x, y) + this.settlements.settleNear(x, y, SMOKE, SETTLE_MS);
+    if (settled || !this.at || Math.hypot(x - this.at.x, y - this.at.y) > REFRESH) {
       this.at = { x, y };
-      this.near = this.settlements.near(x, y, SMOKE).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+      this.near = this.settlements.near(x, y, SMOKE, undefined, false).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
       const ids = new Set(this.near.map(s => s.id));
       for (const [id, plume] of this.plumes) if (!ids.has(id)) { this.group.remove(plume); this.plumes.delete(id); }
       for (const s of this.near) if (!this.plumes.has(s.id)) {
@@ -70,6 +73,12 @@ export class SettlementModels {
       }
       village.update(dt, time, daylight, eye ? this.eye : null);
     }
+  }
+
+  // Works out at once where those near enough to (x, y) to be built are, so that the ground under
+  // them is levelled even where it's drawn coarsely (terrainMesh.ts `far`); how many cells that took.
+  prepare(x: number, y: number): number {
+    return this.settlements.settleNear(x, y, BUILT.village * DROPPED, Infinity);
   }
 
   // What's built, for finding the nearest.

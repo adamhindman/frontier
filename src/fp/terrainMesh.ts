@@ -19,6 +19,7 @@ const ROOT_SIZE = 1024;  // tiles
 const SPLIT     = 1.4;   // split when closer than SPLIT * patch size
 const EVICT_FRAMES = 240;
 const FLOW_CELL = 8;     // tiles: patches coarser than this show no current (it's faded out by then)
+const FAR_PATCH = 256;   // tiles: patches this big or bigger, never nearer than 1.4 times half that, take their ground from `far`
 
 const BIOME_COLORS = Object.fromEntries(
   Object.entries(BIOMES).map(([k, v]) => {
@@ -81,6 +82,8 @@ export class TerrainMesh {
     private terrain: Terrain,
     private groundMat: THREE.Material,
     private waterMat: THREE.Material,
+    // The ground as seen from afar, where it may be cheaper and less exact (main.ts: settlements' terraces only once known).
+    private far: Pick<Terrain, 'sample'> = terrain,
   ) {}
 
   get pending() { return this.queue.length; }
@@ -152,9 +155,9 @@ export class TerrainMesh {
     const cell = p.size / CELLS;
     // One extra sample on every side so normals match across patch borders.
     const S = V + 2;
-    const samples: TerrainSample[] = new Array(S * S);
+    const samples: TerrainSample[] = new Array(S * S), ground = p.size >= FAR_PATCH ? this.far : this.terrain;
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-      samples[j * S + i] = this.terrain.sample(p.x + (i - 1) * cell, p.y + (j - 1) * cell);
+      samples[j * S + i] = ground.sample(p.x + (i - 1) * cell, p.y + (j - 1) * cell);
     }
 
     const total  = V * V + EDGE.length;

@@ -114,18 +114,21 @@ export class Settlements {
   constructor(private terrain: SettleTerrain, private seed: string, private avoid: (x: number, y: number, r: number) => boolean = () => false) {}
 
   // The sites whose ground (x, y) is part of, if any: a terrace's, or, over water, its whole reach.
-  under(x: number, y: number): Site[] {
+  // Working out where they are is slow, so with `settle` false it goes only by the cells already worked out.
+  under(x: number, y: number, settle = true): Site[] {
     const found: Site[] = [];
     for (const size of ['village', 'homestead'] as Size[]) {
-      const { cell } = GRIDS[size], s = this.at(size, Math.floor(x / cell), Math.floor(y / cell));
+      const { cell } = GRIDS[size], cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+      const s = settle ? this.at(size, cx, cy) : this.known(size, cx, cy);
       if (s && Math.hypot(s.x - x, s.y - y) * M < (s.nation === 'lethmari' ? s.reach * 2 : terrace(s).out)) found.push(s);
     }
     return found;
   }
 
   // The height of the ground at (x, y) once it's terraced, from what it was.
-  eased(x: number, y: number, height: number): number {
-    for (const s of this.under(x, y)) {
+  // With `settle` false, only by the terraces already worked out, which is enough for ground seen from afar.
+  eased(x: number, y: number, height: number, settle = true): number {
+    for (const s of this.under(x, y, settle)) {
       if (s.nation === 'lethmari') continue;
       const { flat, out } = terrace(s), d = Math.hypot(s.x - x, s.y - y) * M;
       height += (s.level - height) * soft(out, flat, d);
@@ -140,19 +143,47 @@ export class Settlements {
     return grows;
   }
 
-  // Every village and homestead whose middle is within radius tiles.
-  near(x: number, y: number, radius: number, sizes: Size[] = ['village', 'homestead']): Site[] {
+  // Every village and homestead whose middle is within radius tiles; with `settle` false, of those already worked out.
+  near(x: number, y: number, radius: number, sizes: Size[] = ['village', 'homestead'], settle = true): Site[] {
     const found: Site[] = [];
     for (const size of sizes) {
       const { cell } = GRIDS[size];
       for (let cy = Math.floor((y - radius) / cell); cy <= Math.floor((y + radius) / cell); cy++) {
         for (let cx = Math.floor((x - radius) / cell); cx <= Math.floor((x + radius) / cell); cx++) {
-          const s = this.at(size, cx, cy);
+          const s = settle ? this.at(size, cx, cy) : this.known(size, cx, cy);
           if (s && Math.hypot(s.x - x, s.y - y) <= radius) found.push(s);
         }
       }
     }
     return found;
+  }
+
+  // Works out the cells within radius tiles of (x, y) not yet worked out, nearest first, until
+  // budgetMs has gone; how many it did. At least one, if any is left, however long it takes.
+  settleNear(x: number, y: number, radius: number, budgetMs: number): number {
+    const deadline = performance.now() + budgetMs, todo: { size: Size; cx: number; cy: number; d: number }[] = [];
+    for (const size of ['village', 'homestead'] as Size[]) {
+      const { cell } = GRIDS[size];
+      for (let cy = Math.floor((y - radius) / cell); cy <= Math.floor((y + radius) / cell); cy++) {
+        for (let cx = Math.floor((x - radius) / cell); cx <= Math.floor((x + radius) / cell); cx++) {
+          if (this.known(size, cx, cy) !== undefined) continue;
+          const d = Math.hypot(Math.max(cx * cell - x, 0, x - (cx + 1) * cell), Math.max(cy * cell - y, 0, y - (cy + 1) * cell));
+          if (d <= radius) todo.push({ size, cx, cy, d });
+        }
+      }
+    }
+    todo.sort((a, b) => a.d - b.d);
+    let done = 0;
+    for (const { size, cx, cy } of todo) {
+      if (done && performance.now() > deadline) break;
+      this.at(size, cx, cy); done++;
+    }
+    return done;
+  }
+
+  // The one in a cell, if it's been worked out: null if there's none, undefined if not yet known.
+  known(size: Size, cx: number, cy: number): Site | null | undefined {
+    return this.cells[size].get((cx + 32768) * 65536 + (cy + 32768));
   }
 
   // The one in a cell, if any.

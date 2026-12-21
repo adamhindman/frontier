@@ -80,7 +80,7 @@ import { Solids } from './solids';
 import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld } from './save';
-import { CELL as HERD_CELL, HERDS, Herds, type Animal, WARREN_CELL, herdIn, warrenIn, warrenLawns } from './herds';
+import { CELL as HERD_CELL, HERDS, Herds, LIVE as HERDS_LIVE, type Animal, WARREN_CELL, herdIn, warrenIn, warrenLawns } from './herds';
 import { Animals } from './animalModels';
 import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
@@ -150,7 +150,14 @@ const terrain: Terrain = {
     return s;
   },
 };
-const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
+// Far off, the ground goes only by the terraces already worked out, as working them all out takes seconds.
+const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial(), {
+  sample(x, y) {
+    const s = land.sample(x, y);
+    if (settlements) s.height = settlements.eased(x, y, s.height, false);
+    return s;
+  },
+});
 const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids, {
   material: createGroundMaterial(), color: (x, z) => ground.groundColor(terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile)),
@@ -2009,7 +2016,7 @@ function tick(now: number) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
     herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour, myPresence(weather));
     if (toKill) layOneDead();
-    animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, 450));
+    animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, HERDS_LIVE));
     herdSound.update(dt, herds, feetX, feetY, yaw, m, expedition.hour);
     flocks.update(dt, feetX, feetY, m, settings.verticalScale, getSeasonLabel(expedition.stats.daysTraveled).includes('Winter'));
     birds.update(flocks.live.values(), feetX, feetY, Math.min(settings.viewDistance, 600));
@@ -2082,6 +2089,7 @@ buildRuins();
 }
 player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.metresPerTile);
 player.eye = floorHeight(player.x, player.y).eye + num('fly', 0);
+settlementModels.prepare(player.x, player.y);
 ground.update(player.x, player.y, Infinity);
 trees.update(player.x, player.y, Infinity);
 debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, Infinity);

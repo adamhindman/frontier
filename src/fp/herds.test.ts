@@ -83,7 +83,7 @@ describe('herds', () => {
       const plan = herdIn(flat(biome), 'test', cx, 0);
       if (plan?.kind !== kind) continue;
       const herds = new Herds(flat(biome), 'test');
-      // Only this cell's herd: live within 450 m, the next cells' herds are dropped.
+      // Only this cell's herd: live within LIVE metres, the next cells' herds are dropped.
       herds.update(0, plan.x * M, plan.y * M, M, 1);
       for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
       const herd = herds.live.get(plan.id)!;
