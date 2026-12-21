@@ -1,9 +1,10 @@
-// A Lethmari village, for village.html. Their forebears were the empire's
-// bargemen, who got away by water with everyone they could carry. Many barges
-// did, and a village grew wherever one fetched up, against whatever of the
-// empire's was at the water's edge: a fallen bridge, a quay, or only a stone to
-// tie up to. The street runs out over the lake from there, the barge is their
-// market and kitchen, and the huts stand in the water along lanes off it.
+// A Lethmari village, for village.html. Their forebears floated the empire's
+// timber down the rivers on great rafts, and got away on them with everyone they
+// could carry. Many rafts did, and a village grew wherever one fetched up,
+// against whatever of the empire's was at the water's edge: a fallen bridge, a
+// quay, or only a stone to tie up to. The street runs out over the lake from
+// there, the raft is their market and kitchen, and the huts stand in the water
+// along lanes off it.
 // Anything else goes by boat. Where everything is comes from lethmariPlan.ts,
 // and no two seeds give the same village; what it looks like is in
 // lethmariProps.ts. The shore is at about +z.
@@ -12,7 +13,7 @@ import * as THREE from 'three';
 import { buildHome } from './homeShapes';
 import { buildHumbleHome } from './humbleHomes';
 import { CHIEF_AT, HUT_AT, STREET, lengthOf, planLethmari, stretch, type LethmariPlan } from './lethmariPlan';
-import { ABOARD, BLUE, CORAL, HUNTER_AT, LOADS, OCHRE, PIER_TOP, PLUM, SHORES, TEAL, WORKPLACES, arch, barge, pier, rack, type Drawn } from './lethmariProps';
+import { ABOARD, BLUE, CORAL, HUNTER_AT, LOADS, OCHRE, PIER_TOP, PLUM, SHORES, TEAL, WORKPLACES, arch, raft, pier, rack, type Drawn } from './lethmariProps';
 import { OLD_STONES } from './masonry';
 import { Builder } from './modelBuilder';
 import type { Act } from './peopleMotion';
@@ -66,19 +67,19 @@ export class LethmariVillage extends Waterside {
   }
 
   private furnish() {
-    const { way, shore, reach, piers, barge: boat, cover, trades, rack: hunter, arch: standing } = this.plan;
+    const { way, shore, reach, piers, raft: boat, cover, trades, rack: hunter, arch: standing } = this.plan;
     this.draw('shore', shore, b => SHORES[way](b, shore.w, shore.d, reach, (x, z) => { const p = within(shore, x, z); return this.groundAt(p.x, p.z); }));
-    // Piers, pointed against the current but for where the barge lies against them.
-    piers.forEach((p, i) => this.draw(`pier ${i}`, p, b => { pier(b, 0, STREET - 0.04, [1, -1].filter(s => !this.besideBarge(p, s))); return { planks: [PIER_TOP], smoke: [] }; }));
-    this.draw('barge', boat, b => barge(b, cover));
+    // Piers, pointed against the current but for where the raft lies against them.
+    piers.forEach((p, i) => this.draw(`pier ${i}`, p, b => { pier(b, 0, STREET - 0.04, [1, -1].filter(s => !this.besideRaft(p, s))); return { planks: [PIER_TOP], smoke: [] }; }));
+    this.draw('raft', boat, b => raft(b, cover));
     for (const t of trades) this.draw(t.kind, t, WORKPLACES[t.kind].draw, t.entry ? 0 : this.groundAt(t.x, t.z));
     this.draw('rack', hunter, rack, this.groundAt(hunter.x, hunter.z));
     if (standing) this.draw('arch', standing, arch);
   }
 
-  // Whether the side of a pier given (+1 or -1, across it) is towards the barge, and alongside it.
-  private besideBarge(p: Spot, side: number) {
-    const { barge: boat } = this.plan, end = within(p, side * 4, 0);
+  // Whether the side of a pier given (+1 or -1, across it) is towards the raft, and alongside it.
+  private besideRaft(p: Spot, side: number) {
+    const { raft: boat } = this.plan, end = within(p, side * 4, 0);
     return Math.hypot(end.x - boat.x, end.z - boat.z) < 14 && (end.x - p.x) * (boat.x - p.x) + (end.z - p.z) * (boat.z - p.z) > 0;
   }
 
@@ -115,7 +116,7 @@ export class LethmariVillage extends Waterside {
   }
 
   private settle() {
-    const { chief, barge: boat, rack: hunter, trades, rounds, ends, walks, paths } = this.plan, either = () => this.rand() < 0.5;
+    const { chief, raft: boat, rack: hunter, trades, rounds, ends, walks, paths } = this.plan, either = () => this.rand() < 0.5;
     // Those you'd come to see.
     this.at(chief, 'the chief', -2.35, 3.2, 0.25, 'stand', { woman: either(), as: 'chief', dye: 0 });
     this.at(boat, 'the trader', ABOARD.trader[0], ABOARD.trader[1], 0, 'sit', { woman: either(), as: 'trader', dye: 1 });

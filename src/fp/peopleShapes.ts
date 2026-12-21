@@ -373,7 +373,7 @@ const OWN_MARKS: Partial<Record<NationId, Partial<typeof MARKS>>> = {
         ring(b, 0, 1.81, 0, 0.032, 0.012, GOLD);
       });
     },
-    // Who keeps the beads, one for everyone their village's barge carried: a net sewn with them, and more on a hoop.
+    // Who keeps the beads, one for everyone their village's raft carried: a net sewn with them, and more on a hoop.
     keeper(b) {
       const at = (y: number): [number, number] => { const t = (1.45 - y) / 0.5; return [0.13 + Math.min(t * 3.2, 1) * 0.1 + t * 0.05, 0.095 + Math.min(t * 3.2, 1) * 0.05 + t * 0.06]; };
       b.part = JOINT.spine;

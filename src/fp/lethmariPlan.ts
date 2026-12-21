@@ -1,10 +1,10 @@
 // How one Lethmari village is laid out, worked out from its seed, with nothing
 // drawn. Every village is built out over a lake from something of the empire's
 // at the water's edge: a street of planks on posts runs out to the chief's house
-// at its end, the barge that brought their forebears lies alongside as market,
+// at its end, the raft that brought their forebears lies alongside as market,
 // kitchen and the keeping of the beads, and lanes run off to everyone's huts.
 // The hunter's rack is ashore, and boats go round outside it all. What changes
-// is the street's shape, what it starts from, what shades the barge's table, how
+// is the street's shape, what it starts from, what shades the raft's table, how
 // many huts there are, which trades are followed, and whether more of the old
 // bridge still stands. Walks are planks; paths ashore are trodden, as in
 // brennoiPlan.ts. Metres, the shore towards +z.
@@ -44,7 +44,7 @@ export interface LethmariPlan {
   shore: Box;           // what the street starts from: the bridge's end, the quay, or the landing
   piers: Box[];         // what's left of the bridge under the street
   chief: Box & { entry: Entry };
-  barge: Box & { gangways: Entry[] };
+  raft: Box & { gangways: Entry[] };
   huts: Hut[]; trades: Workplace[]; rack: Box;
   arch: Box | null;     // the bridge still standing, further out
   pieces: Box[];        // everything with a rectangle, walks too, and
@@ -64,10 +64,10 @@ export const STREET = 1, SPINE = 2.6, LANE = 1.8, RAMP = { w: 2.2, long: 3.2, ri
 // Where a hut's and the chief's house's own origins are in their rectangles, and the doors.
 export const HUT_AT = { x: -0.6, z: 0.1 }, CHIEF_AT = { x: -0.85, z: 0.1 };
 const HUT = { w: 6.6, d: 5.9, front: 2.8, door: { x: -1.12, z: 2.3 } }, CHIEF = { w: 7.8, d: 8.6, front: 4.03, door: { x: -0.85, z: 2.7 } };
-// The barge, its bow to +z, lying `off` from the street's middle with the street to its -x, and where you come aboard.
-export const BARGE = { long: 25, half: 3.2, deck: 1.3, off: 6.3, gangways: [9.6, -5.45] };
-export const bargeWide = (z: number) => BARGE.half * (1 - 0.55 * Math.abs(z / (BARGE.long / 2)) ** 5);
-const BARGE_BOX = { w: 6.8, d: 27.4 }, PIER = { w: 8.4, d: 3.2 }, ARCH = { w: 8.4, d: 26 }, RACK = { w: 4.2, d: 3.6 };
+// The raft, its bow to +z, lying `off` from the street's middle with the street to its -x, and where you come aboard.
+export const RAFT = { long: 25, half: 3.2, deck: 0.72, off: 6.3, gangways: [9.6, -5.45] };
+// Room for it, its poles' ends and its sweep.
+const RAFT_BOX = { w: 7.2, d: 31 }, PIER = { w: 8.4, d: 3.2 }, ARCH = { w: 8.4, d: 26 }, RACK = { w: 4.2, d: 3.6 };
 const MARGIN = 0.6, ROW = 3.6; // metres between things, and boats from anything
 const PAINTS = ['#d9694a', '#2f8a8c', '#d9a441', '#8f4a5c', '#4a6fa0'];
 const REEDS = [['#b9a468', '#a9945c', '#c4b079', '#9a8652'], ['#a39a86', '#968d78', '#b0a792', '#877e6a'], ['#c4ac77', '#b59d66', '#d0ba86', '#a68f58']];
@@ -199,14 +199,14 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     if (wet(p, 1) && clear(p, segments[0])) piers.push(keep(p, segments[0]));
   }
 
-  // The barge alongside the street, in deep enough water.
+  // The raft alongside the street, in deep enough water.
   const side = chance(0.5) ? 1 : -1;
-  let barge: (Box & { gangways: Entry[] }) | null = null;
-  for (let i = 0; i < 30 && !barge; i++) {
-    const s = box(step(step(landing, inn, some(BARGE.long / 2 + 5, first - BARGE.long / 2 - 1.5)), across, side * BARGE.off), g, BARGE_BOX, side < 0);
-    if (deep(s, 3.5) && clear(s, [...segments[0], ...piers])) barge = keep(Object.assign(s, { gangways: BARGE.gangways.map(z => ({ walk: 0, foot: within(s, -BARGE.off, z), door: within(s, -bargeWide(z) + 1.6, z) })) }), [...segments[0], ...piers]);
+  let raft: (Box & { gangways: Entry[] }) | null = null;
+  for (let i = 0; i < 30 && !raft; i++) {
+    const s = box(step(step(landing, inn, some(RAFT.long / 2 + 5, first - RAFT.long / 2 - 1.5)), across, side * RAFT.off), g, RAFT_BOX, side < 0);
+    if (deep(s, 3.5) && clear(s, [...segments[0], ...piers])) raft = keep(Object.assign(s, { gangways: RAFT.gangways.map(z => ({ walk: 0, foot: within(s, -RAFT.off, z), door: within(s, -RAFT.half + 1.6, z) })) }), [...segments[0], ...piers]);
   }
-  if (!barge) return 'barge';
+  if (!raft) return 'raft';
 
   // Lanes off the street and the fork, some turning, all of them over water.
   const lanes = 1 + Math.ceil(count / 3.2), from = arm ? [0, 0, 2] : [0];
@@ -313,7 +313,7 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     return [...there.points, ...stretch(walks[common].points, there.s, back.s), ...back.points.reverse()].filter((p, i, all) => i === 0 || far(p, all[i - 1]) > 0.05);
   };
   const at = (e: Entry) => ({ walk: e.walk, s: alongOf(walks[e.walk].points, e.foot) });
-  const entries = [chiefEntry, ...huts.map(h => h.entry), ...trades.flatMap(t => t.entry ? [t.entry] : []), ...barge.gangways];
+  const entries = [chiefEntry, ...huts.map(h => h.entry), ...trades.flatMap(t => t.entry ? [t.entry] : []), ...raft.gangways];
   const inward = (e: Entry) => [...route({ walk: 0, s: 0 }, at(e)), e.door];
   const paths: At[][] = [[...road, ...inward(chiefEntry)], ...entries.slice(1).map(inward)];
 
@@ -328,7 +328,7 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     trodden.push(path); paths.push(path);
   }
 
-  // Neighbours calling on each other, and at the barge, the trades and the chief's.
+  // Neighbours calling on each other, and at the raft, the trades and the chief's.
   const rounds: At[][] = [], doors = shuffled(huts), calls = shuffled(entries);
   for (let i = 0; i < 6 && rounds.length < 4; i++) {
     const home = doors[i % doors.length], to = calls.find(c => c !== home.entry && far(c.door, home.entry.door) > 14 && !rounds.some(r => far(r[r.length - 1], c.door) < 1));
@@ -386,5 +386,5 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     if (d < -0.5 && d > -3 && fromPath(p.x, p.z, walks[0].points) > 6 && fromBox(shore, p) > 4 && beds.every(b => far(b, p) > 8)) beds.push({ ...p, spread: some(2.5, 5.5) });
   }
 
-  return { layout, way, cover, lake, gate, landing, reach, planks, road, trodden, walks, shore, piers, chief: Object.assign(chief, { entry: chiefEntry }), barge, huts, trades, rack, arch, pieces, touching: joins.map(([a, b]): [number, number] => [pieces.indexOf(a), pieces.indexOf(b)]), paths, rounds, ends, circuit, learning, pools, fishing, trees, beds };
+  return { layout, way, cover, lake, gate, landing, reach, planks, road, trodden, walks, shore, piers, chief: Object.assign(chief, { entry: chiefEntry }), raft, huts, trades, rack, arch, pieces, touching: joins.map(([a, b]): [number, number] => [pieces.indexOf(a), pieces.indexOf(b)]), paths, rounds, ends, circuit, learning, pools, fishing, trees, beds };
 }

@@ -25,7 +25,7 @@ export const NATIONS = {
     villages: ['Hargath', 'Tol Varresh', 'Ordrumar'],
   },
   lethmari: {
-    name: 'Lethmari', land: 'rivers, lakes and the coast', descent: 'the empire’s bargemen, and everyone they carried',
+    name: 'Lethmari', land: 'rivers, lakes and the coast', descent: 'the empire’s raftsmen, and everyone they carried',
     men: ['Maro', 'Pell', 'Istan'], women: ['Sanniv', 'Lirra', 'Omeya'],
     villages: ['Lethmar', 'Sannoway', 'Pellamere'],
   },

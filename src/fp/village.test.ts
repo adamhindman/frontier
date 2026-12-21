@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, it, expect, beforeAll } from 'vitest';
+import { TRADES as AURENNI_TRADES, everything as aurenniThings, fromPodium, groundOf, planAurenni, stepsFoot, type AurenniPlan } from './aurenniPlan';
 import { AurenniVillage } from './aurenniVillage';
 import { HarganVillage } from './harganVillage';
 import { TRADES, everything, planBrennoi, within, type BrennoiPlan } from './brennoiPlan';
@@ -19,7 +20,7 @@ beforeAll(() => {
 
 const material = new THREE.MeshBasicMaterial();
 const PLACES: Record<string, () => Village> = {
-  'the Aurenni village': () => new AurenniVillage(material),
+  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Aurenni village ${seed}`, () => new AurenniVillage(material, seed)])),
   ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Hargan village ${seed}`, () => new HarganVillage(material, seed)])),
   'two Aurenni families’ home': () => new AurenniHomestead(material, 2),
   'one Aurenni family’s home': () => new AurenniHomestead(material, 1),
@@ -45,6 +46,55 @@ function stroll(village: Village, from: [number, number], points: [number, numbe
   }
   return { x, y, z };
 }
+
+// Seeds that between them have every layout, way in, lamp and trade.
+const AURENNI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+
+describe('Aurenni villages', () => {
+  it('come in every sort there is', () => {
+    const plans = AURENNI.map(planAurenni), sorts = (of: (p: AurenniPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
+    expect(sorts(p => [p.layout])).toBe(3);
+    expect(sorts(p => [p.way])).toBe(3);
+    expect(sorts(p => [p.holder])).toBe(3);
+    expect(sorts(p => p.trades.map(t => t.kind))).toBe(Object.keys(AURENNI_TRADES).length);
+    expect(sorts(p => [p.houses.length])).toBeGreaterThan(3);
+  });
+
+  it('are the same for the same seed', () => {
+    expect(JSON.stringify(planAurenni('7'))).toBe(JSON.stringify(planAurenni('7')));
+  });
+
+  it('can be laid out from any seed, with nothing on top of anything else, across a path or on the podium', () => {
+    for (let i = 0; i < 150; i++) {
+      const p = planAurenni(`any ${i}`), things = aurenniThings(p), where = `seed ${i}`;
+      expect(p.houses.length).toBeGreaterThanOrEqual(4);
+      expect(p.trades.length).toBeGreaterThanOrEqual(2);
+      things.forEach((a, k) => things.slice(k + 1).forEach(b => expect(Math.hypot(a.x - b.x, a.z - b.z), where).toBeGreaterThan(a.walk + b.walk)));
+      for (const s of things) {
+        for (const path of p.paths) expect(fromPath(s.x, s.z, path), where).toBeGreaterThan(s.walk - 0.8);
+        expect(fromPodium(p.podium, s), `on the podium, ${where}`).toBeGreaterThan(s.walk);
+      }
+      for (const path of p.paths) for (const { x, z } of path) expect(fromPodium(p.podium, { x, z }), `a path over the podium, ${where}`).toBeGreaterThan(0.5);
+      for (const h of p.houses) expect(fromPath(h.x, h.z, [within(p.gate, 0, -6), within(p.gate, 0, -20)]), `a house blocks the way in, ${where}`).toBeGreaterThan(4.5);
+    }
+  }, 30000);
+
+  it.each(AURENNI)('can be walked into and all round, and up to the chief: %s', seed => {
+    const village = new AurenniVillage(material, seed), { paths, podium, chief } = village.plan;
+    for (const path of paths) {
+      const points = path.map(({ x, z }): [number, number] => [x, z]), end = points[points.length - 1], at = stroll(village, points[0], points.slice(1));
+      expect(Math.hypot(at.x - end[0], at.z - end[1]), `stopped at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`).toBeLessThan(0.1);
+    }
+    const foot = stepsFoot(podium), door = within(chief, 0.9, 5), top = stroll(village, [foot.x, foot.z], [[door.x, door.z]]);
+    expect(Math.hypot(top.x - door.x, top.z - door.z)).toBeLessThan(0.1);
+    expect(top.y).toBeCloseTo(groundOf(village.plan, door.x, door.z));
+    expect(top.y).toBe(podium.h);
+    // Its walls stand on the ground, a parapet's height above the top: they keep you from walking off, but no more.
+    const wall = within(podium, podium.w / 2, 0);
+    expect(village.solids.blocked(wall.x, wall.z, podium.h)).toBe(true);
+    expect(village.solids.blocked(wall.x, wall.z, podium.h + 0.2)).toBe(false);
+  });
+});
 
 // Seeds that between them have every layout, way in, bell-frame and trade, with and without a loft.
 const BRENNOI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
@@ -96,7 +146,7 @@ describe('Brennoi villages', () => {
   }, 30000); // it builds a dozen villages
 });
 
-// Seeds that between them have every shape of street, start to it, cover for the barge's table and trade, with and without an arch.
+// Seeds that between them have every shape of street, start to it, cover for the raft's table and trade, with and without an arch.
 const LETHMARI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
 describe('Lethmari villages', () => {

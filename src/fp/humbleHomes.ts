@@ -4,7 +4,7 @@
 // grand is ancient, and anything new is timber, reed, felt, turf and cloth.
 
 import * as THREE from 'three';
-import { LIT, beam, gable, jar, punt, roof, type Home } from './homeShapes';
+import { LIT, beam, gable, jar, canoe, roof, type Home } from './homeShapes';
 import { OLD_PALE, OLD_STONES, fallenStones, masonry } from './masonry';
 import { Builder, type Point } from './modelBuilder';
 import type { NationId } from './peoples';
@@ -111,7 +111,8 @@ function aurenni(b: Builder, { tallest = 5.6, column = true, face = true, garden
   for (let i = 0; i < 4; i++) b.loft(Array.from({ length: 6 }, (_, v) => [0, 1, 2].map(k => hang((i + k / 2) / 4, v / 5))), CLOTH[[0, 2, 0, 1][i]], 0.06);
   for (const u of [0, 1]) { const [x, y, z] = hang(u, 1); b.limb([[x + (u ? 0.12 : -0.1), 0, z + 0.1], [x, y + 0.12, z]], [0.06, 0.045], WOOD, 6); beam(b, [x, y, z], [x + (u ? 0.5 : -0.5), 0, z + 1.0], 0.015, '#c9bd9a', 3); }
   // Old paving, a fallen column drum for a seat, a kitchen garden and jars.
-  for (let i = 0; i < 10; i++) b.box(b.random(-3, 2.6), -0.2, 2.6 + b.random(0, 2.6), b.random(0.8, 1.3), 0.23, b.random(0.7, 1.1), pickFrom(b, OLD), false);
+  // Their tops clear of a village's turf, and of each other where they overlap.
+  for (let i = 0; i < 10; i++) b.box(b.random(-3, 2.6), -0.2, 2.6 + b.random(0, 2.6), b.random(0.8, 1.3), 0.26 + i * 0.008, b.random(0.7, 1.1), pickFrom(b, OLD), false);
   b.posed([-2.5, 0.28, 3.75], [0, 0.35, Math.PI / 2], () => b.drum(0, -0.75, 0, 0.42, 0.42, 1.5, PALE, 14));
   if (garden) for (let r = 0; r < 4; r++) { b.box(4.2 + r * 0.55, -0.1, 0.5, 0.36, 0.18, 4.4, '#5b4632', false); for (let i = 0; i < 9; i++) b.blob(4.2 + r * 0.55, 0.17, -1.4 + i * 0.48, 0.17, r % 2 ? 0.22 : 0.13, r % 2 ? '#6c8a3c' : '#4f7a3e'); }
   jar(b, 1.5, 0, 2.75, 1.0, '#b86b45'); jar(b, 1.95, 0, 2.95, 0.75, '#c98a5c');
@@ -221,7 +222,7 @@ function lethmari(b: Builder, { reed: REED = ['#b9a468', '#a9945c', '#c4b079', '
   if (fish) for (let i = 0; i < 5; i++) b.rock(1.82 + i * 0.07, deck + 1.1, 1.2 + i * 0.22, 0.025, 0.2, 0.06, '#8f7a5e', 0.05, 1);
   b.drum(-1.6, deck, 1.1, 0.2, 0.28, 0.32, '#a08450', 9);
   // The boat, the best-kept thing they own.
-  punt(b, 3.25, -0.3, 4.8, TEAL, TRIM);
+  canoe(b, 3.25, -0.3, 4.8, TEAL, TRIM);
   beam(b, [2.15, 0.9, 1.0], [2.8, 0.36, 1.1], 0.018, NET, 3);
   b.posed([0.95, deck, front + 0.45], [0, 0, 0], () => { b.box(0, 0.34, 0, 1.1, 0.08, 0.36, DRIFT[0]); for (const s of [1, -1]) b.rock(s * 0.42, 0.16, 0, 0.12, 0.18, 0.15, DRIFT[1], 0.15, 0); });
   return { water: true, deck: { z: -0.15, w: 4.7, d: 5.7, y: deck + 0.02 }, chimneys: [[0, top + rise + 0.1, z0 - 1.6]], size: { width: 7, height: 4.6 }, stand: [{ at: [-1.3, deck + 0.02, 2.0], facing: 0.4 }, { at: [-0.1, deck + 0.02, 2.15], facing: -0.5 }], seat: { at: [0.95, deck + 0.02, front + 0.66], facing: 0 } };

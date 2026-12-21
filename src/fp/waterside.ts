@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { BirdMesh } from './birdModels';
 import { createGroundMaterial, createWaterMaterial } from './environment';
-import { PUNT_FLOOR, PUNT_SEAT, beam, floatLamp, punt, type Home } from './homeShapes';
+import { CANOE_FLOOR, CANOE_SEAT, beam, floatLamp, canoe, type Home } from './homeShapes';
 import { createModelObject } from './landmarkModels';
 import { Builder, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
@@ -167,14 +167,14 @@ export abstract class Waterside extends Village {
     long?: number; hex: string; trim?: string; x?: number; z?: number; facing?: number; course?: [number, number][]; start?: number; speed?: number; crew?: Aboard[]; load?: (b: Builder) => void;
   }) {
     const b = new Builder(`boat-${this.boats.length}-${hex}`), group = new THREE.Group();
-    punt(b, 0, 0, long, hex, trim);
+    canoe(b, 0, 0, long, hex, trim);
     load?.(b);
     group.add(createModelObject(b.build(), this.material));
     group.position.set(x, 0, z);
     group.rotation.y = facing;
     const people = crew.map(({ x = 0, z, facing = 0, act, ...who }) => {
       const p = this.someone(act, who);
-      p.position.set(x, act === 'sit' ? PUNT_SEAT - SEAT * p.who.height : PUNT_FLOOR, z);
+      p.position.set(x, act === 'sit' ? CANOE_SEAT - SEAT * p.who.height : CANOE_FLOOR, z);
       p.rotation.y = facing;
       group.add(p);
       return p;

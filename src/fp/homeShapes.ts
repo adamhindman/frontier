@@ -82,23 +82,33 @@ export function floatLamp(b: Builder, x: number, y: number, z: number, r: number
   b.add(new THREE.TorusGeometry(r * 1.03, 0.009, 3, 12).rotateX(Math.PI / 2).translate(x, y, z), '#8a7a55', 0.05);
 }
 
-// A flat-bottomed river boat, blunt at both ends like the barges it's descended
-// from, its middle at (x, z) and its bow towards +z. y = 0 is the waterline.
-export const PUNT_FLOOR = 0.08, PUNT_SEAT = 0.4;
-export function punt(b: Builder, x: number, z: number, long: number, hex: string, trim: string) {
-  const wide = 0.16 * long + 0.24, end = (t: number) => (2 * t - 1) ** 4;
-  const half = (t: number) => wide / 2 * (1 - 0.42 * end(t)), top = (t: number) => 0.34 + end(t) * 0.42, low = (t: number) => -0.2 + end(t) * 0.62;
-  const across = (t: number, rows: [share: number, y: number][]) => rows.map(([s, y]): Point => [x + s * half(t), y, z - long / 2 + t * long]);
-  const every = (f: (t: number) => Point[], t0 = 0, t1 = 1) => Array.from({ length: 13 }, (_, i) => f(t0 + (t1 - t0) * i / 12));
-  b.loft(every(t => across(t, [[-1, top(t)], [-0.84, low(t)], [0, low(t)], [0.84, low(t)], [1, top(t)]])), hex, 0.07);
-  for (const t of [0, 1]) b.loft([across(t, [[-1, top(t)], [1, top(t)]]), across(t, [[-0.84, low(t)], [0.84, low(t)]])], hex, 0.07);
-  b.loft(every(t => across(t, [[-0.93, PUNT_FLOOR], [0, PUNT_FLOOR], [0.93, PUNT_FLOOR]]), 0.14, 0.86), '#9a8260', 0.12);
-  // A painted stripe, and a rail.
+// A dugout: one log, hollowed with fire and adze, round-bottomed, its ends left
+// solid and the bow carved up into a beak. Painted outside, with a band of `trim`
+// under the rim. Its middle at (x, z), its bow towards +z. y = 0 is the waterline.
+export const CANOE_FLOOR = 0, CANOE_SEAT = 0.28;
+export function canoe(b: Builder, x: number, z: number, long: number, hex: string, trim: string) {
+  const WOOD = '#8a6f4e', INSIDE = '#9a8260', wide = 0.1 * long + 0.32;
+  const e = (t: number) => Math.abs(2 * t - 1), half = (t: number) => wide / 2 * Math.sqrt(Math.max(0.03, 1 - e(t) ** 3));
+  const top = (t: number) => 0.3 + 0.1 * e(t) ** 4, low = (t: number) => -0.25 + 0.32 * e(t) ** 4;
+  const along = (t: number) => z - long / 2 + t * long, N = 16;
+  const ring = (t: number, inset = 0, k0 = -1, k1 = 1): Point[] => Array.from({ length: 9 }, (_, i) => {
+    const a = (k0 + (k1 - k0) * i / 8) * Math.PI / 2;
+    return [x + Math.sin(a) * half(t) * (1 - inset), top(t) - (top(t) - low(t) - inset * 0.25) * Math.cos(a), along(t)];
+  });
+  const every = (f: (t: number) => Point[], t0 = 0, t1 = 1) => Array.from({ length: N + 1 }, (_, i) => f(t0 + (t1 - t0) * i / N));
+  b.loft(every(t => ring(t)), hex, 0.06);
+  b.loft(every(t => ring(t, 0.14), 0.1, 0.9), INSIDE, 0.1);
+  // The rim, the log's thickness, and the band under it.
   for (const s of [1, -1]) {
-    b.loft(every(t => across(t, [[s * 1.005, top(t) - 0.05], [s * 0.965, top(t) - 0.15]])), trim, 0.04);
-    b.limb(every(t => across(t, [[s, top(t)]])).map(r => r[0]), Array(13).fill(0.03), trim, 5);
+    b.limb(Array.from({ length: N + 1 }, (_, i): Point => { const t = 0.02 + 0.96 * i / N; return [x + s * half(t) * 0.94, top(t), along(t)]; }), Array(N + 1).fill(0.045), WOOD, 5);
+    b.loft(every(t => ring(t, -0.01, s * 0.86, s * 0.72), 0.06, 0.94), trim, 0.04);
   }
-  for (const u of [0.36, 0.64]) b.box(x, PUNT_SEAT - 0.05, z - long / 2 + long * u, wide * 0.96, 0.05, 0.26, '#8b7453', false);
+  // The ends left solid, a laid-in floor, and two ridges left in the log to sit on.
+  for (const [t0, t1] of [[0, 0.1], [0.9, 1]]) b.loft(every(t => [-0.94, 0, 0.94].map((s): Point => [x + s * half(t), top(t) + 0.01, along(t)]), t0, t1), WOOD, 0.08);
+  b.loft(every(t => [-0.7, 0, 0.7].map((s): Point => [x + s * half(t), CANOE_FLOOR - 0.02, along(t)]), 0.16, 0.84), INSIDE, 0.12);
+  for (const u of [0.33, 0.67]) b.box(x, CANOE_SEAT - 0.06, along(u), half(u) * 1.8, 0.06, 0.22, WOOD, false);
+  // The beak at the bow.
+  b.limb([[x, top(1) - 0.04, along(0.985)], [x, top(1) + 0.08, along(1) + 0.1], [x, top(1) + 0.24, along(1) + 0.16]], [0.07, 0.05, 0.035], WOOD, 6);
 }
 
 // ── Aurenni ───────────────────────────────────────────────────────────────────
@@ -158,7 +168,8 @@ function aurenni(b: Builder): Omit<Home, 'model'> {
   // A bench, and jars of wine and oil by the door.
   b.box(-2.5, 0.3, 4.1, 2.2, 0.15, 0.55, PALE).box(-3.3, 0, 4.1, 0.3, 0.3, 0.5, '#b9ab8c', false).box(-1.7, 0, 4.1, 0.3, 0.3, 0.5, '#b9ab8c', false);
   jar(b, 3.0, 0, 3.8, 1.1, '#b86b45'); jar(b, 3.65, 0, 3.6, 1.3, '#a55b3c'); jar(b, 3.5, 0, 4.3, 0.8, '#c98a5c');
-  for (let i = 0; i < 9; i++) b.box(b.random(-3.4, 4.4), -0.2, 4.2 + b.random(0, 2.6), b.random(0.7, 1.3), 0.24, b.random(0.6, 1.1), STONES[i % 6], false);
+  // Their tops clear of a village's turf, and of each other where they overlap.
+  for (let i = 0; i < 9; i++) b.box(b.random(-3.4, 4.4), -0.2, 4.2 + b.random(0, 2.6), b.random(0.7, 1.3), 0.26 + i * 0.008, b.random(0.6, 1.1), STONES[i % 6], false);
   return { chimneys: [[-3.1, 8.2, -1.6]], size: { width: 9, height: 8 }, stand: [{ at: [0.5, 0.04, 5.9], facing: 0.35 }, { at: [1.75, 0.04, 6.1], facing: -0.5 }], seat: { at: [-2.6, 0, 4.35], facing: 0.15 } };
 }
 
@@ -284,7 +295,7 @@ function lethmari(b: Builder): Omit<Home, 'model'> {
   for (const z of [-0.9, 1.9]) beam(b, [2.3, deck, z], [2.3, deck + 1.8, z], 0.04, POST);
   for (let i = 0; i < 8; i++) b.rock(2.3, deck + 1.48, -0.65 + i * 0.32, 0.03, 0.25, 0.075, '#8f7a5e', 0.05, 1);
   // A boat tied up beneath, long and low.
-  punt(b, 4.0, 0, 6, CORAL, TRIM);
+  canoe(b, 4.0, 0, 6, CORAL, TRIM);
   beam(b, [2.75, 1.1, 1.2], [3.5, 0.4, 1.3], 0.02, '#c9bd9a', 3);
   // A bench by the door, and a stove pipe.
   b.box(1.55, deck + 0.38, front + 0.42, 1.5, 0.08, 0.42, BOARD).box(0.95, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false).box(2.15, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false);

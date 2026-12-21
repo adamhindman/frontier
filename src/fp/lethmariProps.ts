@@ -4,9 +4,9 @@
 // where smoke rises from, as Waterside's decks and smoke are kept in the village.
 
 import * as THREE from 'three';
-import { beam, gable, jar, punt, roof } from './homeShapes';
+import { beam, gable, jar, canoe, roof } from './homeShapes';
 import { hearth } from './humbleHomes';
-import { BARGE, STREET, bargeWide, type Trade } from './lethmariPlan';
+import { RAFT, STREET, type Trade } from './lethmariPlan';
 import { OLD_PALE, OLD_STONES, fallenStones, masonry, stack } from './masonry';
 import { Builder, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
@@ -24,48 +24,75 @@ export interface Hand { role: string; x: number; z: number; facing: number; act:
 const none = (): Drawn => ({ planks: [], smoke: [] });
 const stone = (b: Builder) => OLD_STONES[Math.floor(b.random(0, 6))];
 
-// ── The barge ─────────────────────────────────────────────────────────────────
+// ── The raft ─────────────────────────────────────────────────────────────────
 
 export const COVERS = { sail: sail, thatch: thatched, cloths: cloths };
-// Where people are aboard, in the barge's own frame.
+// Where people are aboard, in the raft's own frame.
 export const ABOARD = { trader: [0.3, 6.8], keeper: [0.4, -6.9], cook: [0, 5.4], eating: [[-1.4, 1, true], [-2.8, 1, false], [-3.5, -1, true], [-1.9, -1, false]] as const };
 const MAST = 1, YARD = 4.8, AFT = -6.6;
 
-// One of those that carried grain, then people. Nobody could build one now.
-// The street is to its -x, and its table is shaded by `cover`.
-export function barge(b: Builder, cover: keyof typeof COVERS): Drawn {
-  const { long, half, deck, off } = BARGE, bow = long / 2, stern = -long / 2, drawn = none();
-  const u = (z: number) => z / (long / 2), wide = bargeWide;
-  const top = (z: number) => 1.85 + (u(z) > 0 ? 0.95 : 1.5) * u(z) ** 4, low = (z: number) => -1.2 + 1.4 * u(z) ** 6;
-  const GAPS = BARGE.gangways.map(z => [z - 0.9, z + 0.9]), open = (z: number, s: number) => s < 0 && GAPS.some(([a, c]) => z > a && z < c);
-  const SHARE = [1, 1.03, 1.03, 1.0, 0.95, 0.87, 0.72], HULL = ['#6f6a62', '#7a746a', '#67625b', '#746b5d', '#5f5b55', '#6b655c'], n = 28;
-  const at = (z: number, s: number, row: number): Point => [s * SHARE[row] * wide(z), top(z) - (top(z) - low(z)) * row / 6, z];
-  for (const s of [1, -1]) for (let i = 0; i < n; i++) {
-    const z0 = stern + long * i / n, z1 = stern + long * (i + 1) / n, z = (z0 + z1) / 2, gap = open(z, s);
-    for (let row = gap ? 1 : 0; row < 6; row++) b.loft([[at(z0, s, row), at(z0, s, row + 1)], [at(z1, s, row), at(z1, s, row + 1)]], row === 1 ? TEAL : HULL[(row * 2 + Math.floor((i + row * 3) / 5)) % 6], 0.06);
-    if (gap) continue;
-    beam(b, at(z0, s, 0), at(z1, s, 0), 0.085, '#8d8478', 6);
-    b.solid.push({ x: s * wide(z), z, w: 0.25, d: long / n + 0.05, y0: -1, y1: Math.max(1.96, top(z)) });
-    if (i % 2) b.box(s * (wide(z) - 0.08), deck, z, 0.12, top(z) - deck - 0.05, 0.14, '#5f5b55', false); // ribs
+// The great raft their forebears floated the empire's timber down the rivers on,
+// and got away on with everyone they could carry: whole trunks side by side,
+// poles lashed across them, and a floor of split logs over those, the size of a
+// hall. The street is to its -x, and its table is shaded by `cover`.
+export function raft(b: Builder, cover: keyof typeof COVERS): Drawn {
+  const { long, half, deck, off } = RAFT, bow = long / 2, stern = -long / 2, drawn = none();
+  const LOGS = ['#6f5f4a', '#625442', '#7a6a52', '#685a46'], ROPE = '#8f8160';
+  const GAPS = RAFT.gangways.map(z => [z - 0.95, z + 0.95]), open = (z: number, s: number) => s < 0 && GAPS.some(([a, c]) => z > a && z < c);
+  // The trunks, their ends uneven, half in the water.
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const x = -half + 0.36 + i * (2 * half - 0.72) / (n - 1), r = b.random(0.33, 0.39), z0 = stern - b.random(-0.2, 0.6), z1 = bow + b.random(-0.2, 0.6);
+    b.limb([[x, 0.02, z0], [x, 0.04, (z0 + z1) / 2], [x, 0.02, z1]], [r * 0.92, r, r * 0.9], LOGS[i % 4], 9);
+    for (const z of [z0, z1]) b.posed([x, 0.02, z], [Math.PI / 2, 0, 0], () => b.drum(0, -0.01, 0, r * 0.88, r * 0.88, 0.02, '#a8946e', 9));
   }
-  for (const z of [stern, bow]) b.loft(Array.from({ length: 7 }, (_, row) => [at(z, -1, row), at(z, 1, row)]), HULL[1], 0.08);
-  for (let z = stern + 0.4; z < bow - 0.2; z += 0.36) b.box(0, deck - 0.08 + b.random(0, 0.02), z, wide(z) * (u(z) < -0.45 ? 1.84 : 1.96), 0.07, 0.33, ['#94897a', '#887d6e', '#a0957f'][Math.floor(b.random(0, 3))], false);
-  const slices = 10;
-  for (let i = 0; i < slices; i++) { const z0 = stern + 0.8 + (long - 1.2) * i / slices, z1 = stern + 0.8 + (long - 1.2) * (i + 1) / slices; drawn.planks.push({ from: [0, z0], to: [0, z1], w: Math.min(wide(z0), wide(z1)) * 2 - 0.1, y0: deck }); }
+  // Poles across, lashed to the outer trunks, and the floor laid over them.
+  for (let z = stern + 0.5; z < bow - 0.2; z += 1.5) {
+    b.limb([[-half - 0.3, 0.5, z], [half + 0.3, 0.5, z + b.random(-0.06, 0.06)]], [0.14, 0.13], LOGS[Math.floor(b.random(0, 4))], 7);
+    for (const s of [1, -1]) b.rock(s * (half - 0.36), 0.48, z, 0.16, 0.14, 0.18, ROPE, 0, 1);
+  }
+  // The floor stops short of the outer trunks and their ends, which show beyond it.
+  const edge = half - 0.5, aft = stern + 0.9, fore = bow - 0.7;
+  for (let z = aft; z < fore; z += 0.34) b.box(b.random(-0.06, 0.06), deck - 0.08 + b.random(0, 0.02), z + 0.17, 2 * edge + 0.1 - b.random(0, 0.25), 0.08, 0.3, ['#94897a', '#887d6e', '#a0957f'][Math.floor(b.random(0, 3))], false);
+  drawn.planks.push({ from: [0, aft + 0.1], to: [0, fore - 0.1], w: 2 * edge - 0.2, y0: deck });
+  // A rail of poles round it, painted, but where you come aboard.
+  const rail = (from: Point, to: Point, hex: string) => { beam(b, from, to, 0.045, hex, 6); };
+  for (const s of [1, -1]) {
+    const x = s * edge;
+    for (let z = aft; z <= fore + 0.01; z += (fore - aft) / 12) if (!open(z, s)) b.limb([[x, deck - 0.05, z], [x, deck + 1.0, z]], [0.06, 0.05], POST, 6);
+    let z0 = aft;
+    for (const [a, c] of [...(s < 0 ? GAPS : []).sort((p, q) => p[0] - q[0]), [fore, bow]]) {
+      for (const y of [0.55, 0.95]) rail([x, deck + y, z0], [x, deck + y, a], y > 0.9 ? (s > 0 ? TEAL : CORAL) : POST);
+      b.solid.push({ x, z: (z0 + a) / 2, w: 0.25, d: a - z0, y0: -1, y1: deck + 1 });
+      z0 = c;
+    }
+  }
+  for (const z of [aft, fore]) {
+    for (const y of [0.55, 0.95]) rail([-edge, deck + y, z], [edge, deck + y, z], y > 0.9 ? OCHRE : POST);
+    b.solid.push({ x: 0, z, w: 2 * edge, d: 0.25, y0: -1, y1: deck + 1 });
+  }
   // A plank from the street to each gap.
-  for (const z of BARGE.gangways) {
-    const from = -off + 1, to = -wide(z) + 0.4;
+  for (const z of RAFT.gangways) {
+    const from = -off + 1, to = -edge + 0.3;
     drawn.planks.push({ from: [from, z], to: [to, z], w: 1.3, y0: STREET, y1: deck });
     for (const s of [-0.43, 0, 0.43]) b.posed([(from + to) / 2, (STREET + deck) / 2 + 0.02, z + s], [0, 0, Math.atan2(deck - STREET, to - from)], () => b.box(0, -0.06, 0, to - from + 0.4, 0.07, 0.4, BOARD[s ? 0 : 2], false));
   }
-  // The sternpost, carved as a goose's neck, as the ancients' boatwrights did for luck.
-  b.limb([[0, 1.6, stern + 0.5], [0, 3.4, stern - 0.7], [0, 5.1, stern - 1.0], [0, 6.3, stern - 0.35], [0, 6.5, stern + 0.35]], [0.45, 0.36, 0.25, 0.2, 0.25], '#b7ab92', 10);
-  b.rock(0, 6.5, stern + 0.25, 0.25, 0.27, 0.45, '#b7ab92', 0, 1).posed([0, 6.4, stern + 0.6], [Math.PI / 2 + 0.3, 0, 0], () => b.limb([[0, 0, 0], [0, 0.4, 0], [0, 0.85, 0]], [0.19, 0.14, 0.05], '#c9a13e', 8));
-  for (const y of [4.3, 4.6]) b.limb([[0, y, stern - 0.9], [0, y + 0.14, stern - 0.93]], [0.36, 0.34], '#c9a13e', 10);
-  for (const s of [1, -1]) b.rock(s * 0.22, 6.6, stern + 0.4, 0.04, 0.06, 0.06, '#1b1814', 0, 0);
-  b.limb([[0, 1.5, bow - 0.2], [0, 3.2, bow + 0.35], [0, 3.6, bow + 0.3]], [0.28, 0.2, 0.22], '#8d8478', 8);
+  // The steering sweep, shipped on its crutch, blade up out of the water.
+  const cr = aft + 0.4;
+  for (const t of [1, -1]) b.limb([[t * 0.1, deck, cr], [t * 0.12, deck + 1.1, cr], [t * 0.25, deck + 1.4, cr]], [0.07, 0.06, 0.04], POST, 6);
+  b.wall(0, cr, 0.35, 0.35, deck + 1.4);
+  const grip: Point = [0.5, deck + 1.75, cr + 2], rest: Point = [0, deck + 1.2, cr], tip: Point = [-0.55, deck + 0.6, cr - 2.2];
+  b.limb([grip, rest, tip], [0.06, 0.07, 0.06], '#8d8478', 7);
+  b.posed(tip, [-Math.atan2(rest[1] - tip[1], rest[2] - tip[2]), Math.atan2(rest[0] - tip[0], rest[2] - tip[2]), 0], () => b.box(0, -0.03, -0.45, 0.45, 0.06, 1.3, '#8d8478', false));
+  // A post carved as a goose's neck, for luck.
+  const gx = -2.2, gz = stern + 1.2, gy = deck - 1.6;
+  b.limb([[gx, gy + 1.6, gz + 0.5], [gx, gy + 3.4, gz - 0.2], [gx, gy + 5.1, gz - 0.5], [gx, gy + 6.3, gz - 0.1], [gx, gy + 6.5, gz + 0.35]], [0.3, 0.26, 0.2, 0.17, 0.21], '#b7ab92', 10);
+  b.rock(gx, gy + 6.5, gz + 0.25, 0.21, 0.23, 0.38, '#b7ab92', 0, 1).posed([gx, gy + 6.4, gz + 0.55], [Math.PI / 2 + 0.3, 0, 0], () => b.limb([[0, 0, 0], [0, 0.35, 0], [0, 0.75, 0]], [0.16, 0.12, 0.04], '#c9a13e', 8));
+  for (const y of [4.3, 4.6]) b.limb([[gx, gy + y, gz - 0.42], [gx, gy + y + 0.14, gz - 0.45]], [0.25, 0.23], '#c9a13e', 10);
+  for (const s of [1, -1]) b.rock(gx + s * 0.19, gy + 6.6, gz + 0.4, 0.04, 0.06, 0.06, '#1b1814', 0, 0);
+  b.wall(gx, gz + 0.3, 0.6, 0.6, gy + 6.6);
 
-  // Where the beads are kept: the old steersman's cabin.
+  // Where the beads are kept: a cabin of boards on the raft.
   const cz = -9.3, front = cz + 1.75;
   b.box(0, deck, cz, 3.4, 2.15, 3.3, '#3b7f83');
   for (let i = 0; i <= 10; i++) for (const s of [1, -1]) b.box(s * 1.72, deck, cz - 1.6 + i * 0.32, 0.06, 2.15, 0.28, ['#3f8f95', '#39848c', '#4a9a9c'][i % 3], false);
@@ -74,7 +101,7 @@ export function barge(b: Builder, cover: keyof typeof COVERS): Drawn {
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 1.5; b.posed([Math.sin(a) * 2.75, deck + 1.0 + Math.cos(a) * 1.75, cz + 0.1], [0, 0, -a * 0.75], () => b.box(0, 0, 0, 0.58, 0.09, 4.2, i % 2 ? CORAL : '#c25c40', false)); }
   b.add(new THREE.BoxGeometry(3.1, 1.95, 0.06).translate(0, deck + 1.05, front - 0.1), '#e0a052', 0.05, 0.55);
   b.light([0, deck + 1.5, front + 0.1], 2.4, '#ffb35a');
-  for (let i = 0; i < 17; i++) { // one for everyone this barge carried
+  for (let i = 0; i < 17; i++) { // one for everyone this raft carried
     const bx = -1.5 + i * 0.1875, gap = Math.abs(i - 8) < 2, many = gap ? 6 : 20 - (i * 7) % 5;
     for (let k = 0; k < many; k++) b.rock(bx, deck + 2.02 - k * 0.088, front + 0.02 + (i % 2) * 0.05, 0.034, 0.038, 0.034, GLASS[(i * 3 + Math.floor(k / 2) * 2 + k) % 5], 0, 0);
   }
@@ -116,12 +143,12 @@ function sail(b: Builder) {
   b.limb([[-3, YARD + 0.02, MAST], [0, YARD + 0.08, MAST], [3, YARD + 0.02, MAST]], [0.07, 0.09, 0.07], POST, 7);
   const CLOTH = ['#e6dcc2', '#ddd1b3', '#e6dcc2', TEAL, '#ddd1b3', '#e6dcc2', CORAL, '#ddd1b3'];
   for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) b.loft([0, 0.5, 1].map(c => [0, 0.5, 1].map(a => hung((i + a) / 6, (k + c) / 4))), CLOTH[(i * 3 + k * 5) % 8], 0.04);
-  for (const a of [0, 1]) { const [px, py, pz] = hung(a, 1); b.limb([[px, BARGE.deck - 0.2, pz], [px, py + 0.25, pz]], [0.07, 0.055], POST, 6); }
+  for (const a of [0, 1]) { const [px, py, pz] = hung(a, 1); b.limb([[px, RAFT.deck - 0.2, pz], [px, py + 0.25, pz]], [0.07, 0.055], POST, 6); }
 }
 
 // A roof of reed on four posts, like a hut's with no walls.
 function thatched(b: Builder) {
-  const { deck } = BARGE, y = deck + 2.3;
+  const { deck } = RAFT, y = deck + 2.3;
   for (const x of [-2.1, 2.1]) for (const z of [-6.3, 0.2]) { b.limb([[x, deck, z], [x * 0.98, y + 0.1, z]], [0.08, 0.065], POST, 6); b.wall(x, z, 0.2, 0.2, y); }
   for (const x of [-2.1, 2.1]) beam(b, [x, y + 0.05, -6.5], [x, y + 0.05, 0.4], 0.06, POST);
   roof(b, { w: 4.2, d: 6.6, y, rise: 1.25, over: 0.4, rows: 4, pieces: 8, hexes: REED, sag: 0.92, z: -3.05, thick: 0.28 });
@@ -139,7 +166,7 @@ function cloths(b: Builder) {
     b.loft([0, 0.25, 0.5, 0.75, 1].map(c => [a0, a1].map(a => { const [x, y, z] = hung(a, c); return [x, y - Math.sin(c * Math.PI * 2 + i) * 0.04, z] as Point; })), HUES[i], 0.04);
   }
   beam(b, [-2.65, YARD - 1.6, AFT], [2.65, YARD - 1.6, AFT], 0.035, POST);
-  for (const x of [-2.65, 2.65]) b.limb([[x, BARGE.deck - 0.2, AFT], [x, YARD - 1.4, AFT]], [0.07, 0.055], POST, 6);
+  for (const x of [-2.65, 2.65]) b.limb([[x, RAFT.deck - 0.2, AFT], [x, YARD - 1.4, AFT]], [0.07, 0.055], POST, 6);
 }
 
 // ── What they make ────────────────────────────────────────────────────────────
@@ -214,21 +241,27 @@ export const WORKPLACES: Record<Trade, { draw(b: Builder): Drawn; hands: Hand[] 
     },
     hands: [{ role: 'a net-mender', x: -0.3, z: -0.5, facing: Math.PI, act: 'work' }, { role: 'a net-mender', x: 1.5, z: 0.2, facing: Math.PI / 2, act: 'work', woman: true }],
   },
-  // Ashore: a boat bottom up, only its stripe painted yet, and the next, so far only ribs.
+  // Ashore: a dugout bottom up on trestles, only its band painted yet, and the
+  // next still a log, being hollowed by burning embers along it and adzing out the char.
   boats: {
     draw(b) {
-      b.posed([1.15, 1.12, 0], [0, 0.35, Math.PI], () => punt(b, 0, 0, 5.4, '#a98a60', CORAL));
-      for (const s of [1, -1]) b.posed([1.15, 0, 0], [0, 0.35, 0], () => { b.box(0, 0.62, s * 1.5, 1.6, 0.1, 0.12, POST, false); for (const t of [1, -1]) beam(b, [t * 0.6, 0.66, s * 1.5], [t * 0.75, -0.2, s * 1.5 + 0.1], 0.05, POST); });
-      b.solid.push({ x: 1.15, z: 0, w: 1.4, d: 5.2, rot: 0.35, y0: -1, y1: 1.3 });
+      b.posed([1.15, 0.95, 0], [0, 0.35, Math.PI], () => canoe(b, 0, 0, 5.4, '#a98a60', CORAL));
+      for (const s of [1, -1]) b.posed([1.15, 0, 0], [0, 0.35, 0], () => { b.box(0, 0.62, s * 1.5, 1.4, 0.1, 0.12, POST, false); for (const t of [1, -1]) beam(b, [t * 0.5, 0.66, s * 1.5], [t * 0.65, -0.2, s * 1.5 + 0.1], 0.05, POST); });
+      b.solid.push({ x: 1.15, z: 0, w: 1.2, d: 5.4, rot: 0.35, y0: -1, y1: 1.3 });
       b.posed([-3.85, 0.35, 0.8], [0, -0.2, 0], () => {
-        b.box(0, -0.1, 0, 0.7, 0.08, 4.8, '#a98a60', false);
-        for (let i = 0; i < 8; i++) b.limb([[-0.55, 0.5, -2.1 + i * 0.6], [-0.4, 0, -2.1 + i * 0.6], [0, -0.02, -2.1 + i * 0.6], [0.4, 0, -2.1 + i * 0.6], [0.55, 0.5, -2.1 + i * 0.6]], [0.035, 0.045, 0.045, 0.045, 0.035], '#b89a66', 5);
+        b.limb([[0, 0.1, -2.5], [0, 0.12, 0], [0, 0.1, 2.5]], [0.37, 0.4, 0.35], '#7a6448', 10);
+        for (const z of [-2.5, 2.5]) b.posed([0, 0.1, z], [Math.PI / 2, 0, 0], () => b.drum(0, -0.01, 0, 0.35, 0.35, 0.02, '#b89a66', 10)); // the sawn ends
+        b.box(0, 0.47, 0.5, 0.44, 0.05, 3.4, '#2e2620', false); // charred
+        b.box(0, 0.48, -1.6, 0.42, 0.05, 1.3, '#c4a575', false); // adzed clean
+        for (let i = 0; i < 9; i++) b.rock(b.random(-0.12, 0.12), 0.53, 0.9 + i * 0.25, 0.06, 0.04, 0.06, i % 3 ? '#e0703a' : '#3a2e26', 0, 1);
         for (const z of [-1.5, 1.5]) b.box(0, -0.5, z, 1.2, 0.36, 0.25, POST, false);
+        for (let i = 0; i < 26; i++) b.box(b.random(-1.4, 1.4), -0.34, b.random(-2.6, 2.6), b.random(0.06, 0.14), 0.02, b.random(0.05, 0.1), '#c4a575', false); // chips
       });
-      b.solid.push({ x: -3.85, z: 0.8, w: 1.2, d: 4.8, rot: -0.2, y0: -1, y1: 0.8 });
+      b.light([-4, 0.95, 1.6], 1.4, '#ff8a3a');
+      b.solid.push({ x: -3.85, z: 0.8, w: 1.2, d: 5.2, rot: -0.2, y0: -1, y1: 0.9 });
       hearth(b, 3.95, -1.4);
-      b.limb([[3.95, 0.42, -1.4], [3.95, 0.55, -1.4], [3.95, 0.85, -1.4]], [0.16, 0.3, 0.27], '#2b2622', 10, 0, { cap: -0.3 }); // tar
-      return { planks: [], smoke: [{ at: [3.95, 0.9, -1.4], tall: 8 }] };
+      b.limb([[3.95, 0.42, -1.4], [3.95, 0.55, -1.4], [3.95, 0.85, -1.4]], [0.16, 0.3, 0.27], '#2b2622', 10, 0, { cap: -0.3 }); // paint, warming
+      return { planks: [], smoke: [{ at: [3.95, 0.9, -1.4], tall: 8 }, { at: [-4, 0.95, 1.6], tall: 4 }] };
     },
     hands: [{ role: 'the boatwright', x: 2.75, z: -0.6, facing: -1.3, act: 'work' }, { role: 'a boatwright', x: -2.65, z: 1.1, facing: -1.7, act: 'work', woman: true }],
   },
@@ -307,7 +340,7 @@ export const SHORES: Record<'bridge' | 'quay' | 'landing', Shore> = {
     for (let i = 0; i < 4; i++) b.box(long / 2 - 2, y - 0.32 * (i + 1), z0 - 0.5 - i * 0.45, 2.4, 0.32, 0.45, stone(b), false);
     for (let k = 0; k < 4; k++) b.posed([-long / 2 + 3.5 + k * 0.84, y + 0.45, d / 2 - 2.6 - k * 0.15], [0, 0, Math.PI / 2], () => b.drum(0, -0.41, 0, 0.45, 0.45, 0.82, k === 2 ? '#c9b59a' : OLD_PALE, 14));
     b.wall(-long / 2 + 4.8, d / 2 - 2.8, 3.6, 1.2, y + 0.9);
-    for (const [x, hex, turned] of [[-6.5, OCHRE, 0.05], [5.8, BLUE, -0.04]] as const) b.posed([x, 0, z0 - 1.2], [0, Math.PI / 2 + turned, 0], () => punt(b, 0, 0, 4.8, hex, CREAM));
+    for (const [x, hex, turned] of [[-6.5, OCHRE, 0.05], [5.8, BLUE, -0.04]] as const) b.posed([x, 0, z0 - 1.2], [0, Math.PI / 2 + turned, 0], () => canoe(b, 0, 0, 4.8, hex, CREAM));
     fallenStones(b, long / 2 + 1.2, d / 2 - 2, 10, 1.4, 1.2);
     weathered(b, long, d / 2 - z0, (z0 + d / 2) / 2, y, 70);
     return { planks: [{ from: [0, z0], to: [0, d / 2], w: long, y0: y + 0.01 }], smoke: [] };
@@ -330,7 +363,7 @@ export const SHORES: Record<'bridge' | 'quay' | 'landing', Shore> = {
     b.drum(sx, 0.95, sz, 0.42, 0.38, 0.75, OLD_PALE, 14).drum(sx, 1.7, sz, 0.55, 0.5, 0.25, OLD_PALE, 14).wall(sx, sz, 1.5, 1.5, 1.9);
     fallenStones(b, sx - 1, sz + 1.6, 6, 1, 1.1);
     for (const [x, z, hex, turned] of [[-w / 2 + 1.4, edge + 2.2, CORAL, 0.25], [-w / 2 + 2.9, edge + 3.4, TEAL, 0.12]] as const) {
-      b.posed([x, ground(x, z) + 0.05, z], [0.04, turned, 0.05], () => punt(b, 0, 0, 4.6, hex, CREAM));
+      b.posed([x, ground(x, z) + 0.05, z], [0.04, turned, 0.05], () => canoe(b, 0, 0, 4.6, hex, CREAM));
       b.solid.push({ x, z, w: 1, d: 4.6, rot: turned, y0: -1, y1: 0.6 + ground(x, z) });
     }
     traps(b, w / 2 - 2.6, ground(w / 2 - 2.6, gate - 1.4), gate - 1.4);

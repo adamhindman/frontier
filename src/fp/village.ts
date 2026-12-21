@@ -104,14 +104,17 @@ export abstract class Village {
   }
 
   // Ground of the same kind as the land about, worn to bare earth where
-  // `worn` (0 to 1) says. Its edges should be unworn, or they'd show.
-  protected turf(x0: number, z0: number, x1: number, z1: number, y: number, step: number, worn?: (x: number, z: number) => number) {
+  // `worn` (0 to 1) says. Its edges should be unworn, or they'd show. With
+  // `at`, all of it is moved there and turned, and `worn` is asked in its own frame.
+  protected turf(x0: number, z0: number, x1: number, z1: number, y: number, step: number, worn?: (x: number, z: number) => number, at?: { x: number; z: number; facing: number }) {
     const w = x1 - x0, d = z1 - z0;
     const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / step), Math.ceil(d / step)).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2);
-    const at = g.getAttribute('position'), colors = new Float32Array(at.count * 3), c = new THREE.Color(), grass = new THREE.Color(TURF), earth = new THREE.Color('#8a7350');
-    for (let i = 0; i < at.count; i++) c.copy(grass).lerp(earth, worn?.(at.getX(i), at.getZ(i)) ?? 0).toArray(colors, i * 3);
+    const points = g.getAttribute('position'), colors = new Float32Array(points.count * 3), c = new THREE.Color(), grass = new THREE.Color(TURF), earth = new THREE.Color('#8a7350');
+    for (let i = 0; i < points.count; i++) c.copy(grass).lerp(earth, worn?.(points.getX(i), points.getZ(i)) ?? 0).toArray(colors, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.group.add(new THREE.Mesh(g, createGroundMaterial()));
+    const mesh = new THREE.Mesh(g, createGroundMaterial());
+    if (at) { mesh.position.set(at.x, 0, at.z); mesh.rotation.y = at.facing; }
+    this.group.add(mesh);
   }
 
   // ── Those who live there ────────────────────────────────────────────────────

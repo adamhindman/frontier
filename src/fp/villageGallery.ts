@@ -1,6 +1,7 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
 // parameters: nation=aurenni|hargan|lethmari|brennoi, size=village|two|one, view=foot|above,
-// hour=23, x, z, turn and tilt (radians), zoom, t (seconds to let pass first), and
+// hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
+// above centres on), t (seconds to let pass first), and
 // seed=1, 2, 3… for which village of the nation, where they differ.
 
 import * as THREE from 'three';
@@ -33,12 +34,12 @@ scene.add(meadow);
 // Each is built the first time you go there. `start` is where you come in.
 const material = createModelMaterial(2.2, true);
 const VILLAGES = {
-  aurenni: { whole: () => new AurenniVillage(material), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
+  aurenni: { whole: () => new AurenniVillage(material, String(which)), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
   lethmari: { whole: () => new LethmariVillage(material, String(which)), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
   brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
 };
-const VARIES = ['brennoi', 'hargan', 'lethmari']; // nations whose villages differ, so far
+const VARIES = ['aurenni', 'brennoi', 'hargan', 'lethmari']; // nations whose villages differ
 let which = number('seed', 1);
 const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
@@ -56,6 +57,7 @@ function visit(to: Where, how: Size) {
   stand(...(how === 'village' ? start : [1.5, 25]) as [number, number]);
   foot.turn = 0; foot.tilt = -0.02; above.tilt = overlook();
   if (village instanceof BrennoiVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, GATE_LONG / 2 + 7); stand(x, z); foot.turn = gate.facing; }
+  if (village instanceof AurenniVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, 12); stand(x, z); foot.turn = gate.facing; } // on the old road
   if (village instanceof HarganVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, 14); stand(x, z); foot.turn = gate.facing; } // outside, where the riders go round
   if (village instanceof LethmariVillage) { const { gate } = village.plan, { x, z } = within(gate, 0, 16); stand(x, z); foot.turn = gate.facing; } // up the road from the water
 }
@@ -69,6 +71,7 @@ function another(by: number) {
   visit(where, size);
 }
 const stand = (x: number, z: number) => feet.set(x, village.groundAt(x, z), z);
+const middle = { x: number('cx', 0), z: number('cz', -4) };
 const foot = { turn: 0, tilt: 0 }, above = { turn: 0.35, tilt: 0, zoom: number('zoom', 1) }, overlook = () => village instanceof Woodland ? 0.85 : 0.42; // steeper, to see in between trees
 const asked = params.get('size') ?? '', nation = params.get('nation') ?? '';
 visit(nation in VILLAGES ? nation as Where : 'aurenni', asked in SIZES ? asked as Size : 'village');
@@ -161,8 +164,8 @@ const frame = (dt: number) => {
   } else {
     const away = (size === 'village' ? 92 : 55) * above.zoom;
     camera.fov = 34;
-    camera.position.set(Math.sin(above.turn) * Math.cos(above.tilt) * away, 2 + Math.sin(above.tilt) * away, -4 + Math.cos(above.turn) * Math.cos(above.tilt) * away);
-    camera.lookAt(0, 2, -4);
+    camera.position.set(middle.x + Math.sin(above.turn) * Math.cos(above.tilt) * away, 2 + Math.sin(above.tilt) * away, middle.z + Math.cos(above.turn) * Math.cos(above.tilt) * away);
+    camera.lookAt(middle.x, 2, middle.z);
   }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
