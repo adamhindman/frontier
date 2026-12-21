@@ -6,8 +6,10 @@
 // The hunter's rack is ashore, and boats go round outside it all. What changes
 // is the street's shape, what it starts from, what shades the raft's table, how
 // many huts there are, which trades are followed, and whether more of the old
-// bridge still stands. Walks are planks; paths ashore are trodden, as in
-// brennoiPlan.ts. Metres, the shore towards +z.
+// bridge still stands. On a river there's no room to go far out, so the street
+// goes only a little way out before it turns along the river, and the raft lies
+// outside it, with the boats going up and down beyond. Walks are planks; paths
+// ashore are trodden, as in brennoiPlan.ts. Metres, the shore towards +z.
 
 import type { Variation } from './humbleHomes';
 import { randomFrom } from './landmarks';
@@ -69,6 +71,7 @@ export const RAFT = { long: 25, half: 3.2, deck: 0.72, off: 6.3, gangways: [9.6,
 // Room for it, its poles' ends and its sweep.
 const RAFT_BOX = { w: 7.2, d: 31 }, PIER = { w: 8.4, d: 3.2 }, ARCH = { w: 8.4, d: 26 }, RACK = { w: 4.2, d: 3.6 };
 const MARGIN = 0.6, ROW = 3.6; // metres between things, and boats from anything
+export const RIVER = { width: 42, bank: 22 }; // metres: how wide a river is laid out for, and where its near bank is
 const PAINTS = ['#d9694a', '#2f8a8c', '#d9a441', '#8f4a5c', '#4a6fa0'];
 const REEDS = [['#b9a468', '#a9945c', '#c4b079', '#9a8652'], ['#a39a86', '#968d78', '#b0a792', '#877e6a'], ['#c4ac77', '#b59d66', '#d0ba86', '#a68f58']];
 
@@ -122,10 +125,13 @@ export function stretch(points: At[], s0: number, s1: number): At[] {
   return [pointOf(points, s0), ...(s1 > s0 ? between : between.reverse()), pointOf(points, s1)];
 }
 
-export function planLethmari(seed: string): LethmariPlan {
-  const rand = randomFrom(`lethmari plan ${seed}`), pick = <T>(from: readonly T[]) => from[Math.floor(rand() * from.length)];
-  // What sort of village it is, settled first, so that the sorts harder to fit aren't rarer.
-  const sort: Sort = { layout: pick(LAYOUTS), way: pick(WAYS), cover: pick(COVERS), count: 5 + Math.floor(rand() * 8) };
+// On a lake, or along a river's bank.
+export function planLethmari(seed: string, river = false): LethmariPlan {
+  const rand = randomFrom(`lethmari ${river ? 'river ' : ''}plan ${seed}`), pick = <T>(from: readonly T[]) => from[Math.floor(rand() * from.length)];
+  // What sort of village it is, settled first, so that the sorts harder to fit aren't rarer. Along a river, the street always turns.
+  const sort: Sort = river
+    ? { layout: pick(LAYOUTS.slice(1)), way: pick(WAYS), cover: pick(COVERS), count: 4 + Math.floor(rand() * 4), river }
+    : { layout: pick(LAYOUTS), way: pick(WAYS), cover: pick(COVERS), count: 5 + Math.floor(rand() * 8), river };
   const snags: Record<string, number> = {};
   for (let i = 0; i < 400; i++) {
     const plan = attempt(rand, sort);
@@ -135,10 +141,10 @@ export function planLethmari(seed: string): LethmariPlan {
   throw new Error(`No Lethmari village fits for seed ${seed}: ${JSON.stringify({ ...sort, snags })}`);
 }
 
-interface Sort extends Pick<LethmariPlan, 'layout' | 'way' | 'cover'> { count: number } // count is of huts
+interface Sort extends Pick<LethmariPlan, 'layout' | 'way' | 'cover'> { count: number; river: boolean } // count is of huts
 
 // One go at it, or what wouldn't fit.
-function attempt(rand: () => number, { layout, way, cover, count }: Sort): LethmariPlan | string {
+function attempt(rand: () => number, { layout, way, cover, count, river }: Sort): LethmariPlan | string {
   const some = (a: number, b: number) => a + rand() * (b - a), pick = <T>(from: readonly T[]) => from[Math.floor(rand() * from.length)], chance = (p: number) => rand() < p;
   const shuffled = <T>(from: readonly T[]) => from.map(v => [rand(), v] as const).sort((a, b) => a[0] - b[0]).map(v => v[1]);
   const box = (at: At, facing: number, { w, d }: { w: number; d: number }, mirror = chance(0.5)): Box => ({ x: at.x, z: at.z, facing, mirror, w, d, r: Math.hypot(w, d) / 2, walk: d / 2 });
@@ -146,12 +152,16 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
   const clear = (s: Box, friends: Box[] = [], margin = MARGIN) => pieces.every(o => friends.includes(o) || gap(s, o) >= margin);
   const keep = <T extends Box>(s: T, friends: Box[] = []): T => { pieces.push(s); for (const f of friends) joins.push([f, s]); return s; };
 
-  // The lake, and where the street meets its shore.
-  const rz = some(82, 100), lake: Lake = { z: 22 - rz, rx: some(110, 135), rz };
+  // The lake, and where the street meets its shore. On a river, the street
+  // turns one way (`sign`, to -x if 1) along it, so it starts the other side of the middle.
+  let lake: Lake;
+  if (river) lake = { kind: 'river', ...RIVER };
+  else { const rz = some(82, 100); lake = { z: 22 - rz, rx: some(110, 135), rz }; }
   const wet = (p: At, deep = 2.5) => ashore(lake, p.x, p.z) < -deep, dry = (p: At, high = 2) => ashore(lake, p.x, p.z) > high;
   const bisect = (f: (t: number) => number, target: number, hi: number) => { let lo = 0; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (f(m) < target) lo = m; else hi = m; } return lo; };
-  const g = some(-0.3, 0.3), out = heading(g), inn = heading(g + Math.PI), across = { x: Math.cos(g), z: -Math.sin(g) };
-  const landing = step({ x: 0, z: 0 }, out, bisect(t => ashore(lake, out.x * t, out.z * t), 0, 80));
+  const g = river ? some(-0.12, 0.12) : some(-0.3, 0.3), out = heading(g), inn = heading(g + Math.PI), across = { x: Math.cos(g), z: -Math.sin(g) };
+  const sign = river ? (chance(0.5) ? 1 : -1) : 0, start = { x: sign * (layout === 'forked' ? 16 : 24), z: 0 };
+  const landing = step(start, out, bisect(t => ashore(lake, start.x + out.x * t, start.z + out.z * t), 0, 80));
   const gateAt = step(landing, out, bisect(t => { const p = step(landing, out, t); return landAt(lake, p.x, p.z); }, STREET - 0.04, 20));
   const gate: Spot = { ...gateAt, facing: g, mirror: false, r: 0, walk: 0 };
 
@@ -167,9 +177,12 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     boxes.forEach((s, i) => keep(s, [...friends, ...boxes.slice(0, i)]));
     return true;
   };
-  const first = (layout === 'straight' ? some(44, 54) : some(36, 44)) + Math.max(0, count - 8) * 1.5, bend = step(landing, inn, first);
+  const first = river ? some(12, 15) : (layout === 'straight' ? some(44, 54) : some(36, 44)) + Math.max(0, count - 8) * 1.5, bend = step(landing, inn, first);
   let end = bend, ahead = inn, arm: At[] | null = null;
-  if (layout !== 'straight') {
+  if (river) {
+    ahead = heading(g + Math.PI + sign * some(1.4, 1.65)); end = step(bend, ahead, some(40, 48) + count);
+    if (layout === 'forked') arm = [bend, step(bend, heading(g + Math.PI - sign * some(1.4, 1.65)), some(14, 20))];
+  } else if (layout !== 'straight') {
     const turned = (chance(0.5) ? 1 : -1) * some(0.4, 0.75);
     ahead = heading(g + Math.PI + turned); end = step(bend, ahead, some(13, 22));
     if (layout === 'forked') arm = [bend, step(bend, heading(g + Math.PI - Math.sign(turned) * some(0.5, 0.85)), some(14, 24))];
@@ -200,10 +213,14 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
   }
 
   // The raft alongside the street, in deep enough water.
-  const side = chance(0.5) ? 1 : -1;
+  // On a river, it lies along the stretch that follows the bank, on the side out towards the middle.
+  const leg = river ? { from: bend, d: ahead, f: angle(ahead), lo: RAFT.long / 2 + 3, hi: far(bend, end) - RAFT.long / 2 - 1.5 }
+    : { from: landing, d: inn, f: g, lo: RAFT.long / 2 + 5, hi: first - RAFT.long / 2 - 1.5 };
+  const aside = { x: Math.cos(leg.f), z: -Math.sin(leg.f) };
+  const side = river ? (aside.x * inn.x + aside.z * inn.z > 0 ? 1 : -1) : chance(0.5) ? 1 : -1;
   let raft: (Box & { gangways: Entry[] }) | null = null;
   for (let i = 0; i < 30 && !raft; i++) {
-    const s = box(step(step(landing, inn, some(RAFT.long / 2 + 5, first - RAFT.long / 2 - 1.5)), across, side * RAFT.off), g, RAFT_BOX, side < 0);
+    const s = box(step(step(leg.from, leg.d, some(leg.lo, leg.hi)), aside, side * RAFT.off), leg.f, RAFT_BOX, side < 0);
     if (deep(s, 3.5) && clear(s, [...segments[0], ...piers])) raft = keep(Object.assign(s, { gangways: RAFT.gangways.map(z => ({ walk: 0, foot: within(s, -RAFT.off, z), door: within(s, -RAFT.half + 1.6, z) })) }), [...segments[0], ...piers]);
   }
   if (!raft) return 'raft';
@@ -215,8 +232,8 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
     const s = some(parent === 0 ? planks + 6 : 3, long - (parent === 0 ? 3 : 2)), at = pointOf(points, s), d = heading(towards(pointOf(points, s - 0.5), pointOf(points, s + 0.5)));
     if (!wet(at, 3)) continue;
     if (walks.some((w, i) => w.parent === parent && i > 1 && far(w.points[0], at) < 9)) continue;
-    const dir = angle(d) + (chance(0.5) ? 1 : -1) * (Math.PI / 2 + some(-0.3, 0.3)), lane = [at, step(at, heading(dir), some(8, 12 + count * 0.6))];
-    if (chance(0.45)) { const turned = [dir + some(1.1, 1.6), dir - some(1.1, 1.6)].sort((a, b) => Math.cos(a - angle(inn)) > Math.cos(b - angle(inn)) ? -1 : 1)[chance(0.75) ? 0 : 1]; lane.push(step(lane[1], heading(turned), some(7, 16))); }
+    const dir = angle(d) + (chance(0.5) ? 1 : -1) * (Math.PI / 2 + some(-0.3, 0.3)), lane = [at, step(at, heading(dir), river ? some(4, 7) : some(8, 12 + count * 0.6))];
+    if (chance(0.45)) { const turned = [dir + some(1.1, 1.6), dir - some(1.1, 1.6)].sort((a, b) => Math.cos(a - angle(inn)) > Math.cos(b - angle(inn)) ? -1 : 1)[chance(0.75) ? 0 : 1]; lane.push(step(lane[1], heading(turned), river ? some(5, 10) : some(7, 16))); }
     if (lane.slice(1).every(p => wet(p, 3)) && wet(step(lane[0], heading(dir), 4), 3)) lay({ points: lane, w: LANE, parent }, segments[parent]);
   }
 
@@ -292,7 +309,7 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
 
   // More of the bridge standing out in the lake, past everything, if it was a bridge.
   let arch: Box | null = null;
-  if (way === 'bridge' && chance(0.6)) {
+  if (way === 'bridge' && !river && chance(0.6)) {
     const past = Math.max(...pieces.flatMap(corners).map(c => (c.x - landing.x) * inn.x + (c.z - landing.z) * inn.z));
     const s = box(step(landing, inn, past + 5 + ARCH.d / 2), g, ARCH, false);
     if (deep(s, 6) && clear(s, [], 3)) arch = keep(s);
@@ -342,17 +359,26 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
   });
 
   // Boats go round outside it all, a little further out than anything, and back again further out still, as far as the water's deep.
+  // On a river, up and down beyond it all.
   const afloat = pieces.filter(s => s !== shore && s !== rack && !landThings.includes(s as Workplace));
   const middle = { x: afloat.reduce((t, s) => t + s.x, 0) / afloat.length, z: afloat.reduce((t, s) => t + s.z, 0) / afloat.length };
   const N = 96, outmost = Array.from({ length: N }, (_, k) => { const u = heading(k / N * Math.PI * 2); return Math.max(...afloat.flatMap(corners).map(c => (c.x - middle.x) * u.x + (c.z - middle.z) * u.z)) + ROW; });
   const ring = (k: number, more: number) => step(middle, heading(k / N * Math.PI * 2), outmost[((k % N) + N) % N] + more);
-  const open = (k: number) => wet(ring(k, 0), 8) && wet(ring(k, 5), 8);
   const facing = Math.round(angle(inn) / (Math.PI * 2) * N);
-  let lo = facing, hi = facing;
-  while (open(lo - 1) && facing - lo < N / 2) lo--;
-  while (open(hi + 1) && hi - facing < N / 2) hi++;
-  if (hi - lo < N * 0.4) return 'circuit';
-  const circuit = [...Array.from({ length: hi - lo + 1 }, (_, i) => ring(lo + i, 0)), ...Array.from({ length: hi - lo + 1 }, (_, i) => ring(hi - i, 5))];
+  let circuit: At[];
+  const reaches = afloat.flatMap(corners), west = Math.min(...reaches.map(c => c.x)) - 8, east = Math.max(...reaches.map(c => c.x)) + 8, beyond = Math.min(...reaches.map(c => c.z)) - ROW;
+  if (river) {
+    const n = Math.ceil((east - west) / 4), line = (more: number) => Array.from({ length: n + 1 }, (_, i) => ({ x: west + (east - west) * i / n, z: beyond - more }));
+    circuit = [...line(0), ...line(5).reverse()];
+    if (!circuit.every(p => wet(p, 2.5))) return 'circuit';
+  } else {
+    const open = (k: number) => wet(ring(k, 0), 8) && wet(ring(k, 5), 8);
+    let lo = facing, hi = facing;
+    while (open(lo - 1) && facing - lo < N / 2) lo--;
+    while (open(hi + 1) && hi - facing < N / 2) hi++;
+    if (hi - lo < N * 0.4) return 'circuit';
+    circuit = [...Array.from({ length: hi - lo + 1 }, (_, i) => ring(lo + i, 0)), ...Array.from({ length: hi - lo + 1 }, (_, i) => ring(hi - i, 5))];
+  }
 
   // Open water among it all, for a child learning to pole if there's room enough, and for ducks.
   const taken: At[][] = [];
@@ -367,8 +393,8 @@ function attempt(rand: () => number, { layout, way, cover, count }: Sort): Lethm
   const learning = pool(some(3.6, 4.6), 3), pools = [pool(some(2, 3.4), 1.6), pool(some(2, 3.4), 1.6)].filter(p => p !== null);
   let fishing: Spot | null = null;
   for (let i = 0; i < 40 && !fishing; i++) {
-    const k = facing + Math.round((chance(0.5) ? 1 : -1) * some(4, 20)), p = ring(k, 5 + some(9, 16));
-    if (wet(p, 9)) fishing = { ...p, facing: some(0, 6.28), mirror: false, r: 0, walk: 0 };
+    const p = river ? { x: chance(0.5) ? east + some(4, 12) : west - some(4, 12), z: beyond - some(0, 4) } : ring(facing + Math.round((chance(0.5) ? 1 : -1) * some(4, 20)), 5 + some(9, 16));
+    if (wet(p, river ? 3 : 9)) fishing = { ...p, facing: some(0, 6.28), mirror: false, r: 0, walk: 0 };
   }
   if (!fishing) return 'fishing';
   // If there's nowhere among the huts, the ducks keep out beyond the boats.

@@ -77,7 +77,7 @@ function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string
     .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;')
     .replace('#include <project_vertex>', `#include <project_vertex>
       vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-      vWNormal = normalize(normal / vec3(modelMatrix[0][0], modelMatrix[1][1], modelMatrix[2][2]));`);
+      vWNormal = normalize(transpose(inverse(mat3(modelMatrix))) * normal); // turned as well as stretched, as a village's ground is`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${noise}`);
 }
@@ -230,12 +230,16 @@ export function createHaloMaterial(color: string, size: number, lift: number): T
 }
 
 // Puffs that rise 70 m, spreading and drifting downwind as they thin out.
-export function createPlumeMaterial(kind: 'smoke' | 'steam'): THREE.Material {
+// A hearth's are paler, thinner and smaller, for the haze over a village's
+// fires seen from far off (scale the plume to rise less).
+const PLUMES = { smoke: { tint: 0.07, thickness: 0.75, size: 1 }, steam: { tint: 1.9, thickness: 0.85, size: 1 }, hearth: { tint: 0.75, thickness: 0.55, size: 0.6 } };
+export function createPlumeMaterial(kind: keyof typeof PLUMES): THREE.Material {
+  const { tint, thickness, size } = PLUMES[kind];
   return new THREE.ShaderMaterial({
-    uniforms: { ...uniforms, uTint: { value: kind === 'smoke' ? 0.07 : 1.9 }, uThickness: { value: kind === 'smoke' ? 0.75 : 0.85 } },
+    uniforms: { ...uniforms, uTint: { value: tint }, uThickness: { value: thickness }, uSize: { value: size } },
     transparent: true, depthWrite: false,
     vertexShader: /* glsl */`
-      attribute float puff; uniform float uTime; varying vec2 vAt; varying float vAge, vPuff, vDepth;
+      attribute float puff; uniform float uTime, uSize; varying vec2 vAt; varying float vAge, vPuff, vDepth;
       void main() {
         vAge = fract(puff + uTime * 0.035);
         vPuff = puff;
@@ -244,10 +248,10 @@ export function createPlumeMaterial(kind: 'smoke' | 'steam'): THREE.Material {
         vec3 at = vec3((fract(puff * 7.31) - 0.5) * 9.0, 0.0, (fract(puff * 3.77) - 0.5) * 3.0) * (1.0 - vAge * 0.6);
         at += vec3(sin(spin + vAge * 5.0) * 3.0 * vAge, vAge * 64.0, cos(spin * 1.3 + vAge * 4.0) * 3.0 * vAge);
         vec4 world = modelMatrix * vec4(at, 1.0);
-        world.xz += vec2(0.85, 0.35) * pow(vAge, 1.6) * 34.0; // the wind blows the same way everywhere
+        world.xz += vec2(0.85, 0.35) * pow(vAge, 1.6) * 34.0 * uSize; // the wind blows the same way everywhere
         vec4 p = viewMatrix * world;
         vDepth = -p.z;
-        p.xy += position.xy * mix(2.2, 13.0, pow(vAge, 0.8));
+        p.xy += position.xy * mix(2.2, 13.0, pow(vAge, 0.8)) * uSize;
         gl_Position = projectionMatrix * p;
       }`,
     fragmentShader: /* glsl */`

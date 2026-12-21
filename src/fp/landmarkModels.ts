@@ -15,7 +15,7 @@ const QUAD = new THREE.PlaneGeometry(2, 2);
 const PUFFS = 46;
 
 // Smoke or steam: a fixed set of puffs that the shader sends up again and again.
-const plumeGeometry = (() => {
+export const plumeGeometry = (() => {
   const g = new THREE.InstancedBufferGeometry();
   g.index = QUAD.index;
   g.setAttribute('position', QUAD.getAttribute('position'));

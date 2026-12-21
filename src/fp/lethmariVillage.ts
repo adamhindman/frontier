@@ -3,8 +3,8 @@
 // could carry. Many rafts did, and a village grew wherever one fetched up,
 // against whatever of the empire's was at the water's edge: a fallen bridge, a
 // quay, or only a stone to tie up to. The street runs out over the lake from
-// there, the raft is their market and kitchen, and the huts stand in the water
-// along lanes off it.
+// there, or a little way out and along the river, the raft is their market and
+// kitchen, and the huts stand in the water along lanes off it.
 // Anything else goes by boat. Where everything is comes from lethmariPlan.ts,
 // and no two seeds give the same village; what it looks like is in
 // lethmariProps.ts. The shore is at about +z.
@@ -27,8 +27,8 @@ const soft = THREE.MathUtils.smoothstep;
 export class LethmariVillage extends Waterside {
   readonly plan: LethmariPlan;
 
-  constructor(material: THREE.Material, seed = '1') {
-    const plan = planLethmari(seed);
+  constructor(material: THREE.Material, seed = '1', river = false) {
+    const plan = planLethmari(seed, river);
     super(material, 'lethmari', plan.lake, seed);
     this.plan = plan;
     const b = new Builder(`lethmari-village${seed}`);

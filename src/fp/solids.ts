@@ -45,6 +45,8 @@ export class Solids {
     this.onAdd(x, z, radius);
   }
   remove(id: string) { this.entries.delete(id); }
+  // Everything in it, to be copied elsewhere.
+  all(): { id: string; blocks: Block[]; footholds: Block[] }[] { return [...this.entries].map(([id, e]) => ({ id, blocks: e.blocks, footholds: e.footholds })); }
 
   // Highest surface you could stand on here with your feet at `feet`, if any.
   floorAt(x: number, z: number, feet: number): number | null {

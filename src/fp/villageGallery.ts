@@ -2,7 +2,8 @@
 // parameters: nation=aurenni|hargan|lethmari|brennoi, size=village|two|one, view=foot|above,
 // hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
 // above centres on), t (seconds to let pass first), and
-// seed=1, 2, 3… for which village of the nation, where they differ.
+// seed=1, 2, 3… for which village of the nation, where they differ, and
+// river (for the Lethmari) for one laid out along a river.
 
 import * as THREE from 'three';
 import { AurenniVillage } from './aurenniVillage';
@@ -36,7 +37,7 @@ const material = createModelMaterial(2.2, true);
 const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material, String(which)), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
-  lethmari: { whole: () => new LethmariVillage(material, String(which)), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
+  lethmari: { whole: () => new LethmariVillage(material, String(which), params.has('river')), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
   brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
 };
 const VARIES = ['aurenni', 'brennoi', 'hargan', 'lethmari']; // nations whose villages differ

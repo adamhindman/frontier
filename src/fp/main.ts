@@ -9,6 +9,8 @@
 // every ruins built as that). near=road starts on a good stretch of the nearest
 // old road, looking along it; near=road:0.1 where about a tenth of it is left.
 // near=bridge, causeway or stones starts before the nearest of those on a road.
+// near=village (or homestead, and either with :aurenni, hargan, lethmari or
+// brennoi) starts `away` (30) metres outside the nearest one, facing it.
 // day=16 starts that many days in (16 is early summer, for fireflies; 52 the
 // depth of winter).
 // near=herd (or herd:horse, deer, moose, bison, sheep, goat, wolf, rabbit)
@@ -31,7 +33,10 @@ import { weakness } from '../hunger';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { getSeasonLabel } from '../weather';
-import { createTerrain, drawnHeight, findStart, METRES_PER_TILE } from './terrain';
+import { createTerrain, drawnHeight, findStart, METRES_PER_TILE, type Terrain } from './terrain';
+import { Settlements } from './settlements';
+import { SettlementModels } from './settlementModels';
+import { GROUND as RUIN_GROUND } from './ruinKinds';
 import { TerrainMesh } from './terrainMesh';
 import { Trees, treeTuning } from './trees';
 import { Grass, coverAt, grassTuning } from './grass';
@@ -133,7 +138,18 @@ camera.rotation.order = 'YXZ';
 const world   = new THREE.Group(); // tile units in, metres out
 scene.add(world);
 
-const terrain = createTerrain(seed);
+// The land as it was before anyone settled it, which the ruins, roads and
+// landmarks are placed on; then as it is, with terraces where people live.
+const land = createTerrain(seed);
+let settlements: Settlements | null = null; // once there are ruins, roads and landmarks for them to keep off
+const terrain: Terrain = {
+  ...land,
+  sample(x, y) {
+    const s = land.sample(x, y);
+    if (settlements) s.height = settlements.eased(x, y, s.height);
+    return s;
+  },
+};
 const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial());
 const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids, {
@@ -142,7 +158,7 @@ const ruins   = new RuinSites(seed, solids, {
 // How far a burial mound raises the ground at a spot in tiles, in metres.
 const raisedAt = (x: number, y: number) => ruins.raised(x * settings.metresPerTile, y * settings.metresPerTile);
 const trees   = new Trees(terrain, world.scale, (x, y) =>
-  ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y) || roads.clears(x, y));
+  ruins.covers(x * settings.metresPerTile, y * settings.metresPerTile) || landmarks.clears(x, y) || roads.clears(x, y) || (settlements?.growth(x, y) ?? 1) < 1);
 const env     = new Environment(scene);
 world.add(ground.group, trees.group);
 scene.add(ruins.group);
@@ -175,22 +191,22 @@ if (params.has('canoe')) expedition.stats.canoes = 1;
 
 // --- Player ---
 // Position is continuous tile space (y = south).
-const start  = save ? { x: save.startX, y: save.startY } : findStart(terrain);
+const start  = save ? { x: save.startX, y: save.startY } : findStart(land);
 const journey = new Journey(
-  terrain, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey,
+  land, expedition.stats, seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }, save?.journey,
   RUIN_KINDS.find(k => k === params.get('ruin')));
 const { roads } = journey;
 const roadModels = new RoadModels(terrain, roads);
 scene.add(roadModels.group);
 const lawns = warrenLawns(terrain, seed, () => settings.metresPerTile);
 const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
-  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : Math.min(roads.growth(x, y), lawns(x, y)), raisedAt);
+  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : Math.min(roads.growth(x, y), lawns(x, y), settlements?.growth(x, y) ?? 1), raisedAt);
 scene.add(grass.group);
 solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
 const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, radius) => {
   const m = settings.metresPerTile, campAt = (spots: { x: number; y: number }[], reach: number) =>
     spots.some(c => Math.hypot(c.x - x, c.y - y) < radius + reach / m);
-  return !ruins.covers(x * m, y * m) && !landmarks.clears(x, y) && !roads.clears(x, y) && !trees.blocks(x, y, radius * m, m)
+  return !ruins.covers(x * m, y * m) && !landmarks.clears(x, y) && !roads.clears(x, y) && (settlements?.growth(x, y) ?? 1) >= 1 && !trees.blocks(x, y, radius * m, m)
     && solids.floorAt(x * m, y * m, Infinity) === null
     && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5)
     && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
@@ -200,9 +216,25 @@ const herds = new Herds(terrain, seed), animals = new Animals(), remains = new R
 herds.blocked = (x, z, body) => settings.trees && trees.blocks(x / settings.metresPerTile, z / settings.metresPerTile, body, settings.metresPerTile);
 scene.add(animals.group, remains.group);
 const routeLandmarks = journey.routes.flatMap(r => r?.landmarks ?? []);
-const landmarks = new Landmarks(terrain, seed, routeLandmarks, journey.reserved, journey.start);
+const landmarks = new Landmarks(land, seed, routeLandmarks, journey.reserved, journey.start);
 const landmarkModels = new LandmarkModels(landmarks, solids);
 scene.add(landmarkModels.group);
+// Villages and homesteads keep off the ruins and the camp you set out from, the
+// roads, the landmarks, and the stops the directions name.
+{
+  const KEEP_OFF = 45, CLEARING = 10; // tiles from ruins and camp, and the most a landmark clears about it
+  const sites = journey.sites.map(s => ({ x: s.tile.tileX, y: s.tile.tileY, r: (s.isCapital ? RUIN_GROUND.capital : RUIN_GROUND[journey.kindOf(s.id)]) + KEEP_OFF }));
+  sites.push({ x: journey.start.tileX, y: journey.start.tileY, r: KEEP_OFF });
+  const stops = journey.routes.flatMap(r => r?.stops ?? []).map(s => ({ x: s.x, y: s.y, r: (isNatural(s) ? s.reach : 0) + 15 }));
+  settlements = new Settlements(land, seed, (x, y, r) =>
+    [...sites, ...stops].some(s => Math.hypot(s.x - x, s.y - y) < s.r + r)
+    || roads.passes(x, y, r + 2) || landmarks.near(x, y, r + CLEARING).length > 0);
+}
+const settlementModels = new SettlementModels(settlements!, solids, {
+  height: (x, z) => drawnAt(x, z),
+  color: (x, z, into) => into.copy(ground.groundColor(terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile))),
+});
+scene.add(settlementModels.group);
 const roadCrossings = new RoadCrossings(terrain, roads, solids, seed);
 const crossings = new Crossings(terrain, solids, () => roadCrossings.standing);
 scene.add(crossings.group, roadCrossings.group);
@@ -371,6 +403,19 @@ if (/^birds(:|$)/.test(params.get('near') ?? '')) {
       found = true;
       break;
     }
+  }
+}
+if (/^(village|homestead)(:|$)/.test(params.get('near') ?? '')) {
+  // The nearest village or homestead (of a nation, if named), `away` metres out from it the way its way in faces, facing it.
+  const [size, nation] = params.get('near')!.split(':') as ['village' | 'homestead', string | undefined];
+  for (let radius = 400; radius < (size === 'village' ? 4000 : 1200); radius *= 1.6) {
+    const found = settlements!.near(player.x, player.y, radius, [size]).filter(s => !nation || s.nation === nation)
+      .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0];
+    if (!found) continue;
+    const away = (found.reach + num('away', 30)) / settings.metresPerTile, ux = Math.sin(found.facing), uy = Math.cos(found.facing);
+    player.x = found.x + ux * away; player.y = found.y + uy * away;
+    if (!params.has('yaw')) yaw = Math.atan2(ux, uy);
+    break;
   }
 }
 if (/^road(:|$)/.test(params.get('near') ?? '')) {
@@ -1521,7 +1566,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); remains.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); landmarkModels.clear(); settlementModels.clear(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); remains.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
 gui.add(settings, 'walkSpeed', 1.5, 30, 0.5).name('walk speed (m/s)');
@@ -1871,6 +1916,8 @@ function tick(now: number) {
   ground.update(player.x, player.y, 5);
   if (settings.trees) trees.update(player.x, player.y, 2);
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
+  settlementModels.update(player.x, player.y, settings.metresPerTile, dt, clock, env.daylight,
+    player.fly ? null : new THREE.Vector3(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile));
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
   roadModels.update(player.x, player.y, settings.metresPerTile, settings.verticalScale);
   roadCrossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);

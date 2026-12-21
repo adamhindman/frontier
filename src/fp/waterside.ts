@@ -45,7 +45,8 @@ export abstract class Waterside extends Village {
   // How far a point is outside the water's edge, in metres, or inside for less than 0.
   protected ashore(x: number, z: number): number { return ashore(this.lake, x, z); }
 
-  private land(x: number, z: number): number { return landAt(this.lake, x, z); }
+  // Out in the world, the real lake or river's bed and banks.
+  private land(x: number, z: number): number { return this.lay?.groundAt(x, z) ?? landAt(this.lake, x, z); }
 
   override groundAt(x: number, z: number): number {
     let y = this.land(x, z);
@@ -59,6 +60,7 @@ export abstract class Waterside extends Village {
   // The bed, the banks and the land about, worn to earth where `worn` (0 to 1)
   // says, and the water. Fine in the middle and coarser towards the horizon.
   protected country(worn: (x: number, z: number) => number) {
+    if (this.lay) return; // the world has its own
     const lines = (near: number, step: number) => {
       const at: number[] = [];
       for (let v = 0; v < near; v += step) at.push(v);
@@ -81,16 +83,19 @@ export abstract class Waterside extends Village {
     g.computeVertexNormals();
     this.group.add(new THREE.Mesh(g, createGroundMaterial()));
 
-    const { z: mid, rx, rz } = this.lake, water = new THREE.PlaneGeometry(rx * 2 + 30, rz * 2 + 30).rotateX(-Math.PI / 2).translate(0, 0, mid);
+    const lake = this.lake, b = new Builder('far shore'), tree = (i: number, x: number, z: number, s: number) =>
+      b.posed([x, this.land(x, z) - 0.2, z], [0, i, 0], () => b.addColored(treeShape((['willow', 'oak', 'birch', 'willow'] as const)[i % 4]).scale(s, s, s)));
+    const water = lake.kind === 'river'
+      ? new THREE.PlaneGeometry(3000, lake.width + 30).rotateX(-Math.PI / 2).translate(0, 0, lake.bank - lake.width / 2)
+      : new THREE.PlaneGeometry(lake.rx * 2 + 30, lake.rz * 2 + 30).rotateX(-Math.PI / 2).translate(0, 0, lake.z);
     water.setAttribute('flow', new THREE.BufferAttribute(new Float32Array(water.getAttribute('position').count * 3), 3));
     this.group.add(new THREE.Mesh(water, createWaterMaterial()));
 
-    // Trees round the far side.
-    const b = new Builder('far shore');
-    for (let i = 0; i < 34; i++) {
-      const a = Math.PI * (0.32 + i / 33 * 1.36) + b.random(-0.03, 0.03), out = 1 + b.random(6, 30) / rz, s = b.random(1.1, 1.9);
-      const x = Math.sin(a) * rx * out, z = mid + Math.cos(a) * rz * out;
-      b.posed([x, this.land(x, z) - 0.2, z], [0, i, 0], () => b.addColored(treeShape((['willow', 'oak', 'birch', 'willow'] as const)[i % 4]).scale(s, s, s)));
+    // Trees along the far bank, or round the far side.
+    if (lake.kind === 'river') for (let i = 0; i < 30; i++) tree(i, -140 + i * 9.5 + b.random(-3, 3), lake.bank - lake.width - b.random(5, 26), b.random(1.1, 1.9));
+    else for (let i = 0; i < 34; i++) {
+      const { z: mid, rx, rz } = lake, a = Math.PI * (0.32 + i / 33 * 1.36) + b.random(-0.03, 0.03), out = 1 + b.random(6, 30) / rz, s = b.random(1.1, 1.9);
+      tree(i, Math.sin(a) * rx * out, mid + Math.cos(a) * rz * out, s);
     }
     this.put(b.build(), 0, 0, 0, false, 0);
   }

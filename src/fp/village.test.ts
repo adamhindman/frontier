@@ -7,7 +7,7 @@ import { TRADES, everything, planBrennoi, within, type BrennoiPlan } from './bre
 import { TRADES as HARGAN_TRADES, everything as harganThings, planHargan, type HarganPlan } from './harganPlan';
 import { BrennoiVillage } from './brennoiVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead } from './homesteads';
-import { TRADES as LETHMARI_TRADES, fromBox, gap, planLethmari, type LethmariPlan } from './lethmariPlan';
+import { TRADES as LETHMARI_TRADES, RIVER, fromBox, gap, planLethmari, type LethmariPlan } from './lethmariPlan';
 import { LethmariVillage } from './lethmariVillage';
 import { fromPath, type Village } from './village';
 import type { Waterside } from './waterside';
@@ -27,6 +27,7 @@ const PLACES: Record<string, () => Village> = {
   'two Hargan families’ home': () => new HarganHomestead(material, 2),
   'one Hargan family’s home': () => new HarganHomestead(material, 1),
   ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Lethmari village ${seed}`, () => new LethmariVillage(material, seed)])),
+  ...Object.fromEntries(['1', '2', '3', '4', '5', '6'].map(seed => [`Lethmari river village ${seed}`, () => new LethmariVillage(material, seed, true)])),
   'two Lethmari families’ home': () => new LethmariHomestead(material, 2),
   'one Lethmari family’s home': () => new LethmariHomestead(material, 1),
   ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Brennoi village ${seed}`, () => new BrennoiVillage(material, seed)])),
@@ -151,7 +152,7 @@ const LETHMARI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']
 
 describe('Lethmari villages', () => {
   it('come in every sort there is', () => {
-    const plans = LETHMARI.map(planLethmari), sorts = (of: (p: LethmariPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
+    const plans = LETHMARI.map(seed => planLethmari(seed)), sorts = (of: (p: LethmariPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
     expect(sorts(p => [p.layout])).toBe(3);
     expect(sorts(p => [p.way])).toBe(3);
     expect(sorts(p => [p.cover])).toBe(3);
@@ -164,9 +165,24 @@ describe('Lethmari villages', () => {
     expect(JSON.stringify(planLethmari('7'))).toBe(JSON.stringify(planLethmari('7')));
   });
 
+  it('along a river, keep near the bank, with every sort but a straight street, and no arch out in the stream', () => {
+    const plans = LETHMARI.map(seed => planLethmari(seed, true));
+    expect(new Set(plans.map(p => p.layout))).toEqual(new Set(['bent', 'forked']));
+    expect(new Set(plans.map(p => p.way)).size).toBe(3);
+    for (const p of plans) {
+      expect(p.lake.kind).toBe('river');
+      expect(p.arch).toBeNull();
+      // Everything afloat, and the boats, between the near bank and the far one, as the world's rivers are wide (settlements.ts).
+      for (const at of [...p.circuit, ...p.pieces.filter(s => s !== p.shore).flatMap(s => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => within(s, u * s.w / 2, v * s.d / 2)))]) {
+        expect(at.z).toBeGreaterThan(RIVER.bank - 38);
+        expect(Math.abs(at.x)).toBeLessThan(62);
+      }
+    }
+  });
+
   it('can be laid out from any seed, with nothing on top of anything else, and the boats clear of it all', () => {
     for (let i = 0; i < 150; i++) {
-      const p = planLethmari(`any ${i}`), where = `seed ${i}`, joined = new Set(p.touching.map(([a, b]) => `${Math.min(a, b)} ${Math.max(a, b)}`));
+      const p = planLethmari(`any ${i}`, i % 3 === 0), where = `seed ${i}`, joined = new Set(p.touching.map(([a, b]) => `${Math.min(a, b)} ${Math.max(a, b)}`));
       expect(p.huts.length).toBeGreaterThanOrEqual(4);
       expect(p.trades.length).toBeGreaterThanOrEqual(2);
       p.pieces.forEach((a, k) => p.pieces.forEach((b, j) => { if (j > k && !joined.has(`${k} ${j}`)) expect(gap(a, b), where).toBeGreaterThan(0.5); }));
@@ -176,8 +192,8 @@ describe('Lethmari villages', () => {
     }
   }, 30000);
 
-  it.each(LETHMARI)('can be walked into and all round, dry-shod: %s', seed => {
-    const village = new LethmariVillage(material, seed), { paths } = village.plan;
+  it.each([...LETHMARI.map(seed => [seed, false] as const), ...['1', '2', '3'].map(seed => [seed, true] as const)])('can be walked into and all round, dry-shod: %s (along a river: %s)', (seed, river) => {
+    const village = new LethmariVillage(material, seed, river), { paths } = village.plan;
     for (const path of paths) {
       const points = path.map(({ x, z }): [number, number] => [x, z]), end = points[points.length - 1], at = stroll(village, points[0], points.slice(1));
       expect(Math.hypot(at.x - end[0], at.z - end[1]), `stopped at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`).toBeLessThan(0.1);

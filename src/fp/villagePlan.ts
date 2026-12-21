@@ -11,14 +11,23 @@ export interface At { x: number; z: number }
 // walking by comes within `walk`. Its front, on +z before it's turned, is where you'd go to.
 export interface Spot extends At { facing: number; mirror: boolean; r: number; walk: number }
 
-// A lake, for those built over water, an ellipse more or less: its middle on the z axis, and how far it reaches.
-export interface Lake { z: number; rx: number; rz: number }
+// Water, for those built over it: a lake, an ellipse more or less, its middle
+// on the z axis, and how far it reaches; or a river running along x, `width`
+// across, its near bank along z = `bank`, more or less.
+export type Lake = Pond | River;
+export interface Pond { kind?: undefined; z: number; rx: number; rz: number }
+export interface River { kind: 'river'; bank: number; width: number }
 export const DEEP = -2.6, BANK = 1.1; // metres: the lake's bed, and the land just back from the shore
 
 const soft = (v: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // How far a point is outside the water's edge, in metres, or inside for less than 0.
-export function ashore({ z: mid, rx, rz }: Lake, x: number, z: number): number {
+export function ashore(lake: Lake, x: number, z: number): number {
+  if (lake.kind === 'river') {
+    const near = lake.bank + Math.sin(x * 0.09 + 1) * 0.7 + Math.sin(x * 0.031) * 1.3, other = lake.bank - lake.width + Math.sin(x * 0.07 + 2) * 1.2;
+    return Math.max(z - near, other - z);
+  }
+  const { z: mid, rx, rz } = lake;
   const a = Math.atan2(x / rx, (z - mid) / rz), wavy = Math.sin(a * 9 + 1) * 1.1 + Math.sin(a * 23) * 0.6 + Math.sin(a * 4) * 2;
   return (Math.hypot(x / rx, (z - mid) / rz) - 1) * rz + wavy;
 }

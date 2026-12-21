@@ -53,7 +53,17 @@ export function fromPath(x: number, z: number, path: { x: number; z: number }[],
   return best;
 }
 
+// Where a village is built out in the world rather than in village.html: the
+// land's height from the village's floor, and its colour, in its own frame.
+// Set `Village.laying` while one is built; it keeps what it was given.
+export interface Lay {
+  groundAt(x: number, z: number): number;
+  colorAt(x: number, z: number, into: THREE.Color): THREE.Color;
+}
+
 export abstract class Village {
+  static laying: Lay | null = null;
+  protected readonly lay = Village.laying;
   readonly group = new THREE.Group();
   readonly solids = new Solids();
   readonly people: Villager[] = [];
@@ -70,7 +80,8 @@ export abstract class Village {
     this.rand = randomFrom(`${nation} village${seed}`);
   }
 
-  groundAt(_x: number, _z: number): number { return 0; }
+  // Level, except out in the world beyond its terrace (settlements.ts).
+  groundAt(x: number, z: number): number { return this.lay?.groundAt(x, z) ?? 0; }
 
   // ── Building it ─────────────────────────────────────────────────────────────
 
@@ -105,14 +116,26 @@ export abstract class Village {
 
   // Ground of the same kind as the land about, worn to bare earth where
   // `worn` (0 to 1) says. Its edges should be unworn, or they'd show. With
-  // `at`, all of it is moved there and turned, and `worn` is asked in its own frame.
+  // `at`, all of it is moved there and turned, and `worn` is asked in its own
+  // frame. Out in the world it lies over the land, and is coloured like it.
   protected turf(x0: number, z0: number, x1: number, z1: number, y: number, step: number, worn?: (x: number, z: number) => number, at?: { x: number; z: number; facing: number }) {
     const w = x1 - x0, d = z1 - z0;
     const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / step), Math.ceil(d / step)).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2);
     const points = g.getAttribute('position'), colors = new Float32Array(points.count * 3), c = new THREE.Color(), grass = new THREE.Color(TURF), earth = new THREE.Color('#8a7350');
-    for (let i = 0; i < points.count; i++) c.copy(grass).lerp(earth, worn?.(points.getX(i), points.getZ(i)) ?? 0).toArray(colors, i * 3);
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i), z = points.getZ(i);
+      if (this.lay) {
+        const [ox, oz] = at ? turn(x, z, at.facing) : [x, z], vx = (at?.x ?? 0) + ox, vz = (at?.z ?? 0) + oz;
+        points.setY(i, y + this.lay.groundAt(vx, vz));
+        this.lay.colorAt(vx, vz, grass);
+      }
+      c.copy(grass).lerp(earth, worn?.(x, z) ?? 0).toArray(colors, i * 3);
+    }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    if (this.lay) g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, createGroundMaterial());
+    // Drawn over the land it lies on, which would show through from far off.
+    if (this.lay) Object.assign(mesh.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     if (at) { mesh.position.set(at.x, 0, at.z); mesh.rotation.y = at.facing; }
     this.group.add(mesh);
   }

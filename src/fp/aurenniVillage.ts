@@ -43,7 +43,7 @@ export class AurenniVillage extends Village {
     this.settle();
   }
 
-  override groundAt(x: number, z: number): number { return groundOf(this.plan, x, z); }
+  override groundAt(x: number, z: number): number { return groundOf(this.plan, x, z) || super.groundAt(x, z); }
 
   // Draws something in its spot, turned as it should be, on the ground there or at y.
   private draw(name: string, { x, z, facing, mirror }: Spot, how: (b: Builder) => void, y?: number) {
