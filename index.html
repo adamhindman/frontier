@@ -24,6 +24,8 @@
       #hud { position: fixed; inset: 16px; pointer-events: none; text-shadow: 0 1px 3px #000c; }
       #top { position: absolute; top: 0; left: 0; }
       #clock { font-size: 17px; }
+      #among { margin-top: 6px; }
+      #among em { font-style: normal; color: #ffd98a; }
       #vitals { position: absolute; left: 0; bottom: 0; padding: 10px 14px; border-radius: 6px; background: #0006; }
       #vitals > div { display: grid; grid-template-columns: 62px 120px 96px; gap: 10px; align-items: center; }
       #vitals em { font-style: normal; }
@@ -33,7 +35,8 @@
       .condition.hungry { color: #f1e8d4; }
       .condition.starving { color: #ff6f4e; }
       .condition svg { display: block; width: 20px; height: 20px; fill: currentColor; filter: drop-shadow(0 1px 2px #000c); }
-      .condition span { position: absolute; left: calc(100% + 20px); top: 50%; transform: translateY(-50%); padding: 2px 10px; border-radius: 4px; background: #0008; opacity: 0; }
+      .condition span { position: absolute; left: calc(100% + 20px); top: 50%; transform: translateY(-50%); padding: 2px 10px; border-radius: 4px; background: #0008; opacity: 0; white-space: nowrap; }
+      .condition small { display: block; font-size: 0.8em; opacity: 0.8; }
       #vitals .low { color: #ff9d85; }
       #hud i { display: block; height: 6px; border-radius: 3px; background: #fff3; overflow: hidden; }
       #hud b { display: block; height: 100%; background: #f1e8d4; }
@@ -49,7 +52,8 @@
       #journal h2 { font-size: 15px; color: #ffd98a; }
       #journal strong, #journal span { display: block; }
       #journal span { opacity: 0.75; }
-      #places, #discovered, #sighted { display: grid; gap: 8px; }
+      #places, #discovered, #sighted, #reputation { display: grid; gap: 8px; }
+      #reputation em { font-style: normal; color: #ffd98a; }
       #journal .tab[hidden] { display: none; }
       #renown { display: grid; gap: 10px; }
       #renown-total { font-size: 22px; color: #ffd98a; }
@@ -60,9 +64,8 @@
       #pack { position: absolute; top: 56px; right: 0; width: 340px; pointer-events: auto; padding: 16px 18px; border-radius: 6px; background: #000b; display: grid; gap: 12px; }
       #pack div { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
       #pack em { font-style: normal; color: #ffd98a; justify-self: end; }
-      #pack span { opacity: 0.75; }
-      #pack button { padding: 4px 12px; align-self: center; }
-      #pack button span { opacity: 1; }
+      #pack h2 { font-size: 15px; color: #ffd98a; margin: 0; }
+      #pack h2:not(:first-child) { margin-top: 6px; }
       #cartridges { position: absolute; right: 0; bottom: 60px; text-align: right; }
       #map-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: min(900px, 94vw); max-height: calc(100% - 130px); overflow: auto; pointer-events: auto; padding: 14px; border-radius: 6px; background: #000b; display: grid; gap: 10px; }
       #map { width: 100%; height: min(62vh, 620px); border-radius: 3px; cursor: grab; touch-action: none; }
@@ -97,6 +100,8 @@
       #spyglass div { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 3px #000; }
       #reticle { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; transform: translate(-50%, -50%); border-radius: 50%; border: 0 solid #ffd98a; background: #fffc; box-shadow: 0 0 0 1px #0007; pointer-events: none; transition: width 0.12s, height 0.12s; }
       #reticle.on { width: 26px; height: 26px; border-width: 2px; background: none; box-shadow: 0 0 0 1px #0007, inset 0 0 0 1px #0007; }
+      #reticle-label { position: fixed; left: 50%; top: calc(50% + 24px); transform: translateX(-50%); padding: 3px 9px; border-radius: 3px; background: #0008; font-size: 15px; white-space: nowrap; text-shadow: 0 1px 2px #000; pointer-events: none; }
+      #reticle-label[hidden] { display: none; }
       #target { top: calc(50% + 22px); }
       #hint { top: 9%; opacity: 0.8; }
       kbd { font: inherit; opacity: 0.65; margin-right: 8px; }
@@ -143,9 +148,10 @@
       <div id="hint">Scroll to zoom · click to drop a pin at the crosshair · V or walk to stop</div>
     </div>
     <div id="reticle" hidden></div>
+    <div id="reticle-label" hidden></div>
     <div id="pointers" hidden></div>
     <div id="hud">
-      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div></div>
+      <div id="top"><div id="clock"></div><div id="sky"></div><div id="place"></div><div id="among" hidden></div></div>
       <div id="centre">
         <div id="messages"></div>
         <div id="action" hidden><span></span><i><b></b></i></div>
@@ -171,10 +177,11 @@
         <details id="bearings-section" hidden><summary>Bearings</summary><div id="bearings"></div></details>
       </div>
       <div id="journal" hidden>
-        <nav id="journal-tabs"><button data-tab="letters" class="active">Letters</button><button data-tab="places">Places</button><button data-tab="renown">Renown</button></nav>
+        <nav id="journal-tabs"><button data-tab="letters" class="active">Letters</button><button data-tab="places">Places</button><button data-tab="renown">Renown</button><button data-tab="reputation">Reputation</button></nav>
         <div id="letters" class="tab"></div>
         <div id="places" class="tab" hidden></div>
         <div id="renown" class="tab" hidden><p id="renown-total"></p><div id="discovered"></div><h2 id="sighted-heading">Sighted</h2><div id="sighted"></div></div>
+        <div id="reputation" class="tab" hidden></div>
       </div>
       <div id="pack" hidden></div>
       <div id="cartridges" hidden></div>

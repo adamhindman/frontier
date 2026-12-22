@@ -44,16 +44,21 @@ export abstract class Woodland extends Village {
 
   // Forest out to `reach` metres, but not where `open` says (true for no tree
   // there), and ferns, mossy stones and toadstools beneath it.
-  protected wood(reach: number, open: (x: number, z: number) => boolean) {
+  protected wood(reach: number, open: (x: number, z: number) => boolean) { this.later(this.planted(reach, open)); }
+
+  private *planted(reach: number, open: (x: number, z: number) => boolean) {
     const b = new Builder(`${this.nation}-wood-${reach}${this.seed}`), step = 4.6;
-    for (let gx = -reach; gx < reach; gx += step) for (let gz = -reach; gz < reach; gz += step) {
-      const x = gx + b.random(0, step * 0.8), z = gz + b.random(0, step * 0.8), far = Math.hypot(x, z);
-      if (far > reach || open(x, z)) continue;
-      const kind = (['oak', 'pine', 'oak', 'spruce', 'birch', 'pine'] as const)[Math.floor(b.random(0, 6))], s = b.random(1.15, 1.75);
-      this.tree(b, kind, x, z, s, b.random(1.2, 4));
-      if (b.random() < 0.65) this.fern(b, x + b.random(-1.6, 1.6), z + b.random(-1.6, 1.6), b.random(0.5, 1));
-      if (b.random() < 0.14) { const r = b.random(0.35, 0.8); b.rock(x + 1.3, r * 0.3, z - 1, r, r * 0.7, r * 0.9, '#7d7b6c', 0.25).blob(x + 1.3, r * 0.75, z - 1, r * 0.7, r * 0.3, '#5c7036'); }
-      if (b.random() < 0.12) this.toadstools(b, x - 0.9 * s, z + 0.6);
+    for (let gx = -reach; gx < reach; gx += step) {
+      for (let gz = -reach; gz < reach; gz += step) {
+        const x = gx + b.random(0, step * 0.8), z = gz + b.random(0, step * 0.8), far = Math.hypot(x, z);
+        if (far > reach || open(x, z)) continue;
+        const kind = (['oak', 'pine', 'oak', 'spruce', 'birch', 'pine'] as const)[Math.floor(b.random(0, 6))], s = b.random(1.15, 1.75);
+        this.tree(b, kind, x, z, s, b.random(1.2, 4));
+        if (b.random() < 0.65) this.fern(b, x + b.random(-1.6, 1.6), z + b.random(-1.6, 1.6), b.random(0.5, 1));
+        if (b.random() < 0.14) { const r = b.random(0.35, 0.8); b.rock(x + 1.3, r * 0.3, z - 1, r, r * 0.7, r * 0.9, '#7d7b6c', 0.25).blob(x + 1.3, r * 0.75, z - 1, r * 0.7, r * 0.3, '#5c7036'); }
+        if (b.random() < 0.12) this.toadstools(b, x - 0.9 * s, z + 0.6);
+      }
+      yield;
     }
     this.put(b.build(), 0, 0, 0);
   }
@@ -61,9 +66,12 @@ export abstract class Woodland extends Village {
   // A thicket taller than you are, all round at `edge` metres from the middle at
   // each angle from +z, but not where `open` says: what hides the place from
   // anyone going by.
-  protected thicket(edge: (angle: number) => number, open: (x: number, z: number) => boolean) {
+  protected thicket(edge: (angle: number) => number, open: (x: number, z: number) => boolean) { this.later(this.grown(edge, open)); }
+
+  private *grown(edge: (angle: number) => number, open: (x: number, z: number) => boolean) {
     const b = new Builder(`${this.nation}-thicket-${edge(0).toFixed(1)}${this.seed}`);
     for (let a = 0, i = 0; a < Math.PI * 2 - 0.02; a += 1.9 / edge(a), i++) {
+      if (i % 8 === 7) yield;
       const out = edge(a) * (1 + b.random(-0.035, 0.035)), x = Math.sin(a) * out, z = Math.cos(a) * out;
       if (open(x, z)) continue;
       const r = b.random(1.1, 1.7), h = b.random(1.1, 1.6);

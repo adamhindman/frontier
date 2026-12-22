@@ -24,27 +24,38 @@ const BEYOND = 17; // metres the forest goes on past the thicket
 const GATE_WIDE = { trunk: 3.6, hazels: 4.2, boulders: 5 }; // half of what each way in fills of the thicket
 
 export class BrennoiVillage extends Woodland {
-  readonly plan: BrennoiPlan;
-  private readonly things: Spot[];
-  private readonly seats: number[]; // round the fire, as angles from +z
+  plan!: BrennoiPlan;
+  private things!: Spot[];
+  private seats!: number[]; // round the fire, as angles from +z
 
   constructor(material: THREE.Material, seed = '1') {
     super(material, 'brennoi', seed);
+    this.begin(this.build(seed));
+  }
+
+  private *build(seed: string) {
     const p = this.plan = planBrennoi(seed), n = 4 + Math.floor(this.rand() * 4), from = this.rand() * 6.28;
     this.things = everything(p);
     this.seats = Array.from({ length: n }, (_, i) => from + i / n * Math.PI * 2);
+    yield;
     this.floor();
     this.house(buildHome('brennoi'), p.chief.x, p.chief.z, p.chief.facing, p.chief.mirror);
-    p.houses.forEach(({ x, z, facing, plan, mirror, sitter }, i) => {
+    yield;
+    for (const [i, { x, z, facing, plan, mirror, sitter }] of p.houses.entries()) {
       const home = buildHumbleHome('brennoi', plan);
       this.house(home, x, z, facing, mirror);
       if (sitter) this.sitOutside(home, x, z, facing, mirror, { woman: i % 2 === 0 });
-    });
+      yield;
+    }
     this.draw('gate', p.gate, b => GATES[p.way](b, { fern: (...a) => this.fern(...a), toadstools: (...a) => this.toadstools(...a) }));
+    yield;
     this.draw('oak', p.oak, b => oak(b, p.oak));
     if (p.swing) { const { x, z } = within(p.oak, -7, 0); this.swing([x, 10.5, z], 9.8, p.oak.facing + 0.15, { child: true, woman: this.rand() < 0.5 }); }
+    yield;
     this.bell();
+    yield;
     this.furnish();
+    yield;
     this.grow();
     this.settle();
   }
@@ -102,6 +113,7 @@ export class BrennoiVillage extends Woodland {
     this.smokeAt(fire.x, 1.4, fire.z, 18);
     if (table) this.draw('table', table, longTable);
     this.draw('blanket', this.plan.blanket, b => blanket(b, 0, 0, ['#4c5a34', '#c9b98f']));
+    this.spread(this.plan.blanket);
     this.draw('rack', this.plan.rack, b => peltRack(b, 0, -0.8));
     for (const t of trades) {
       const { draw, smoke, hives, hinds } = WORKPLACES[t.kind];

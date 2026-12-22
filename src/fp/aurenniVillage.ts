@@ -19,27 +19,37 @@ import { Village, fromPath, type Who } from './village';
 import { within, type At, type Spot } from './villagePlan';
 
 export class AurenniVillage extends Village {
-  readonly plan: AurenniPlan;
-  private readonly seats: number[]; // round the fire, as angles from +z
+  plan!: AurenniPlan;
+  private seats!: number[]; // round the fire, as angles from +z
   private readonly stands: { at: At; facing: number }[][] = []; // where neighbours can stand outside each house
 
   constructor(material: THREE.Material, seed = '1') {
     super(material, 'aurenni', seed);
+    this.begin(this.build(seed));
+  }
+
+  private *build(seed: string) {
     const p = this.plan = planAurenni(seed), n = 3 + Math.floor(this.rand() * 3), from = 0.9 + this.rand() * 0.4;
     this.seats = Array.from({ length: n }, (_, i) => from + i / n * (Math.PI * 2 - 1.8)); // none where the cook stands
+    yield;
     this.worn();
     this.draw('podium', p.podium, b => podium(b, p.podium), 0); // it stands on the level, not on top of itself
+    yield;
     this.house(buildHome('aurenni'), p.chief.x, p.chief.z, p.chief.facing, p.chief.mirror);
-    p.houses.forEach((h, i) => {
+    yield;
+    for (const [i, h] of p.houses.entries()) {
       const home = buildHumbleHome('aurenni', h.plan);
       this.house(home, h.x, h.z, h.facing, h.mirror);
       if (h.sitter) this.sitOutside(home, h.x, h.z, h.facing, h.mirror, { woman: i % 2 === 0 });
       this.stands.push(home.stand.map(({ at: [x, , z], facing }) => ({ at: within(h, x, z), facing: h.facing + (h.mirror ? -facing : facing) })));
-    });
+      yield;
+    }
     // What else of the old town stands about.
-    for (const r of p.ruins) { const { kind, variant } = RUINS[r.kind], at = ruinAt(r); this.ruin(kind, variant, at.x, at.z, r.facing); }
+    for (const r of p.ruins) { const { kind, variant } = RUINS[r.kind], at = ruinAt(r); this.ruin(kind, variant, at.x, at.z, r.facing); yield; }
     if (p.milestone) this.ruin('milestone', this.rand() < 0.5 ? 'ball' : 'snapped', p.milestone.x, p.milestone.z, p.milestone.facing);
+    yield;
     this.furnish();
+    yield;
     this.settle();
   }
 
@@ -79,8 +89,10 @@ export class AurenniVillage extends Village {
     const under = (x: number, z: number) => houses.some(h => { const [qx, qz] = turn(x - h.x, z - h.z, -h.facing); return Math.abs(qx) < 5.2 && qz > -4.2 && qz < 7; }) || groundOf(p, x, z) > 0;
     const floor = new Builder(`aurenni-paving${this.seed}`);
     paving(floor, p.paving, under);
-    colonnades(floor, p);
-    this.put(floor.build(), 0, 0, 0, false, 0);
+    this.put(floor.build(), 0, 0, 0, false, 0, this.flatMaterial());
+    const standing = new Builder(`aurenni-colonnades${this.seed}`);
+    colonnades(standing, p);
+    this.put(standing.build(), 0, 0, 0, false, 0);
 
     this.draw('fire', fire, b => commonFire(b, this.seats));
     this.smokeAt(fire.x, 1.1, fire.z, 15);
@@ -89,6 +101,7 @@ export class AurenniVillage extends Village {
     this.draw('gate', gate, GATES[way]);
     tombs.forEach((t, i) => this.draw(`tomb ${i}`, t, b => { tomb(b); b.wall(0, 0, TOMB.w, TOMB.w, TOMB.h); }));
     this.draw('blanket', blanket, traderPlace);
+    this.spread(blanket);
     this.draw('rack', rack, b => peltRack(b, 0, -0.8));
     for (const t of trades) this.draw(t.kind, t, WORKPLACES[t.kind].draw);
 

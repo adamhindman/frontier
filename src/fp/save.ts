@@ -6,6 +6,7 @@ import type { ExpeditionSave } from './expedition';
 import type { InventorySave } from './inventory';
 import type { JourneySave } from './journey';
 import type { SketchSave } from './sketch';
+import type { RelationsSave } from './relations';
 import type { RenownSave } from './renown';
 
 const VERSION = 1;
@@ -27,6 +28,7 @@ export interface FirstPersonSave {
   renown?: RenownSave;   // absent in saves from before renown
   inventory?: InventorySave; // absent in saves from before there was a pack: you get your starting gear
   workshop?: WorkshopSave;   // absent in saves from before there was anything to make
+  relations?: RelationsSave; // absent in saves from before you could speak to anyone
 }
 
 function read(): FirstPersonSave | null {

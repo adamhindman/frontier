@@ -44,10 +44,13 @@ export function podium(b: Builder, { w, d, h, half, long }: Podium) {
   b.wall(0, -d / 2, w, 0.6, h + 0.75);
   // The steps, each a little worn, between the cheeks.
   const n = Math.ceil(h / 0.2), deep = long / n, m = Math.max(2, Math.round(half * 2 / 1.3)), each = half * 2 / m;
-  for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) {
-    const y = h * (i + 1) / n;
-    b.box(-half + each * (k + 0.5), y - 0.5, d / 2 + long - deep * (i + 0.5), each - 0.03, 0.5 + b.random(-0.025, 0.01), deep + 0.06, stone(b), false);
+  for (let i = 0; i < n; i++) {
+    const y = h * (i + 1) / n, z = d / 2 + long - deep * (i + 0.5);
+    for (let k = 0; k < m; k++) b.box(-half + each * (k + 0.5), y - 0.5, z, each - 0.03, 0.5 + b.random(-0.025, 0.01), deep + 0.06, stone(b), false);
+    // Out in the world you stand on what you bump into, not on the village's own ground (aurenniPlan.ts `groundOf`).
+    b.solid.push({ x: 0, z, w: half * 2, d: deep, y0: -8, y1: y });
   }
+  b.solid.push({ x: 0, z: 0, w, d, y0: -8, y1: h });
   // A few stones fallen from the top, and jars by the door.
   fallenStones(b, w / 2 - 2, d / 2 + 1.4, 6, 1.2, 1.1);
   fallenStones(b, -w / 2 + 1.2, -d / 2 - 1.3, 5, 1.1, 1.1);
@@ -56,14 +59,15 @@ export function podium(b: Builder, { w, d, h, half, long }: Podium) {
 // ── Paving and colonnades ─────────────────────────────────────────────────────
 
 // The paving, in the village's own frame: worn and gappy towards the edges, and
-// not under anything for which `under` is true.
+// not under anything for which `under` is true. Its top is just clear of the
+// village's turf (at 0.03 m); out in the world, draw it with `Village.flatMaterial`.
 export function paving(b: Builder, slabs: Slab[], under: (x: number, z: number) => boolean) {
   slabs.forEach((s, i) => b.posed([s.x, 0, s.z], [0, s.facing, 0], () => {
     for (let v = -s.d / 2; v < s.d / 2 - 0.3; v += 1.15) for (let u = -s.w / 2; u < s.w / 2 - 0.3;) {
       const w = Math.min(b.random(0.9, 1.7), s.w / 2 - u), cu = u + w / 2, cv = v + 0.575, [ox, oz] = turn(cu, cv, s.facing), at = { x: s.x + ox, z: s.z + oz };
       const edge = Math.min(s.w / 2 - Math.abs(cu), s.d / 2 - Math.abs(cv)), gone = 0.1 + Math.max(0, 1 - edge / 2.2) * 0.5;
       if (b.random() > gone && !slabs.slice(0, i).some(o => outside(o, at) < 0) && !under(at.x, at.z))
-        b.add(new THREE.BoxGeometry(w - 0.05, 0.2, 1.1).translate(cu, -0.07 + b.random(-0.02, 0.02), cv), stone(b), 0.08);
+        b.add(new THREE.BoxGeometry(w - 0.05, 0.2, 1.1).translate(cu, -0.045 + b.random(-0.01, 0.01), cv), stone(b), 0.08);
       u += w;
     }
   }));

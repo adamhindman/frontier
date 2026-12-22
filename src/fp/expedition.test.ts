@@ -62,6 +62,17 @@ describe('Expedition', () => {
     expect(e.fires).toHaveLength(0);
     expect(e.ashes).toMatchObject([fire]);
     expect(e.isInCamp(plains.x, plains.y)).toBe(true); // the bed is still there
+    expect(e.campFireOut()).toBe(true); // so clicking it rolls it up
+    e.packUp();
+    expect(e.camp).toBeNull();
+  });
+
+  it('says a camp’s fire is out only once it is', () => {
+    const e = create();
+    camp(e, plains);
+    expect(e.campFireOut()).toBe(false); // still being made
+    run(e, plains, 120, () => !e.action);
+    expect(e.campFireOut()).toBe(false);
   });
 
   it('packs up camp when its own fire is put out', () => {
@@ -118,6 +129,7 @@ describe('Expedition', () => {
     expect(run(e, desert, 10).join()).toMatch(/nothing here to burn/);
     expect(e.isInCamp(desert.x, desert.y)).toBe(true);
     expect(e.fires).toHaveLength(0);
+    expect(e.campFireOut()).toBe(false); // there's no fire to go out, so the bed is still for sleeping in
   });
 
   it('rests you better in your bedroll than on the ground', () => {
@@ -222,6 +234,19 @@ describe('Expedition', () => {
     e.stats.warmth = 15;
     expect(run(e, plains, 0.1)).toContain('Too cold to sleep. You wake up freezing.');
     expect(e.startRest(plains.x, plains.y)).toMatch(/Too cold/);
+  });
+
+  it('lets a guest in a village sleep through a winter night without a fire, and wake warm', () => {
+    const e = create();
+    e.stats.daysTraveled = 52 + 22 / 24; // the depth of winter, at night
+    e.stats.warmth = 15;
+    expect(e.startRest(plains.x, plains.y)).toMatch(/Too cold/);
+    expect(e.startRest(plains.x, plains.y, true)).toBeNull();
+    const messages = run(e, plains, 60, () => !e.action);
+    expect(messages.join(' ')).not.toMatch(/freezing/);
+    expect(e.action).toBeNull();
+    expect(e.hour).toBeCloseTo(6, 0);
+    expect(e.stats.warmth).toBeGreaterThan(50);
   });
 
   it('soaks you in a river', () => {

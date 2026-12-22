@@ -3,20 +3,43 @@
 
 import * as THREE from 'three';
 import { beam, jar } from './homeShapes';
+import type { Item } from './inventory';
 import type { Builder, Point } from './modelBuilder';
 
 const WOOD = '#6f563c', CART = '#75583d', ROPE = '#d8cba6', HAY = ['#c2aa5e', '#b39a50', '#cdb86e'];
 
-// The trader's blanket, with what there is to barter for. The trader sits behind it.
+// The trader's blanket. The trader sits behind it. What's on it to barter for
+// is drawn on its own (WARES, Village.spread), since it goes as it's bought.
 export function blanket(b: Builder, x: number, z: number, [edge, band]: [string, string]) {
   for (const [w, d, hex, y] of [[2.6, 1.8, edge, 0.04], [2.2, 1.4, band, 0.055], [2.0, 1.2, edge, 0.07]] as const) b.box(x, y, z, w, 0.02, d, hex, false);
   for (const [dx, dz, s] of [[-0.8, -0.35, 0.42], [-0.5, -0.4, 0.36]]) jar(b, x + dx, 0.08, z + dz, s, '#c98a5c');
-  for (let i = 0; i < 4; i++) b.posed([x + 0.75, 0.13 + (i > 2 ? 0.1 : 0), z - 0.35 + (i % 3) * 0.14], [0, 0, Math.PI / 2], () => b.drum(0, -0.12, 0, 0.05, 0.05, 0.24, '#e0d5b8', 7)); // cartridges
-  b.rock(x - 0.1, 0.16, z - 0.3, 0.2, 0.08, 0.14, '#8f4a3c', 0.15, 1).rock(x + 0.22, 0.15, z - 0.28, 0.16, 0.07, 0.12, '#9c5544', 0.15, 1); // meat
-  for (const dx of [-0.75, -0.5]) b.limb([[x + dx, 0.08, z + 0.3], [x + dx, 0.36, z + 0.3]], [0.07, 0.08], '#5f4129', 7).rock(x + dx, 0.12, z + 0.38, 0.06, 0.05, 0.12, '#5f4129', 0, 0); // boots
-  b.limb([[x, 0.08, z + 0.3], [x, 0.2, z + 0.3], [x, 0.26, z + 0.3]], [0.15, 0.14, 0.05], '#7d6047', 10); // a fur hat
-  b.box(x + 0.55, 0.08, z + 0.3, 0.55, 0.12, 0.42, '#8a6a4a', false).box(x + 0.55, 0.2, z + 0.3, 0.5, 0.06, 0.4, '#a08562', false); // a folded coat
 }
+
+// One lot on a trader's blanket: `count` of `item`, drawn on a blanket at the
+// origin, and found by a box about it (centre x, y, z; width, height, depth).
+export interface Ware { item: Item; count: number; called: string; box: [number, number, number, number, number, number]; draw: (b: Builder) => void }
+
+const bundle = (z: number, top: boolean): Ware => ({
+  item: 'cartridges', count: 10, called: 'a bundle of ten cartridges', box: [0.75, top ? 0.23 : 0.13, z, 0.28, 0.12, 0.14],
+  draw: b => b.posed([0.75, top ? 0.23 : 0.13, z], [0, 0, Math.PI / 2], () => b.drum(0, -0.12, 0, 0.05, 0.05, 0.24, '#e0d5b8', 7)),
+});
+const haunch = (x: number, z: number, s: number, hex: string): Ware => ({
+  item: 'cooked', count: 3, called: 'a smoked haunch', box: [x, 0.15, z, 0.44 * s, 0.18 * s, 0.3 * s],
+  draw: b => b.rock(x, 0.15, z, 0.2 * s, 0.08 * s, 0.14 * s, hex, 0.15, 1),
+});
+
+// What a trader may have laid out, each lot where it's drawn. Lots of the same
+// item are bought from the end of the list first, the top of a pile before the bottom.
+export const WARES: Ware[] = [
+  bundle(-0.35, false), bundle(-0.21, false), bundle(-0.07, false), bundle(-0.35, true),
+  haunch(-0.1, -0.3, 1, '#8f4a3c'), haunch(0.22, -0.28, 0.8, '#9c5544'),
+  { item: 'boots', count: 1, called: 'the fur-lined boots', box: [-0.625, 0.22, 0.34, 0.42, 0.3, 0.26],
+    draw: b => { for (const dx of [-0.75, -0.5]) b.limb([[dx, 0.08, 0.3], [dx, 0.36, 0.3]], [0.07, 0.08], '#5f4129', 7).rock(dx, 0.12, 0.38, 0.06, 0.05, 0.12, '#5f4129', 0, 0); } },
+  { item: 'hat', count: 1, called: 'the fur hat', box: [0, 0.17, 0.3, 0.32, 0.2, 0.32],
+    draw: b => b.limb([[0, 0.08, 0.3], [0, 0.2, 0.3], [0, 0.26, 0.3]], [0.15, 0.14, 0.05], '#7d6047', 10) },
+  { item: 'coat', count: 1, called: 'the fur coat', box: [0.55, 0.17, 0.3, 0.55, 0.2, 0.42],
+    draw: b => b.box(0.55, 0.08, 0.3, 0.55, 0.12, 0.42, '#8a6a4a', false).box(0.55, 0.2, 0.3, 0.5, 0.06, 0.4, '#a08562', false) },
+];
 
 // A pen of woven withies, with a post at each corner given.
 export function pen(b: Builder, corners: [number, number][]) {

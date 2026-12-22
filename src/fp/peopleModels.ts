@@ -18,8 +18,9 @@ export class Person extends THREE.SkinnedMesh {
   private look = { yaw: 0, pitch: 0, share: 0 };
   private time: number;
 
-  constructor(readonly who: Look, material: THREE.Material, private offset = 0) {
-    super(buildPerson(who), material);
+  // A geometry given is a stand-in, for one to be built later (village.ts).
+  constructor(readonly who: Look, material: THREE.Material, private offset = 0, geometry: THREE.BufferGeometry = buildPerson(who)) {
+    super(geometry, material);
     const bones = JOINTS.map(() => new THREE.Bone());
     JOINTS.forEach((j, i) => {
       const { at, from } = SKELETON[j], base = from ? SKELETON[from].at : [0, 0, 0];

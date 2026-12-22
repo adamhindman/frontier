@@ -110,7 +110,8 @@ describe('herds', () => {
     expect(bolted.get('sheep')!).toBeGreaterThan(bolted.get('bison')!);
     expect(bolted.get('bison')!).toBeLessThan(35);
     // Walking at deer puts them to flight well before they'd go for someone standing.
-    expect(bolted.get('deer')!).toBeGreaterThan(HERDS.deer.flight * 1.3);
+    // (By a few metres: their patience runs out over a few seconds' walk, however near they let you.)
+    expect(bolted.get('deer')!).toBeGreaterThan(HERDS.deer.flight + 4);
   });
 
   it('can never be caught, however long you sprint after them, in the open or through a wood', () => {
@@ -200,8 +201,8 @@ describe('herds', () => {
       if (herd.mode === 'flee' && herd.since > 3 && herd.animals.every(a => a.m.rest < 0.2 && a.m.speed > 1)) upAndAway = true;
       closest = Math.min(closest, near);
     }
-    expect(watched).toBeGreaterThan(45);
-    expect(closest).toBeGreaterThan(25);
+    expect(watched).toBeGreaterThan(HERDS.wolf.wary * 0.9);
+    expect(closest).toBeGreaterThan(HERDS.wolf.flight * 0.8);
     expect(upAndAway).toBe(true);
   });
 
@@ -257,7 +258,7 @@ describe('herds', () => {
     expect(dusk.most).toBeGreaterThan(22);
     expect(dusk.most).toBeLessThan(30 + 3);
     expect(dusk.typical).toBeGreaterThan(day.typical * 1.15); // half as far again, on average
-  });
+  }, 30_000); // slow: `step` drops the herds about, so each step builds them again
 
   it('rabbits sit tight till you are close, dash down their burrows, and come up again once you have gone', () => {
     const { herd, step } = warrenNear();

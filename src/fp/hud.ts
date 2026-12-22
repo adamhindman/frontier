@@ -11,6 +11,9 @@ import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
 import { type Renown } from './renown';
+import type { Relations } from './relations';
+import { standing } from './reputation';
+import { NATIONS, NATION_IDS, type NationId } from './peoples';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
@@ -34,7 +37,10 @@ export interface HudState {
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
   rifle: 'away' | 'ready' | 'aiming';
   crouching: boolean;
+  among: NationId | null; // the nation whose village you're in, if you're in one
 }
+
+const fluencyLabel = (fluency: number) => `Fluency: ${Math.round(fluency * 100)}%`;
 
 // A name floating over a place in the world.
 export interface Label { id: string; text: string; x: number; y: number; editable: boolean }
@@ -58,7 +64,7 @@ function compassCard(): string {
   return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
 }
 
-export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory, relations: Relations) {
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -84,7 +90,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   }
   $('pause').addEventListener('click', controls.pause);
 
-  // The journal's tabs: letters, places, renown.
+  // The journal's tabs: letters, places, renown, reputation.
   for (const tab of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
     tab.addEventListener('mousedown', e => e.preventDefault());
     tab.addEventListener('click', () => {
@@ -117,6 +123,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   const hungerLevel = () => ({ fed: 0, hungry: 1, starving: 2, wasting: 2 })[hungerStage(expedition.stats.hunger)];
   let ailing = '', hungerShown = hungerLevel();
   let noiseEndsIn: number | null = null; // seconds, not counting while paused
+  let amongShown = ''; // what the village labels last showed
   function nameCondition(el: Element) {
     const span = el.querySelector('span')!;
     span.getAnimations().forEach(a => a.cancel());
@@ -134,7 +141,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const el = document.createElement('div');
       el.className = `condition ${kind}`;
       el.dataset.kind = kind;
-      el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}</span>`;
+      const hint = kind === 'hungry' || kind === 'starving' ? '<small>Press E to eat</small>' : '';
+      el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}${hint}</span>`;
       if (kind === 'wet') nameCondition(el);
       return el;
     }));
@@ -148,7 +156,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   function fillJournal() {
     // Rebuilt only when something changed, or opened letters would snap shut.
     const letters = journey.letters;
-    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, renown.finds]);
+    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, renown.finds, relations.toSave()]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('letters').replaceChildren(...letters.map(l => {
@@ -184,6 +192,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('discovered').replaceChildren(...discovered.map(f => line(f.name!, `${f.what}, ${day(f.discovered!)} · +${f.earned}`)));
     $('sighted-heading').hidden = !sighted.length;
     $('sighted').replaceChildren(...sighted.map(f => line(f.what.replace(/^./, c => c.toUpperCase()), `${day(f.sighted!)} · +${f.earned}`)));
+
+    // Where you stand with each of the four nations, in words (there's no number to it), and how much of their tongue you follow.
+    $('reputation').replaceChildren(...NATION_IDS.map(n => {
+      const met = relations.met(n), s = standing(relations.regard(n)), el = line(NATIONS[n].name, met ? s.means : 'You haven’t met them yet.');
+      if (met) {
+        el.firstChild!.appendChild(Object.assign(document.createElement('em'), { textContent: ` · ${s.name}` }));
+        el.append(Object.assign(document.createElement('span'), { textContent: fluencyLabel(relations.fluency(n)) }));
+      }
+      return el;
+    }));
   }
 
   // The sketch map, and under it your bearings.
@@ -199,22 +217,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
   let packShows = '';
   function fillPack() {
-    // Rebuilt only when something changed, or a click on Eat could miss.
-    const { contents } = inventory, refusal = expedition.eatRefusal(), shows = JSON.stringify([contents, refusal]);
+    // Rebuilt only when something changed.
+    const { contents, worn } = inventory, shows = JSON.stringify([contents, worn]);
     if (shows === packShows) return;
     packShows = shows;
-    $('pack').replaceChildren(...contents.map(({ item, name, note, count }) => {
+    const heading = (text: string) => Object.assign(document.createElement('h2'), { textContent: text });
+    const wearing = worn.map(({ name }) => Object.assign(document.createElement('div'), { textContent: name }));
+    $('pack').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...contents.map(({ item, name, count }) => {
       const el = document.createElement('div');
       // You only ever have the one rifle, so it goes uncounted.
-      el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`], ['span', note]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
-      if (item === 'cooked') {
-        const eat = document.createElement('button');
-        eat.innerHTML = '<kbd>E</kbd>Eat';
-        eat.classList.toggle('unavailable', refusal !== null);
-        eat.addEventListener('mousedown', e => e.preventDefault());
-        eat.addEventListener('click', () => controls.act('KeyE'));
-        el.append(eat);
-      }
+      el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
       return el;
     }));
   }
@@ -243,9 +255,15 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
     // Something bigger, in a box at the top of the screen that comes and goes
     // by itself while you carry on. stay: seconds before it starts to fade.
+    // In lines, words between underscores are a people's tongue, in italics (tongues.ts `speak`).
     announce(title: string, lines: string[], stay = 5) {
       const el = $('notice'), { fadeIn, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
-      el.replaceChildren(...[title, ...lines].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'h2'), { textContent: t })));
+      const line = (text: string) => {
+        const p = document.createElement('p');
+        p.append(...text.split('_').map((part, i) => i % 2 ? Object.assign(document.createElement('em'), { textContent: part }) : part));
+        return p;
+      };
+      el.replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }), ...lines.map(line));
       // Text that wraps leaves its box wider than its longest line: draw it in.
       el.style.width = '';
       const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
@@ -333,6 +351,16 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('clock').textContent = `${formatTime(stats.daysTraveled)} · ${getSeasonLabel(stats.daysTraveled)}`;
       $('sky').textContent = `${Math.round(tempF)}°F · ${weatherLabel(weather)} · next: ${weatherLabel(expedition.forecast(tempF))}`;
       $('place').textContent = s.flying ? 'Flying, survival paused' : option === 'set_down' ? 'Carrying the canoe' : '';
+      // In a village: where you stand with its people, and how much of their tongue you follow.
+      const among = s.among && [NATIONS[s.among].name, standing(relations.regard(s.among)).name, fluencyLabel(relations.fluency(s.among))];
+      if (JSON.stringify(among) !== amongShown) {
+        amongShown = JSON.stringify(among);
+        $('among').hidden = !among;
+        if (among) {
+          const [nation, name, fluency] = among, div = (...parts: (string | Node)[]) => { const d = document.createElement('div'); d.append(...parts); return d; };
+          $('among').replaceChildren(div(`${nation}: `, Object.assign(document.createElement('em'), { textContent: name })), div(fluency));
+        }
+      }
 
       // Edges redden as health fails and frost over as you freeze.
       const hurt = Math.max(0, 1 - stats.health / 40), cold = Math.max(0, 1 - stats.warmth / 40);

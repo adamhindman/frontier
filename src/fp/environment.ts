@@ -156,7 +156,7 @@ transformed.y += lift * step(0.0, position.y);`);
 // gusts you can see cross a meadow; and lean away from your feet.
 export const MOST_BARE = 12;
 export const plantUniforms = {
-  uReach: { value: 55 },
+  uReach: { value: 100 },
   uWind:  { value: 0.15 },
   uFeet:  { value: new THREE.Vector3() },
   uBare:  { value: Array.from({ length: MOST_BARE }, () => new THREE.Vector3()) },

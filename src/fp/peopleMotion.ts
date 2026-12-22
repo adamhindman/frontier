@@ -12,8 +12,9 @@ export const STRIDE_SECONDS = 1.15;
 
 export const ACTS = ['stand', 'walk', 'talk', 'sit', 'work'] as const;
 // And two that need a horse, on its back and holding its rein from the ground,
-// and one that needs a boat, pushing it along with a pole.
-export type Act = typeof ACTS[number] | 'ride' | 'lead' | 'pole';
+// and one that needs a boat, pushing it along with a pole; and one for someone
+// you've shot, down on the ground.
+export type Act = typeof ACTS[number] | 'ride' | 'lead' | 'pole' | 'hurt';
 export const POLING = 1.25; // radians a forearm is raised, on average, while poling
 
 // Radians about x, y and z for each joint, in the order of JOINTS. About x, a
@@ -67,6 +68,16 @@ export function poseOf(act: Act, t: number, out: Pose = newPose()): Pose {
       set(`arm${side}`, -0.42, 0, s * 0.12);
       set(`fore${side}`, -0.75, -s * 0.15);
     }
+  } else if (act === 'hurt') {
+    // Sitting on the ground, legs out, leaning back on one hand and holding their side with the other.
+    set('hips', -0.25);
+    set('spine', -0.1 + breath * 3, 0.15, 0.05);
+    set('head', 0.35, -0.2);
+    set('thighL', -1.35, 0, 0.18); set('shinL', 0.35);
+    set('thighR', -1.4, 0, -0.1); set('shinR', 0.1);
+    set('armL', 0.7, 0, 0.35); set('foreL', -0.1);
+    set('armR', -0.35, 0, -0.1); set('foreR', -1.7, 0.6);
+    set('cape', 0);
   } else if (act === 'work') {
     // Bent over something at waist height, one hand holding and the other going.
     set('spine', 0.3 + wave(1.2) * 0.03);

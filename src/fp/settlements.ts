@@ -105,10 +105,13 @@ for (const g of Object.values(GRIDS)) {
   if ((g.reach + FLAT + BLEND + BLEND_PER * g.around) / M >= g.inset || Math.max(g.out, g.back) / M >= g.inset) throw new Error('A settlement could reach past its cell');
 }
 
+const cellKey = (cx: number, cy: number) => (cx + 32768) * 65536 + (cy + 32768);
 const soft = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Settlements {
   private cells: Record<Size, Map<number, Site | null>> = { village: new Map(), homestead: new Map() };
+  // Cells being worked out a little at a time (settleNear), which can take a frame or more each.
+  private pending: Record<Size, Map<number, Generator<void, Site | null>>> = { village: new Map(), homestead: new Map() };
 
   // avoid(x, y, r): whether anything is in the way within r tiles of (x, y), such as ruins, roads and landmarks.
   constructor(private terrain: SettleTerrain, private seed: string, private avoid: (x: number, y: number, r: number) => boolean = () => false) {}
@@ -159,7 +162,7 @@ export class Settlements {
   }
 
   // Works out the cells within radius tiles of (x, y) not yet worked out, nearest first, until
-  // budgetMs has gone; how many it did. At least one, if any is left, however long it takes.
+  // budgetMs has gone, stopping partway through one if need be; how many it finished.
   settleNear(x: number, y: number, radius: number, budgetMs: number): number {
     const deadline = performance.now() + budgetMs, todo: { size: Size; cx: number; cy: number; d: number }[] = [];
     for (const size of ['village', 'homestead'] as Size[]) {
@@ -175,30 +178,47 @@ export class Settlements {
     todo.sort((a, b) => a.d - b.d);
     let done = 0;
     for (const { size, cx, cy } of todo) {
-      if (done && performance.now() > deadline) break;
-      this.at(size, cx, cy); done++;
+      for (const working = this.working(size, cx, cy); !working.next().done;) if (performance.now() > deadline) return done;
+      done++;
     }
     return done;
   }
 
   // The one in a cell, if it's been worked out: null if there's none, undefined if not yet known.
   known(size: Size, cx: number, cy: number): Site | null | undefined {
-    return this.cells[size].get((cx + 32768) * 65536 + (cy + 32768));
+    return this.cells[size].get(cellKey(cx, cy));
   }
 
-  // The one in a cell, if any.
+  // The one in a cell, if any, worked out at once if need be.
   at(size: Size, cx: number, cy: number): Site | null {
-    const cells = this.cells[size], key = (cx + 32768) * 65536 + (cy + 32768);
-    let site = cells.get(key);
-    if (site === undefined) {
-      if (cells.size > 4000) cells.clear();
-      cells.set(key, site = this.settle(size, cx, cy, `${size}:${cx},${cy}`));
-    }
-    return site;
+    const site = this.cells[size].get(cellKey(cx, cy));
+    if (site !== undefined) return site;
+    const working = this.working(size, cx, cy);
+    for (;;) { const step = working.next(); if (step.done) return step.value; }
   }
 
-  // Each nation's best spot in the cell, if it has one, and then which of them it is.
-  private settle(size: Size, cx: number, cy: number, id: string): Site | null {
+  // Works on a cell until it's known, yielding as it goes. What's done is kept,
+  // so it can be taken up again later, here or by at().
+  private *working(size: Size, cx: number, cy: number): Generator<void, Site | null> {
+    const cells = this.cells[size], pending = this.pending[size], key = cellKey(cx, cy);
+    for (;;) {
+      const site = cells.get(key);
+      if (site !== undefined) return site;
+      let job = pending.get(key);
+      if (!job) pending.set(key, job = this.settle(size, cx, cy, `${size}:${cx},${cy}`));
+      const step = job.next();
+      if (step.done) {
+        pending.delete(key);
+        if (cells.size > 4000) cells.clear();
+        cells.set(key, step.value);
+        return step.value;
+      }
+      yield;
+    }
+  }
+
+  // Each nation's best spot in the cell, if it has one, and then which of them it is. Yields every so often.
+  private *settle(size: Size, cx: number, cy: number, id: string): Generator<void, Site | null> {
     const grid = GRIDS[size], rand = randomFrom(`settle:${this.seed}:${id}`), t = this.terrain, R = grid.reach / M;
     const candidates: Site[] = [];
     const site = (nation: Nation, x: number, y: number, facing: number, fit: Fit, river?: boolean): Site => ({
@@ -213,24 +233,39 @@ export class Settlements {
     const inside = (x: number, y: number) => x >= x0 && x <= x0 + span && y >= y0 && y <= y0 + span;
     const pad = Math.ceil(R / g), n = Math.ceil(span / g) + 1 + pad * 2, at = (i: number, j: number) => ({ x: x0 + (i - pad) * g, y: y0 + (j - pad) * g });
     const height = new Float32Array(n * n), wet = new Float32Array(n * n), biome = new Uint8Array(n * n), water: { x: number; y: number }[] = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const p = at(i, j), s = t.sample(p.x, p.y), k = j * n + i;
-      height[k] = s.height; wet[k] = s.wet; biome[k] = BIOMES.indexOf(t.biomeOf(s));
-      if (s.wet > 0.5 && s.elev > 0.41 && (i + j) % 4 === 0 && inside(p.x, p.y)) water.push(p);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const p = at(i, j), s = t.sample(p.x, p.y), k = j * n + i;
+        height[k] = s.height; wet[k] = s.wet; biome[k] = BIOMES.indexOf(t.biomeOf(s));
+        if (s.wet > 0.5 && s.elev > 0.41 && (i + j) % 4 === 0 && inside(p.x, p.y)) water.push(p);
+      }
+      if (j % 8 === 7) yield;
     }
     const disc: number[] = [];
     for (let dj = -pad; dj <= pad; dj++) for (let di = -pad; di <= pad; di++) if (Math.hypot(di, dj) * g <= R) disc.push(dj * n + di);
 
     // Every other point of the part searched: how level, and how dry, the ground about it is.
     const spots: { k: number; x: number; y: number; eased: number }[] = [];
-    for (let j = pad; j < n - pad; j += 2) for (let i = pad; i < n - pad; i += 2) {
-      const k = j * n + i;
-      let lo = Infinity, hi = -Infinity, wettest = -Infinity;
-      for (const d of disc) { lo = Math.min(lo, height[k + d]); hi = Math.max(hi, height[k + d]); wettest = Math.max(wettest, wet[k + d]); }
-      if (wettest > -0.3 || (hi - lo) / 2 > grid.eased * 2) continue;
-      spots.push({ k, ...at(i, j), eased: (hi - lo) / 2 });
+    for (let j = pad; j < n - pad; j += 2) {
+      for (let i = pad; i < n - pad; i += 2) {
+        const k = j * n + i;
+        let lo = Infinity, hi = -Infinity, wettest = -Infinity;
+        for (const d of disc) { lo = Math.min(lo, height[k + d]); hi = Math.max(hi, height[k + d]); wettest = Math.max(wettest, wet[k + d]); }
+        if (wettest > -0.3 || (hi - lo) / 2 > grid.eased * 2) continue;
+        spots.push({ k, ...at(i, j), eased: (hi - lo) / 2 });
+      }
+      if (j % 16 === 15) yield;
     }
     spots.sort((a, b) => a.eased - b.eased);
+    yield;
+
+    // A homestead keeps off villages (`free`), so those near enough to matter are worked out first, a little at a time.
+    if (size === 'homestead') {
+      const look = Math.max(R + 2, (grid.out + grid.back) / 2 / M + 2) + KEEP_APART + GRIDS.village.reach / M + 1, { cell } = GRIDS.village;
+      for (let vy = Math.floor((y0 - look) / cell); vy <= Math.floor((y0 + span + look) / cell); vy++) {
+        for (let vx = Math.floor((x0 - look) / cell); vx <= Math.floor((x0 + span + look) / cell); vx++) yield* this.working('village', vx, vy);
+      }
+    }
 
     // Each nation on land: the most level of its own country, looked at more closely.
     for (const [nation, { suits, country, share, deeper = 1 }] of Object.entries(LAND) as [Exclude<Nation, 'lethmari'>, typeof LAND[keyof typeof LAND]][]) {
@@ -254,6 +289,7 @@ export class Settlements {
             }
           }
         }
+        yield;
         if (here.fit.eased > grid.eased * deeper || here.fit.wettest > -0.3 || !theirs(here.x, here.y)) continue;
         if (best && here.fit.eased >= best.fit.eased) continue;
         const fit = fitAt(t, here.x, here.y, grid.reach, true);
@@ -271,9 +307,12 @@ export class Settlements {
     if (rand() < LETHMARI[size]) {
       const moving = (p: { x: number; y: number }) => { const f = t.flow(p.x, p.y); return Math.hypot(f.x, f.y) > 0.02; };
       const boxes: [Grid, boolean | null][] = size === 'village' ? [[grid, false], [RIVER_VILLAGE, true]] : [[grid, null]];
-      const shores = water.map(p => ({ p, r: rand() + (moving(p) ? 1 : 0) })).sort((a, b) => a.r - b.r).slice(0, 30)
-        .flatMap(({ p }) => boxes.flatMap(([g, along]) => { const s = this.shoreFrom(p.x, p.y, g); return s ? [{ ...s, g, river: along ?? s.river }] : []; }))
-        .sort((a, b) => a.fit.eased - b.fit.eased);
+      const shores = [];
+      for (const { p } of water.map(p => ({ p, r: rand() + (moving(p) ? 1 : 0) })).sort((a, b) => a.r - b.r).slice(0, 30)) {
+        for (const [g, along] of boxes) { const s = this.shoreFrom(p.x, p.y, g); if (s) shores.push({ ...s, g, river: along ?? s.river }); }
+        yield;
+      }
+      shores.sort((a, b) => a.fit.eased - b.fit.eased);
       const shore = shores.find(s => inside(s.x, s.y) && free(s.x, s.y, (s.g.out + s.g.back) / 2 / M + 2));
       if (shore) candidates.push(site('lethmari', shore.x, shore.y, shore.facing, shore.fit, shore.river));
     }

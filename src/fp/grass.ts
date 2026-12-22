@@ -18,7 +18,7 @@ const MOST = 5;         // plants to a square metre, at the thickest
 const DRY = -0.015;         // `wet` below which plants stand
 
 /** Adjustable in the tuning panel; replant after changing the density. */
-export const grassTuning = { density: 1, reach: 55 }; // reach: metres
+export const grassTuning = { density: 1, reach: 100 }; // reach: metres
 
 // ── The plants. Bases at the origin, upright, in metres. ──
 

@@ -242,9 +242,12 @@ export class Sound {
         this.burst(t, 0.09, 'bandpass', 1100 * p, v * 0.7, { Q: 0.6, attack: 0.012 });
         this.burst(t + 0.05, 0.07, 'bandpass', 1600 * p, v * 0.4, { Q: 0.6, attack: 0.01 });
         break;
-      case 'leaves': // dry litter crackling, over a soft tread
-        this.burst(t, 0.08, 'lowpass', 600, v * 0.5, { attack: 0.01 });
-        for (let i = 0; i < 6; i++) this.burst(t + rand(0, 0.1), rand(0.008, 0.02), 'highpass', 2500 * p, v * rand(0.3, 0.7));
+      case 'leaves': // a deep bed of needles and duff: a muffled, cushioned hush
+        this.burst(t, 0.15, 'lowpass', 380 * p, v * 0.65, { attack: 0.025, sweepTo: 170 });
+        this.burst(t + 0.01, 0.18, 'bandpass', 850 * p, v * 0.28, { Q: 0.5, attack: 0.04, sweepTo: 550 });
+        this.burst(t + 0.08, 0.1, 'lowpass', 650 * p, v * 0.22, { attack: 0.025 });
+        // Now and then a faint tick of a needle or twig, well down in the hush.
+        if (Math.random() < 0.3) this.burst(t + rand(0.03, 0.12), 0.03, 'bandpass', 1700 * p, v * 0.1, { Q: 1.2, attack: 0.006 });
         break;
       case 'sand': // a dry hiss
         this.burst(t, 0.14, 'bandpass', 2800 * p, v * 0.6, { Q: 0.5, attack: 0.03 });
@@ -284,6 +287,9 @@ export class Sound {
       this.thud(t, 260, 150, 0.04, v);
     } else if (ground === 'shallows' || ground === 'mud') {
       this.burst(t, 0.1, 'bandpass', 1500, v, { sweepTo: 600 });
+    } else if (ground === 'leaves') { // sunk into the duff
+      this.thud(t, 140, 70, 0.05, v * 0.5);
+      this.burst(t, 0.06, 'lowpass', 500, v * 0.4, { attack: 0.01 });
     } else {
       this.thud(t, 180, 90, 0.05, v * 0.8);
       this.burst(t, 0.03, 'bandpass', 1800, v * 0.5);
@@ -306,6 +312,44 @@ export class Sound {
     this.burst(t, 2.2, 'highpass', 2600, 0.16, { attack: 0.05, sweepTo: 5000 });
     this.burst(t, 0.7, 'bandpass', 900, 0.12, { attack: 0.04, sweepTo: 400 });
     for (let i = 0; i < 7; i++) this.burst(t + rand(0.2, 1.8), rand(0.02, 0.06), 'highpass', rand(2500, 5000), rand(0.03, 0.08));
+  }
+
+  // A trade made: what you give handed over, a rustle of skins, and what you get taken up.
+  barter() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.35, 'bandpass', 1400, 0.14, { Q: 0.8, attack: 0.08, sweepTo: 800, pan: rand(-0.3, 0.3) });
+    this.burst(t + 0.3, 0.25, 'bandpass', 1900, 0.1, { Q: 0.8, attack: 0.05, sweepTo: 1100, pan: rand(-0.3, 0.3) });
+    this.burst(t + 0.62, 0.09, 'bandpass', 480, 0.22, { Q: 3, attack: 0.01 });
+  }
+
+  // Someone crying out, `delay` seconds off (sound takes time to come) and
+  // quieter with distance: a buzzing voice rising and falling away, through
+  // two vowel formants. Higher for a woman or child.
+  outcry(delay: number, level: number, high: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + delay + 0.01, pitch = (high ? 330 : 190) * rand(0.92, 1.08), lasts = rand(0.55, 0.8);
+    const osc = ctx.createOscillator(), g = ctx.createGain(), out = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(pitch * 1.25, t);
+    osc.frequency.linearRampToValueAtTime(pitch * 1.6, t + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 0.8, t + lasts);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(level * 0.5, t + 0.04);
+    g.gain.setValueAtTime(level * 0.5, t + lasts * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + lasts);
+    osc.connect(g);
+    for (const [f, q, l] of [[high ? 850 : 700, 6, 1], [high ? 1350 : 1150, 8, 0.6]]) {
+      const filter = ctx.createBiquadFilter(), fg = ctx.createGain();
+      filter.type = 'bandpass'; filter.frequency.value = f; filter.Q.value = q; fg.gain.value = l;
+      g.connect(filter).connect(fg).connect(out);
+    }
+    out.gain.value = 3; // the narrow formants pass little of it
+    out.connect(this.master);
+    osc.start(t);
+    osc.stop(t + lasts + 0.05);
   }
 
   // Your stomach. Recordings of real ones aren't tones but small bubbles

@@ -24,6 +24,7 @@ export class Builder {
   private parts: THREE.BufferGeometry[] = [];
   private lights: Light[] = [];
   private pose = new THREE.Matrix4();
+  private posing = 0; // how deep inside posed(): at 0, the pose is the identity and needn't be applied
   private rand: () => number;
   constructor(seed: string) { this.rand = randomFrom(seed); }
 
@@ -33,18 +34,18 @@ export class Builder {
   add(geo: THREE.BufferGeometry, hex: string, varied = 0.12, glow = 0): this {
     const g = geo.index ? geo.toNonIndexed() : geo;
     g.deleteAttribute('uv');
-    const base = new THREE.Color(hex), c = new THREE.Color(), n = g.getAttribute('position').count;
+    const { r, g: green, b } = shared(hex), n = g.getAttribute('position').count;
     const colors = new Float32Array(n * 3);
     // Shade each face a little differently, so large shapes don't look like plastic.
     for (let i = 0; i < n; i += 3) {
-      c.copy(base).multiplyScalar(1 + (this.rand() - 0.5) * 2 * varied);
-      for (let k = 0; k < 3; k++) c.toArray(colors, (i + k) * 3);
+      const k = 1 + (this.rand() - 0.5) * 2 * varied;
+      for (let j = i * 3, end = Math.min(n, i + 3) * 3; j < end; j += 3) { colors[j] = r * k; colors[j + 1] = green * k; colors[j + 2] = b * k; }
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(this.part), 1));
     g.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(n).fill(this.paint), 1));
-    this.parts.push(g.applyMatrix4(this.pose));
+    this.parts.push(this.posing ? g.applyMatrix4(this.pose) : g);
     return this;
   }
 
@@ -55,7 +56,7 @@ export class Builder {
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.part), 1));
     g.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.paint), 1));
-    this.parts.push(g.applyMatrix4(this.pose));
+    this.parts.push(this.posing ? g.applyMatrix4(this.pose) : g);
     return this;
   }
 
@@ -63,8 +64,8 @@ export class Builder {
   posed(at: Point, tilt: Point, draw: () => void): this {
     const before = this.pose;
     this.pose = before.clone().multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...tilt)).setPosition(...at));
-    draw();
-    this.pose = before;
+    this.posing++;
+    try { draw(); } finally { this.posing--; this.pose = before; }
     return this;
   }
 
@@ -104,13 +105,13 @@ export class Builder {
 
   // Lumpy, for boulders.
   rock(x: number, y: number, z: number, rx: number, ry: number, rz: number, hex: string, rough = 0.2, detail = 1): this {
-    const g = new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position');
-    const push = new Map<string, number>(); // the same for every face that shares a corner
+    const { geometry, corner, corners } = ball(detail), g = geometry.clone(), p = g.getAttribute('position'), a = p.array as Float32Array;
+    // Pushed in or out the same for every face that shares a corner, in the order the corners first come.
+    const push = new Float64Array(corners);
+    for (let c = 0; c < corners; c++) push[c] = 1 + (this.rand() - 0.5) * 2 * rough;
     for (let i = 0; i < p.count; i++) {
-      const key = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join();
-      if (!push.has(key)) push.set(key, 1 + (this.rand() - 0.5) * 2 * rough);
-      const k = push.get(key)!;
-      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+      const k = push[corner[i]];
+      a[i * 3] *= k; a[i * 3 + 1] *= k; a[i * 3 + 2] *= k;
     }
     return this.add(g.scale(rx, ry, rz).translate(x, y, z), hex, 0.16);
   }
@@ -134,4 +135,29 @@ export class Builder {
   light(at: Point, size: number, color: string) { this.lights.push({ at, size, color }); return this; }
 
   build(): Model { return { geometry: mergeGeometries(this.parts)!, solid: this.solid, lights: this.lights, plume: this.plume }; }
+}
+
+// Each colour, worked out once. Not to be changed.
+const COLORS = new Map<string, THREE.Color>();
+function shared(hex: string): THREE.Color {
+  let c = COLORS.get(hex);
+  if (!c) COLORS.set(hex, c = new THREE.Color(hex));
+  return c;
+}
+
+// A unit ball for rock(), and which of its corners each vertex is at, numbered as they first come.
+const BALLS = new Map<number, { geometry: THREE.BufferGeometry; corner: Uint16Array; corners: number }>();
+function ball(detail: number) {
+  let b = BALLS.get(detail);
+  if (!b) {
+    const geometry = new THREE.IcosahedronGeometry(1, detail), p = geometry.getAttribute('position');
+    const seen = new Map<string, number>(), corner = new Uint16Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const key = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join();
+      if (!seen.has(key)) seen.set(key, seen.size);
+      corner[i] = seen.get(key)!;
+    }
+    BALLS.set(detail, b = { geometry, corner, corners: seen.size });
+  }
+  return b;
 }

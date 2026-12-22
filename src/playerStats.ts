@@ -11,6 +11,7 @@ export interface ActiveAction {
   durationDays: number; // how long it takes in game days
   progressDays: number; // how much has elapsed (mutated by updateStats)
   energyMultiplier?: number; // multiplier on energy gain/drain for this action (default 1)
+  sheltered?: boolean; // resting as a guest in a village: under a roof, by a hearth, in their bedding
 }
 
 export interface PlayerStats {

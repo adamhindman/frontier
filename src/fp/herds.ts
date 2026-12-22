@@ -72,31 +72,31 @@ export interface HerdKind {
   warren?: { holes: [number, number]; hide: [number, number]; range: [number, number] };
 }
 export const HERDS: Record<string, HerdKind> = {
-  // Deer are the quickest to go, and go far, in great bounds.
-  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.35, plains: 0.1, hills: 0.12 }, spread: 6,
-    wary: 45, flight: 24, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 320, bolt: 17, lag: 0.2, climber: false, health: 100 },
+  // Deer are the quickest to go, in great bounds. As many graze in open country as in the woods, where they're hard to see.
+  deer:  { members: ['stag', 'doe'], size: [3, 8], home: { forest: 0.35, plains: 0.2, hills: 0.2 }, spread: 6,
+    wary: 30, flight: 16, pressed: 1.3, patience: 6, settle: 40, lookout: 0.35, run: 220, bolt: 17, lag: 0.2, climber: false, health: 100 },
   // A moose lets you nearer, watches a long while, and makes off.
   moose: { members: ['moose'], size: [1, 1], home: { swamp: 0.35, forest: 0.1 }, spread: 0,
-    wary: 30, flight: 12, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, bolt: 14.5, lag: 0, climber: false, health: 240 },
+    wary: 20, flight: 8, pressed: 1.3, patience: 15, settle: 12, lookout: 0.15, run: 120, bolt: 14.5, lag: 0, climber: false, health: 240 },
   // Bison hardly mind you: they soon graze again, and lumber off late and not far.
   bison: { members: ['bison'], size: [8, 22], home: { plains: 0.28, hills: 0.08 }, spread: 7,
-    wary: 30, flight: 12, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, bolt: 14.5, lag: 1.6, climber: false, health: 300 },
+    wary: 20, flight: 8, pressed: 1.15, patience: 30, settle: 8, lookout: 0.08, run: 120, bolt: 14.5, lag: 1.6, climber: false, health: 300 },
   // Horses are watchful and run far, all together.
   horse: { members: ['horse'], size: [5, 12], home: { plains: 0.16, desert: 0.12, hills: 0.1 }, spread: 6,
-    wary: 45, flight: 22, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, bolt: 18, lag: 0.4, climber: false, health: 200 },
+    wary: 30, flight: 15, pressed: 1.25, patience: 8, settle: 20, lookout: 0.2, run: 300, bolt: 18, lag: 0.4, climber: false, health: 200 },
   sheep: { members: ['sheep'], size: [4, 10], home: { hills: 0.22, mountains: 0.18 }, spread: 5,
-    wary: 40, flight: 20, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, bolt: 14.5, lag: 0.6, climber: true, health: 80 },
+    wary: 27, flight: 13, pressed: 1.2, patience: 10, settle: 15, lookout: 0.2, run: 160, bolt: 14.5, lag: 0.6, climber: true, health: 80 },
   // Goats trust their crags: they bolt late and not far, uphill if they can.
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
-    wary: 38, flight: 16, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, bolt: 14.5, lag: 0.3, climber: true, health: 80 },
+    wary: 25, flight: 11, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, bolt: 14.5, lag: 0.3, climber: true, health: 80 },
   // Wolves keep their distance: they get up and watch you from far off, then
   // run, and soon stop to look back.
   wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
-    wary: 50, flight: 30, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, bolt: 16, lag: 0.6, climber: false, health: 80,
+    wary: 33, flight: 20, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, bolt: 16, lag: 0.6, climber: false, health: 80,
     pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
   // Rabbits sit tight until you're close, then dash for their burrows.
   rabbit: { members: ['rabbit'], size: [2, 6], home: { plains: 0.3, hills: 0.3, forest: 0.12, desert: 0.12, beach: 0.08 }, spread: 3,
-    wary: 22, flight: 11, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, bolt: 15, lag: 0.5, climber: false, health: 15,
+    wary: 15, flight: 7, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, bolt: 15, lag: 0.5, climber: false, health: 15,
     warren: { holes: [2, 5], hide: [20, 60], range: [20, 30] } },
 };
 
@@ -291,6 +291,9 @@ export class Herds {
   // The height of the ground as drawn at (x, z) metres, scaled, if the herds
   // are told of it, so that small animals stand on it rather than in or over it.
   surface: ((x: number, z: number) => number) | null = null;
+  // The ground as drawn at (x, y) tiles, and how wet, if the herds are told of
+  // it (terrain.ts drawnGround): quicker than the terrain's own samples.
+  drawn: ((x: number, y: number) => { height: number; wet: number }) | null = null;
   // How much of you shows from an eye at (x, y, z) metres, 0 to 1, if the
   // herds are told of what's in the way.
   sight: (x: number, y: number, z: number) => number = () => 1;
@@ -418,7 +421,10 @@ export class Herds {
     a.y = stood + (lies - stood) * over;
   }
 
-  private ground(x: number, z: number, m: number) { return this.terrain.sample(x / m, z / m); }
+  // (Which may be the same object each time: read it before asking again.)
+  private ground(x: number, z: number, m: number): { height: number; wet: number } {
+    return this.drawn ? this.drawn(x / m, z / m) : this.terrain.sample(x / m, z / m);
+  }
   // Where something stands at (x, z): on the ground as drawn, if known.
   private standAt(x: number, z: number, m: number, vs: number) { return this.surface?.(x, z) ?? this.ground(x, z, m).height * vs; }
 
@@ -427,8 +433,8 @@ export class Herds {
     const s = this.ground(x, z, m);
     if (s.wet > -0.15) return false;
     if (climber) return true;
-    const t = this.ground(x + 4, z, m), u = this.ground(x, z + 4, m);
-    return Math.hypot(t.height - s.height, u.height - s.height) / 4 < 0.6;
+    const h = s.height, east = this.ground(x + 4, z, m).height, south = this.ground(x, z + 4, m).height;
+    return Math.hypot(east - h, south - h) / 4 < 0.6;
   }
 
   // How steeply the ground rises going (fx, fz) from (x, z): metres up per metre.

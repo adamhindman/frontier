@@ -24,6 +24,11 @@ export class NearView {
     scene.traverse(o => { if ((o as THREE.Light).isLight && !carried.includes(o as THREE.Light)) o.layers.enable(LAYER); });
   }
 
+  // Compiles the shaders of what it draws (`held`), lit as it lights them, without waiting on them.
+  compile(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ...held: THREE.Object3D[]) {
+    return Promise.all(held.map(o => renderer.compileAsync(o, this.camera, scene)));
+  }
+
   // Draws it over what `camera` has just drawn of the scene.
   draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     this.camera.fov = camera.fov; this.camera.aspect = camera.aspect;

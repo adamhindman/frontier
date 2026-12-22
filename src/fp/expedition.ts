@@ -44,6 +44,7 @@ export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell fo
 
 // What being swept under costs you. By itself it never takes you below `least`.
 const SWEPT = { health: { loss: 25, least: 25 }, warmth: { loss: 25, least: 45 }, hours: 1.5 };
+const SHELTER_HEAT = 40; // °F a roof and your hosts' bedding are worth, as well as their hearth, to a guest asleep in a village
 const lose = (value: number, { loss, least }: { loss: number; least: number }) => Math.max(Math.min(value, least), value - loss);
 
 // Your pace wading or swimming, as a share of walking on open ground:
@@ -240,14 +241,18 @@ export class Expedition {
     return !!this.camp?.made && Math.hypot(this.camp.x - x, this.camp.y - y) <= CAMP_RADIUS;
   }
 
-  startRest(x: number, y: number): string | null {
-    const refusal = this.restRefusal(x, y);
+  // `sheltered` if you're a guest in a village, where you can sleep however cold it is, and wherever you stand.
+  startRest(x: number, y: number, sheltered = false): string | null {
+    const refusal = sheltered ? null : this.restRefusal(x, y);
     if (refusal) return refusal;
     // In the evening or at night, sleep until morning. By day, take a two-hour break.
     const night = isBedtime(this.stats.daysTraveled);
-    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, this.isInCamp(x, y) ? 'bedroll' : 'ground'));
+    this.begin(x, y, { ...createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, sheltered || this.isInCamp(x, y) ? 'bedroll' : 'ground'), ...(sheltered ? { sheltered } : {}) });
     return null;
   }
+
+  // A meal from your hosts in a village: you're full.
+  beFed() { this.stats.hunger = 0; }
 
   // The cold remains of a fire near (fx, fy), where a new fire would be built
   // instead: the nearest within RELIGHT, if any.
@@ -299,6 +304,18 @@ export class Expedition {
       this.camp = null;
     }
     return true;
+  }
+
+  // Whether your camp was made by a fire that has since gone out, leaving
+  // the bed and pack. A camp made without a fire never had one to lose.
+  campFireOut(): boolean {
+    const own = this.camp?.made ? this.camp.fire : null;
+    return !!own && !this.fires.some(f => f.litDays !== null && f.x === own.x && f.y === own.y);
+  }
+
+  // Rolls up the bed and shoulders the pack.
+  packUp() {
+    if (this.camp?.made) this.camp = null;
   }
 
   private goOut(fire: Campfire): boolean {
@@ -566,7 +583,7 @@ export class Expedition {
     if (this.camp?.made && !this.isInCamp(x, y)) this.camp = null;
     for (const f of this.fires) if (Math.hypot(f.x - x, f.y - y) > STONE_LEFT) this.clearStone(f);
 
-    if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
+    if (stats.activeAction?.id === 'rest' && !stats.activeAction.sheltered && this.tooColdToSleep(x, y)) {
       this.cancelAction();
       messages.push(this.isByFire(x, y) ? `You wake up freezing. ${FIRE_NOT_ENOUGH}` : 'Too cold to sleep. You wake up freezing.');
     }
@@ -597,8 +614,10 @@ export class Expedition {
       : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * (before?.id === 'craft' ? CRAFT_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
+    const sheltered = before?.id === 'rest' && !!before.sheltered;
+    const felt = here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
     updateStats(
-      stats, ruleDelta, tilesMoved, biome, here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0), here.byFire ? 'campfire' : false, here.effects, false, here.weather,
+      stats, ruleDelta, tilesMoved, biome, felt, here.byFire || sheltered ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe,
     );
 

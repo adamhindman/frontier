@@ -1,6 +1,6 @@
 // How plainly animals can see and hear you. Both are multiples of the distance
 // at which a kind starts to watch you (`wary` in HERDS): at 2, a deer whose
-// wary is 45 m notices you from 90. Cover between you and an animal cuts what
+// wary is 30 m notices you from 60. Cover between you and an animal cuts what
 // it sees but not what it hears; that's found for each animal (Herds.sight).
 // No DOM or Three.js here.
 

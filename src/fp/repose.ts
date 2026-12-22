@@ -7,13 +7,45 @@ const CLOSE = 1.4, OPEN = 1.1;
 const GLIDE = 1.6;       // getting over to the bed
 const EYES_FIRST = 0.4;  // eyes must be this far open before you get up
 
+// Worn out, your eyes keep falling shut by themselves, more often and for
+// longer the more tired you are.
+const DROWSY = 25;                     // energy below which you nod off
+const NOD_EVERY = [14, 4];             // seconds between nods, at DROWSY and at no energy
+const NOD_CLOSE = 0.45, NOD_OPEN = 0.6; // seconds
+const NOD_HOLD = [0.15, 1.1];          // seconds shut, at DROWSY and at no energy
+
 const ease = (t: number) => t * t * (3 - 2 * t);
+const lerp = ([a, b]: number[], t: number) => a + (b - a) * t;
 
 export class Repose {
   private lying = 0;
   private shut = 0;
   private toBed = 0;
   private inBed = false;
+  private nod = 0;                 // 0 open to 1 shut, when nodding off
+  private nodTime = -1;            // seconds into the present nod, or -1 between them
+  private nextNod = NOD_EVERY[0];  // seconds till the next
+
+  // Nods off now and then while energy is low and you're up and about.
+  drowse(dt: number, energy: number, awake: boolean) {
+    const tired = awake ? Math.min(1, Math.max(0, 1 - energy / DROWSY)) : 0;
+    if (this.nodTime < 0) {
+      this.nod = 0;
+      if (tired <= 0) { this.nextNod = NOD_EVERY[0] * (0.5 + Math.random()); return; }
+      this.nextNod -= dt;
+      if (this.nextNod <= 0) this.nodTime = 0;
+      return;
+    }
+    this.nodTime += dt;
+    const hold = lerp(NOD_HOLD, tired), t = this.nodTime;
+    this.nod = t < NOD_CLOSE ? t / NOD_CLOSE : t < NOD_CLOSE + hold ? 1 : 1 - (t - NOD_CLOSE - hold) / NOD_OPEN;
+    if (!awake) this.nod = 0;
+    if (this.nod <= 0 && t > NOD_CLOSE) {
+      this.nod = 0;
+      this.nodTime = -1;
+      this.nextNod = lerp(NOD_EVERY, tired) * (0.7 + 0.6 * Math.random());
+    }
+  }
 
   // You start to rest, in your bed or where you are.
   start(inBed: boolean) {
@@ -45,5 +77,6 @@ export class Repose {
 
   get down() { return ease(this.lying); }     // 0 standing, 1 lying in bed
   get lids() { return ease(this.shut); }      // 0 open, 1 shut
+  get shown() { return Math.max(this.lids, ease(Math.max(0, this.nod))); } // the lids as you see them, nodding off included
   get away() { return ease(this.toBed); }     // 1 where you were when you turned in, 0 at the bed
 }

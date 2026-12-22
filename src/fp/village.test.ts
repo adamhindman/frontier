@@ -90,6 +90,15 @@ describe('Aurenni villages', () => {
     expect(Math.hypot(top.x - door.x, top.z - door.z)).toBeLessThan(0.1);
     expect(top.y).toBeCloseTo(groundOf(village.plan, door.x, door.z));
     expect(top.y).toBe(podium.h);
+    // Out in the world there's only what you bump into to stand on, as the game has it (main.ts: a step up of 0.3 m at most).
+    let y = 0;
+    for (let k = 0; k <= 200; k++) {
+      const t = k / 200, x = foot.x + (door.x - foot.x) * t, z = foot.z + (door.z - foot.z) * t;
+      const floor = village.solids.floorAt(x, z, y + 0.3) ?? 0;
+      expect(village.solids.blocked(x, z, y), `stopped at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false);
+      y = Math.max(0, floor);
+    }
+    expect(y).toBeCloseTo(podium.h);
     // Its walls stand on the ground, a parapet's height above the top: they keep you from walking off, but no more.
     const wall = within(podium, podium.w / 2, 0);
     expect(village.solids.blocked(wall.x, wall.z, podium.h)).toBe(true);
@@ -326,5 +335,98 @@ describe('Hargan riders', () => {
     expect(Math.hypot(position.x - you.x, position.z - you.z)).toBeGreaterThan(1.5);
     for (let t = 0; t < 6; t += 0.1) village.update(0.1, t, 1, null);
     expect(beast.m.speed).toBeGreaterThan(2);
+  });
+});
+
+describe('a trader’s blanket', () => {
+  const stalls: [string, () => Village][] = [
+    ['Aurenni', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
+    ['Brennoi', () => new BrennoiVillage(material, '3')], ['Lethmari', () => new LethmariVillage(material, '3')],
+  ];
+
+  it.each(stalls)('an %s trader’s goods lie on the blanket, within reach of the trader', (_, make) => {
+    const village = make(), lots = village.laidOut, trader = village.trader!;
+    expect(lots.length).toBeGreaterThan(3);
+    expect(trader).toBeDefined();
+    for (const { at } of lots) {
+      const under = village.solids.floorAt(at.x, at.z, at.y + 0.3) ?? village.groundAt(at.x, at.z);
+      expect(Math.abs(at.y - under - 0.08)).toBeLessThan(0.12); // on the blanket, which lies on what's under it
+      expect(Math.hypot(at.x - trader.person.position.x, at.z - trader.person.position.z)).toBeLessThan(3);
+    }
+  });
+
+  it.each(stalls)('looking down on an %s lot finds it, and once it’s sold, nothing there', (_, make) => {
+    const village = make(), down = new THREE.Vector3(0, -1, 0);
+    for (const { ware, at } of village.laidOut) expect(village.wareOn(at.clone().setY(at.y + 1.6), down, 4)?.ware.item).toBe(ware.item);
+    const coat = village.laidOut.find(l => l.ware.item === 'hat') ?? village.laidOut[0], eye = coat.at.clone().setY(coat.at.y + 1.6);
+    expect(village.wareOn(eye, down, 1)).toBeNull(); // out of reach
+    const before = village.left(coat.ware.item);
+    while (village.sell(coat.ware.item));
+    expect(before).toBeGreaterThan(0);
+    expect(village.left(coat.ware.item)).toBe(0);
+    expect(village.wareOn(eye, down, 4)?.ware.item).not.toBe(coat.ware.item);
+  });
+});
+
+describe('someone you speak to', () => {
+  // Someone walking a route, and a ray from 3 m in front of them at eye height, looking at their chest.
+  const walker = (village: Village) => {
+    for (let t = 0; t < 3; t += 0.1) village.update(0.1, t, 1, null); // under way
+    const v = village.people.find(p => p.route && p.person.act === 'walk')!, { position: p, rotation } = v.person;
+    const eye = new THREE.Vector3(p.x + Math.sin(rotation.y) * 3, p.y + 1.6, p.z + Math.cos(rotation.y) * 3);
+    return { v, eye, dir: new THREE.Vector3(p.x, p.y + 1.2, p.z).sub(eye).normalize() };
+  };
+
+  it('is the one you point at, and nobody when you point past them', () => {
+    const village = new AurenniVillage(material, '1'), { v, eye, dir } = walker(village);
+    expect(village.villagerOn(eye, dir, 4)?.villager).toBe(v);
+    expect(village.villagerOn(eye, dir, 2)).toBeNull();
+    const past = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.6).add(dir).normalize();
+    expect(village.villagerOn(eye, past, 4)?.villager).not.toBe(v);
+  });
+
+  it('stops, turns to you, and goes on their way when you leave', () => {
+    const village = new AurenniVillage(material, '1'), { v, eye } = walker(village), { position: p } = v.person;
+    village.attend(v);
+    const at = p.clone();
+    for (let t = 0; t < 3; t += 0.1) village.update(0.1, t, 1, eye);
+    expect(p.distanceTo(at)).toBeLessThan(0.01);
+    const facing = Math.atan2(eye.x - p.x, eye.z - p.z) - v.person.rotation.y;
+    expect(Math.cos(facing)).toBeGreaterThan(0.95);
+    expect(v.person.act).toBe('talk');
+    const away = eye.clone().add(new THREE.Vector3(eye.x - p.x, 0, eye.z - p.z).normalize().multiplyScalar(5));
+    for (let t = 0; t < 3; t += 0.1) village.update(0.1, t, 1, away);
+    expect(v.heeding).toBe(0);
+    expect(p.distanceTo(at)).toBeGreaterThan(0.5);
+  });
+
+  it('once shot, goes down, stays down, and pays you no heed', () => {
+    const village = new AurenniVillage(material, '1'), { v, eye } = walker(village), { position: p } = v.person;
+    village.wound(v);
+    const at = p.clone();
+    village.attend(v);
+    for (let t = 0; t < 5; t += 0.1) village.update(0.1, t, 1, eye);
+    expect(v.person.act).toBe('hurt');
+    expect(v.heeding).toBe(0);
+    expect(p.distanceTo(at)).toBeLessThan(0.01);
+  });
+
+  it('is passed close by a shot that misses them, and not by one wide of them', () => {
+    const village = new AurenniVillage(material, '1'), { v, eye, dir } = walker(village);
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const close = dir.clone().multiplyScalar(3).addScaledVector(side, 0.9).normalize(), wide = dir.clone().multiplyScalar(3).addScaledVector(side, 3).normalize();
+    expect(village.villagerOn(eye, close, 50)?.villager).not.toBe(v);
+    expect(village.passedBy(eye, close, 50, 1.5).map(p => p.villager)).toContain(v);
+    expect(village.passedBy(eye, wide, 50, 1.5).map(p => p.villager)).not.toContain(v);
+    expect(village.passedBy(eye, close, 1, 1.5).map(p => p.villager)).not.toContain(v); // the ball stopped short of them
+  });
+});
+
+describe('a village’s chief', () => {
+  it.each([
+    ['Aurenni', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
+    ['Brennoi', () => new BrennoiVillage(material, '3')], ['Lethmari', () => new LethmariVillage(material, '3')],
+  ] as [string, () => Village][])('is found in an %s village', (_, make) => {
+    expect(make().chief?.person.who.role).toBe('chief');
   });
 });

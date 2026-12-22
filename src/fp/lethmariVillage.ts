@@ -10,9 +10,9 @@
 // lethmariProps.ts. The shore is at about +z.
 
 import * as THREE from 'three';
-import { buildHome } from './homeShapes';
+import { buildHome, type Home } from './homeShapes';
 import { buildHumbleHome } from './humbleHomes';
-import { CHIEF_AT, HUT_AT, STREET, lengthOf, planLethmari, stretch, type LethmariPlan } from './lethmariPlan';
+import { CHIEF_AT, HUT_AT, RAFT, STREET, lengthOf, planLethmari, stretch, type LethmariPlan } from './lethmariPlan';
 import { ABOARD, BLUE, CORAL, HUNTER_AT, LOADS, OCHRE, PIER_TOP, PLUM, SHORES, TEAL, WORKPLACES, arch, raft, pier, rack, type Drawn } from './lethmariProps';
 import { OLD_STONES } from './masonry';
 import { Builder } from './modelBuilder';
@@ -31,20 +31,32 @@ export class LethmariVillage extends Waterside {
     const plan = planLethmari(seed, river);
     super(material, 'lethmari', plan.lake, seed);
     this.plan = plan;
-    const b = new Builder(`lethmari-village${seed}`);
+    this.begin(this.build(seed));
+  }
+
+  private *build(seed: string) {
+    const { plan } = this, b = new Builder(`lethmari-village${seed}`);
     this.walkways(b);
-    const homes = plan.huts.map(h => {
+    yield;
+    const homes: Home[] = [];
+    for (const h of plan.huts) {
       const home = buildHumbleHome('lethmari', h.plan), at = within(h, HUT_AT.x, HUT_AT.z);
       this.house(home, at.x, at.z, h.facing, h.mirror);
-      return home;
-    });
+      homes.push(home);
+      yield;
+    }
     const { chief } = plan, at = within(chief, CHIEF_AT.x, CHIEF_AT.z);
     this.house(buildHome('lethmari'), at.x, at.z, chief.facing, chief.mirror);
+    yield;
     this.furnish();
+    yield;
     this.shoreline(b);
+    yield;
     this.put(b.build(), 0, 0, 0, false, 0);
+    yield;
     plan.huts.forEach((h, i) => { if (h.sitter) { const at = within(h, HUT_AT.x, HUT_AT.z); this.sitOutside(homes[i], at.x, at.z, h.facing, h.mirror, { woman: i % 3 === 0 }); } });
     this.settle();
+    yield;
     this.afloat();
   }
 
@@ -72,6 +84,7 @@ export class LethmariVillage extends Waterside {
     // Piers, pointed against the current but for where the raft lies against them.
     piers.forEach((p, i) => this.draw(`pier ${i}`, p, b => { pier(b, 0, STREET - 0.04, [1, -1].filter(s => !this.besideRaft(p, s))); return { planks: [PIER_TOP], smoke: [] }; }));
     this.draw('raft', boat, b => raft(b, cover));
+    this.spread(boat, [0.3, 8.5], RAFT.deck); // where lethmariProps.ts `raft` draws the blanket
     for (const t of trades) this.draw(t.kind, t, WORKPLACES[t.kind].draw, t.entry ? 0 : this.groundAt(t.x, t.z));
     this.draw('rack', hunter, rack, this.groundAt(hunter.x, hunter.z));
     if (standing) this.draw('arch', standing, arch);

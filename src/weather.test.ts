@@ -177,6 +177,7 @@ describe('createWeatherSystem', () => {
   it('is mostly fair, with fog rare and soon gone', () => {
     // Shares of daylight hours by season, over many games.
     const share = [0, 1, 2, 3].map(() => ({ clear: 0, fog: 0, all: 0 }));
+    const lateSpring = { clear: 0, all: 0 };
     const fogSpells: number[] = [];
     for (let seed = 1; seed <= 60; seed++) {
       const sys = createWeatherSystem(seed * 7919);
@@ -188,11 +189,16 @@ describe('createWeatherSystem', () => {
         s.all++;
         if (e.type === 'clear') s.clear++;
         if (e.type === 'fog') s.fog++;
+        if (day % 60 >= 10 && day % 60 < 15) {
+          lateSpring.all++;
+          if (e.type === 'clear') lateSpring.clear++;
+        }
       }
     }
     const clear = share.map(s => s.clear / s.all), fog = share.map(s => s.fog / s.all);
     expect(clear[0]).toBeGreaterThan(0.42); // spring
-    expect(clear[1]).toBeGreaterThan(0.45); // summer
+    expect(lateSpring.clear / lateSpring.all).toBeGreaterThan(0.65);
+    expect(clear[1]).toBeGreaterThan(0.72); // summer
     expect(clear[2]).toBeGreaterThan(0.27); // fall
     expect(clear[3]).toBeGreaterThan(0.17); // winter
     for (const f of fog) expect(f).toBeLessThan(0.05);

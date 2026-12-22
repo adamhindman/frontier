@@ -20,23 +20,32 @@ import { front, within, type At, type Spot } from './villagePlan';
 const BANNERS = [[RED, CREAM, OCHRE], [BLUE, OCHRE, CREAM], ['#6d2f3c', CREAM, '#4d6b62']];
 
 export class HarganVillage extends Village {
-  readonly plan: HarganPlan;
-  private readonly seats: typeof SEATS;
+  plan!: HarganPlan;
+  private seats!: typeof SEATS;
 
   constructor(material: THREE.Material, seed = '1') {
     super(material, 'hargan', seed);
+    this.begin(this.build(seed));
+  }
+
+  private *build(seed: string) {
     const p = this.plan = planHargan(seed);
     this.seats = SEATS.filter((_, i) => i < 2 || this.rand() < 0.75);
+    yield;
     this.worn();
     this.house(buildHome('hargan'), p.chief.x, p.chief.z, p.chief.facing, p.chief.mirror);
-    p.carts.forEach((c, i) => {
+    yield;
+    for (const [i, c] of p.carts.entries()) {
       const at = within(c, -CART_AT, 0), home = buildHumbleHome('hargan', c.plan);
       this.house(home, at.x, at.z, c.facing, c.mirror);
       if (c.sitter) this.sitOutside(home, at.x, at.z, c.facing, c.mirror, { woman: i % 2 === 0 });
-    });
+      yield;
+    }
     // An emperor's statue, one of many their forebears pulled down. They like to camp by one.
     if (p.statue) this.ruin('toppled_statue', 'fallen', p.statue.x, p.statue.z, p.statue.facing);
+    yield;
     this.furnish();
+    yield;
     this.settle();
   }
 
@@ -77,6 +86,7 @@ export class HarganVillage extends Village {
     this.draw('rag', rag, oldStandard);
     standards.forEach((s, i) => this.draw(`standard ${i}`, s, b => standard(b, 0, 0, s.h, BANNERS[s.hue])));
     this.draw('blanket', blanket, traderPlace);
+    this.spread(blanket);
     this.draw('rack', rack, b => peltRack(b, 0, -0.8));
     this.draw('line', line, horseLine);
     for (const t of trades) {

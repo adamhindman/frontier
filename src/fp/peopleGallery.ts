@@ -1,6 +1,6 @@
 // Draws the nations and their houses for people.html: one live picture to look
 // round, then stills. URL parameters: ?view=people|all|aurenni|…, style=both|chief|people, act=walk,
-// hour=23, turn=0.6 and tilt=0.2 (radians), zoom=0.5.
+// hour=23, turn=0.6 and tilt=0.2 (radians), zoom=0.5, aim=0.7 (look that many metres higher, at faces).
 
 import * as THREE from 'three';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
@@ -37,8 +37,8 @@ scene.add(grass, water);
 const pair = (nation: NationId): Look[] => {
   const i = NATION_IDS.indexOf(nation);
   return [
-    { nation, woman: false, skin: SKINS[[3, 1, 4, 2][i]], hair: HAIRS[[0, 3, 1, 2][i]], dye: 0, height: 1, breadth: 1.04 },
-    { nation, woman: true, skin: SKINS[[1, 4, 2, 5][i]], hair: HAIRS[[2, 0, 3, 0][i]], dye: 1, height: 0.95, breadth: 0.98 },
+    { nation, woman: false, skin: SKINS[[3, 1, 4, 2][i]], hair: HAIRS[[0, 3, 1, 2][i]], dye: 0, style: 0.15, height: 1, breadth: 1.04 },
+    { nation, woman: true, skin: SKINS[[1, 4, 2, 5][i]], hair: HAIRS[[2, 0, 3, 0][i]], dye: 1, style: 0.75, height: 0.95, breadth: 0.98 },
   ];
 };
 
@@ -174,6 +174,9 @@ function still(box: string, height: number, looks: Look[], gap: number, outline:
 still('outlines', 330, NATION_IDS.flatMap(pair), 1.1, true);
 const rand = randomFrom('crowd');
 still('crowd', 300, NATION_IDS.flatMap(n => [false, true, false, true].map(woman => lookFor(n, woman, rand))), 0.82, false);
+// Every way a Hargan dresses their head and face: nine men, then three women.
+const styled = (woman: boolean, style: number, k: number): Look => ({ ...lookFor('hargan', woman, randomFrom(`styles${k}`)), style, dye: k % 3 });
+still('hargans', 300, [...Array.from({ length: 9 }, (_, k) => styled(false, k / 9 + 0.05, k)), ...[0.1, 0.45, 0.8].map((s, k) => styled(true, s, k))], 0.82, false);
 
 // ── Running ───────────────────────────────────────────────────────────────────
 
@@ -184,7 +187,7 @@ open(params.get('view') ?? 'people');
 turn = Number(params.get('turn') ?? turn); tilt = Number(params.get('tilt') ?? tilt); zoom = Number(params.get('zoom') ?? zoom);
 buttons('views', [['people', 'people'], ['all', 'all houses'], ...NATION_IDS.map((n): [string, string] => [n, NATIONS[n].name])], () => shown, open);
 buttons('styles', Object.entries(STYLES), () => style, key => { style = key as Style; open(shown); });
-buttons('acts', ACTS.map((a): [string, string] => [a, a]), () => act, key => { act = key as Act; });
+buttons('acts', [...ACTS, 'hurt'].map((a): [string, string] => [a, a]), () => act, key => { act = key as Act; });
 buttons('hours', [['10.5', 'morning'], ['17.6', 'evening'], ['23', 'night']], () => String(hour), key => { hour = Number(key); });
 
 const canvas = renderer.domElement, ray = new THREE.Raycaster();
@@ -200,12 +203,13 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.001), 0.2, 2.5); }, { passive: false });
 
-const head = new THREE.Vector3(), target = new THREE.Vector3();
+const head = new THREE.Vector3(), target = new THREE.Vector3(), aimed = new THREE.Vector3();
+const aim = Number(params.get('aim') ?? 0); // metres above the middle of the view to look at
 let last = performance.now(), time = 0;
 const tick = (now: number) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now; time += dt;
-  const away = view.away * zoom, middle = view.middle;
+  const away = view.away * zoom, middle = aimed.copy(view.middle).setY(view.middle.y + aim);
   camera.position.set(middle.x + Math.sin(turn) * Math.cos(tilt) * away, Math.max(0.3, middle.y + Math.sin(tilt) * away), middle.z + Math.cos(turn) * Math.cos(tilt) * away);
   camera.lookAt(middle);
   camera.updateMatrixWorld();

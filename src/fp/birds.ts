@@ -143,11 +143,15 @@ export class Flocks {
 
   constructor(private terrain: BirdTerrain, private seed: string) {}
 
-  clear() { this.live.clear(); }
+  private empty = new Set<string>(); // cells near you with no flock, so as not to look again every frame
+  private winter = false;
+
+  clear() { this.live.clear(); this.empty.clear(); }
 
   // Brings flocks near (px, pz) to life, drops far ones and moves them on by dt
   // seconds. Positions are metres; m metres to a tile, vs the vertical scale.
   update(dt: number, px: number, pz: number, m: number, vs: number, winter = false) {
+    if (winter !== this.winter) { this.empty.clear(); this.winter = winter; }
     const near = new Set<string>();
     for (const [name, k] of Object.entries(BIRDS)) {
       const span = Math.ceil(k.live / m / k.cell), pcx = Math.floor(px / m / k.cell), pcy = Math.floor(pz / m / k.cell);
@@ -156,12 +160,14 @@ export class Flocks {
         if (Math.hypot(mx, mz) > k.live) continue;
         const key = `${name}:${cx},${cy}`;
         near.add(key);
-        if (this.live.has(key)) continue;
+        if (this.live.has(key) || this.empty.has(key)) continue;
         const plan = flockIn(this.terrain, this.seed, name, cx, cy, winter);
         if (plan) this.live.set(key, this.wake(plan, m, vs));
+        else this.empty.add(key);
       }
     }
     for (const key of this.live.keys()) if (!near.has(key)) this.live.delete(key);
+    for (const key of this.empty) if (!near.has(key)) this.empty.delete(key);
     dt = Math.min(dt, 0.1);
     if (dt > 0) for (const flock of this.live.values()) this.step(flock, dt, px, pz, m, vs);
   }

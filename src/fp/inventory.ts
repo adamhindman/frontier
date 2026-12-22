@@ -8,13 +8,15 @@ export const ITEMS = {
   meat: { name: 'Meat', note: 'Raw, from what you’ve hunted.' },
   cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire.' },
   pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up. Sit down in camp to make something of them.' },
-  hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.' },
-  boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.' },
-  trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.' },
+  hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.', worn: true },
+  boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.', worn: true },
+  trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },
   bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all.' },
-  coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.' },
+  coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.', worn: true },
 } as const;
 export type Item = keyof typeof ITEMS;
+// Clothes: you wear one of each you have, and carry any others.
+const isWorn = (item: Item) => 'worn' in ITEMS[item];
 
 export type InventorySave = Partial<Record<Item, number>>;
 export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 999 /* plenty, for now */, cooked: 6 };
@@ -37,9 +39,16 @@ export class Inventory {
     return true;
   }
 
-  // Everything you have some of, in the order of ITEMS.
-  get contents(): { item: Item; name: string; note: string; count: number }[] {
-    return (Object.keys(ITEMS) as Item[]).filter(i => this.has(i)).map(item => ({ item, ...ITEMS[item], count: this.count(item) }));
+  // The clothes you have on: one of each kind you have, in the order of ITEMS.
+  get worn(): { item: Item; name: string }[] {
+    return (Object.keys(ITEMS) as Item[]).filter(i => isWorn(i) && this.has(i)).map(item => ({ item, name: ITEMS[item].name }));
+  }
+
+  // What you carry, in the order of ITEMS: everything you have some of, less what you're wearing.
+  get contents(): { item: Item; name: string; count: number }[] {
+    return (Object.keys(ITEMS) as Item[])
+      .map(item => ({ item, name: ITEMS[item].name, count: this.count(item) - (isWorn(item) && this.has(item) ? 1 : 0) }))
+      .filter(({ count }) => count > 0);
   }
 
   toSave(): InventorySave { return { ...this.counts }; }

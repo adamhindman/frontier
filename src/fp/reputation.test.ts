@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { Item } from './inventory';
+import { Relations } from './relations';
+import { GIFT_REGARD, GIFT_WORTH, OFFENCE, SHUNNED, aloof, bedOffered, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival } from './reputation';
+import { WORTH, asking, payment } from './trade';
+
+const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
+const rand = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const chief = { nation: 'hargan' as const, woman: true };
+
+describe('what regard does to prices', () => {
+  it('asks a stranger a quarter over, a friend only what things are worth, and an enemy twice', () => {
+    expect(markup(0)).toBeCloseTo(1.25);
+    expect(markup(1)).toBeCloseTo(1);
+    expect(markup(-1)).toBeCloseTo(2);
+  });
+
+  it('only ever asks more the less you’re liked', () => {
+    for (let r = -1; r < 1; r += 0.05) expect(markup(r + 0.05)).toBeLessThan(markup(r));
+  });
+
+  it('asks fewer pelts of a friend for the same coat', () => {
+    const plenty = pack({ pelts: 40 }), count = (r: number) => payment('coat', 1, plenty, markup(r))![0].count;
+    expect(count(1)).toBe(10);
+    expect(count(0)).toBe(13);
+    expect(count(SHUNNED + 0.01)).toBeGreaterThan(13);
+    expect(asking('coat', 1, markup(-1))).toBe(20);
+  });
+});
+
+describe('a gift to a chief', () => {
+  it('is pelts if you have them, worth what a gift should be', () => {
+    expect(gift(pack({ pelts: 10, meat: 4 }))).toEqual([{ item: 'pelts', count: GIFT_WORTH }]);
+  });
+
+  it('is made up of other things if you’ve no pelts, but never cartridges', () => {
+    const give = gift(pack({ meat: 3, cooked: 4, cartridges: 999 }))!;
+    expect(give.some(p => p.item === 'cartridges')).toBe(false);
+    expect(give.reduce((sum, p) => sum + WORTH[p.item]! * p.count, 0)).toBeGreaterThanOrEqual(GIFT_WORTH - 1e-9);
+    expect(gift(pack({ meat: 1, cartridges: 999 }))).toBeNull();
+  });
+
+  it('wins less regard each time in the same village', () => {
+    expect(giftRegard(0)).toBe(GIFT_REGARD);
+    expect(giftRegard(1)).toBe(GIFT_REGARD / 2);
+    expect(giftRegard(3)).toBeLessThan(giftRegard(2));
+  });
+
+  it('makes you a guest there, unless their people distrust you', () => {
+    expect(isGuest(false, 0.5)).toBe(false);
+    expect(isGuest(true, 0)).toBe(true);
+    expect(isGuest(true, -0.05)).toBe(true);
+    expect(isGuest(true, -0.2)).toBe(false);
+    for (let r = -1; r <= 1; r += 0.05) expect(isGuest(true, r)).toBe(!standing(r).means.includes('nobody will take you in'));
+  });
+
+  it('is remembered by village, and saved', () => {
+    const r = new Relations();
+    r.gave('v1'); r.gave('v1');
+    const loaded = new Relations(JSON.parse(JSON.stringify(r.toSave())));
+    expect(loaded.gifts('v1')).toBe(2);
+    expect(loaded.gifts('v2')).toBe(0);
+    expect(new Relations({ regard: {}, errands: [] }).gifts('v1')).toBe(0); // saved before there were gifts
+  });
+});
+
+describe('standing', () => {
+  it('is named from Hated to Honoured, a stranger to begin with', () => {
+    expect(standing(-1).name).toBe('Hated');
+    expect(standing(0).name).toBe('A stranger');
+    expect(standing(1).name).toBe('Honoured');
+    expect(standing(0.1).name).toBe('Welcome');
+  });
+
+  it('says traders won’t deal with you exactly when they won’t', () => {
+    for (let r = -1; r <= 1; r += 0.01) expect(standing(r).means.includes('won’t deal')).toBe(r < SHUNNED);
+  });
+
+  it('one wounding leaves a stranger shunned, and a gift lifts a stranger to welcome', () => {
+    expect(standing(OFFENCE.wounding).name).toBe('Shunned');
+    expect(standing(GIFT_REGARD).name).toBe('Welcome');
+  });
+
+  it('is told on arrival: how you’re received, then where you stand', () => {
+    const [received, stands] = arrival('Hargan', -0.2, rand);
+    expect(received.length).toBeGreaterThan(10);
+    expect(stands).toBe('Your standing with the Hargan: Distrusted. They’re wary of you, their traders ask more of you, and nobody will take you in.');
+  });
+});
+
+describe('offences', () => {
+  it('cost a little for a shot nearby, much for hitting someone, and a wounding leaves a stranger shunned', () => {
+    expect(OFFENCE.gunfire).toBeGreaterThan(OFFENCE.nearMiss);
+    expect(OFFENCE.nearMiss).toBeGreaterThan(OFFENCE.wounding);
+    const r = new Relations();
+    r.changeRegard('brennoi', OFFENCE.wounding);
+    expect(r.regard('brennoi')).toBeLessThan(SHUNNED);
+  });
+
+  it('take a dozen shots near a village to undo one gift', () => {
+    expect(GIFT_REGARD / -OFFENCE.gunfire).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('what people do', () => {
+  it('a chief without a gift says nothing, and how to give one is told', () => {
+    const { lines } = aloof(chief, rand);
+    expect(lines[0]).toMatch(/^She .*“_[^”]+_[.?!]”$/);
+    expect(lines[1]).toBe('G offers the chief a gift.');
+    expect(aloof({ ...chief, fluency: 1 }, rand).lines[0]).toMatch(/gift/);
+  });
+
+  it('tells what you gave the chief', () => {
+    expect(presented(chief, [{ item: 'pelts', count: 2 }], 0, false, rand).lines[0]).toMatch(/^You hold out two pelts\. She takes them, turns them over in her hands, and nods: “.+”$/);
+    expect(presented(chief, [{ item: 'hat', count: 1 }], 0, false, rand).lines[0]).toMatch(/^You hold out your spare fur hat\. She takes it, turns it over/);
+    expect(presented({ ...chief, woman: false }, [{ item: 'pelts', count: 2 }], 0, true, rand)).toEqual({ lines: ['You hold out two pelts. He has them taken from you without a word or a look.'] });
+  });
+
+  it('says who feeds you, offers a bed, shuns, cries out and shrinks', () => {
+    expect(fed(chief, rand).lines[0]).toMatch(/^She /);
+    expect(bedOffered(chief, rand).lines[1]).toBe('Click her again to stay the night.');
+    expect(shunning({ ...chief, woman: false }, rand).lines[0]).toMatch(/^He spreads his hands over the goods/);
+    expect(struck(chief)).toEqual(['She cries out and falls, clutching her side. Everywhere, people stop and stare at you.']);
+    expect(missed(chief, rand).lines[0]).toMatch(/^The ball cracks past\. She ducks/);
+    expect(shrinks({ ...chief, woman: false })).toEqual(['He clutches his wound and turns his face from you.']);
+  });
+});

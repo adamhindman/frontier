@@ -25,9 +25,12 @@ const WEATHER_TYPES: WeatherType[] = ['clear', 'overcast', 'rain', 'thunderstorm
 
 // Transition matrices per season — each row sums to 1.
 // Order: clear, overcast, rain, thunderstorm, blizzard, fog
-// Fair weather is the rule: about half of daylight is clear in spring and
-// summer, a third in fall and a fifth in winter. Fog is rare (about 3%), since
-// it's hard to find your way in. Check with a run over many seeds after changing.
+// Each month of the year uses one of these (MONTH_TRANSITIONS). Fair weather
+// is the rule: about half of daylight is clear in early and mid spring, nearly
+// three quarters in late spring, nearly four fifths in summer, a third in fall
+// and a fifth in winter. Fog is rare (about 3%, and less in late spring and
+// summer), since it's hard to find your way in. Check with a run over many
+// seeds after changing.
 type TransitionTable = Record<WeatherType, number[]>;
 
 const TRANSITIONS_SPRING: TransitionTable = {
@@ -39,13 +42,24 @@ const TRANSITIONS_SPRING: TransitionTable = {
   fog:          [0.65, 0.20, 0.12, 0.03, 0.00, 0.00],
 };
 
+// Late spring is set fair, though a late cold snap can still bring snow.
+const TRANSITIONS_LATE_SPRING: TransitionTable = {
+  clear:        [0.62, 0.16, 0.09, 0.06, 0.01, 0.06],
+  overcast:     [0.56, 0.16, 0.17, 0.07, 0.01, 0.03],
+  rain:         [0.54, 0.23, 0.12, 0.08, 0.01, 0.02],
+  thunderstorm: [0.60, 0.21, 0.11, 0.06, 0.00, 0.02],
+  blizzard:     [0.45, 0.30, 0.10, 0.02, 0.10, 0.03],
+  fog:          [0.80, 0.13, 0.05, 0.02, 0.00, 0.00],
+};
+
+// Summer is mostly fair, with now and then a storm that soon blows over.
 const TRANSITIONS_SUMMER: TransitionTable = {
-  clear:        [0.42, 0.20, 0.10, 0.15, 0.00, 0.13],
-  overcast:     [0.38, 0.20, 0.19, 0.19, 0.00, 0.04],
-  rain:         [0.36, 0.27, 0.16, 0.18, 0.00, 0.03],
-  thunderstorm: [0.40, 0.26, 0.20, 0.12, 0.00, 0.02],
-  blizzard:     [0.40, 0.30, 0.18, 0.12, 0.00, 0.00], // resolveWeatherForTemp converts to rain
-  fog:          [0.68, 0.18, 0.10, 0.04, 0.00, 0.00],
+  clear:        [0.68, 0.12, 0.06, 0.09, 0.00, 0.05],
+  overcast:     [0.62, 0.13, 0.11, 0.11, 0.00, 0.03],
+  rain:         [0.60, 0.19, 0.09, 0.10, 0.00, 0.02],
+  thunderstorm: [0.68, 0.16, 0.09, 0.06, 0.00, 0.01],
+  blizzard:     [0.60, 0.20, 0.12, 0.08, 0.00, 0.00], // resolveWeatherForTemp converts to rain
+  fog:          [0.82, 0.11, 0.05, 0.02, 0.00, 0.00],
 };
 
 const TRANSITIONS_FALL: TransitionTable = {
@@ -72,11 +86,12 @@ const HOURS: Record<WeatherType, [number, number]> = {
   clear: [6, 18], overcast: [3, 12], rain: [3, 12], thunderstorm: [3, 10], blizzard: [4, 16], fog: [2, 5],
 };
 
-const SEASON_TRANSITIONS = [
-  TRANSITIONS_SPRING,
-  TRANSITIONS_SUMMER,
-  TRANSITIONS_FALL,
-  TRANSITIONS_WINTER,
+// Each month's table, early spring to late winter.
+const MONTH_TRANSITIONS = [
+  TRANSITIONS_SPRING, TRANSITIONS_SPRING, TRANSITIONS_LATE_SPRING,
+  TRANSITIONS_SUMMER, TRANSITIONS_SUMMER, TRANSITIONS_SUMMER,
+  TRANSITIONS_FALL, TRANSITIONS_FALL, TRANSITIONS_FALL,
+  TRANSITIONS_WINTER, TRANSITIONS_WINTER, TRANSITIONS_WINTER,
 ];
 
 const DAYS_PER_MONTH  = 5;
@@ -104,8 +119,8 @@ export function seasonTemp(daysTraveled: number): number {
   return at(from) + (at(to) - at(from)) * along;
 }
 
-function seasonIndex(daysTraveled: number): number {
-  return Math.floor((daysTraveled % DAYS_PER_YEAR) / DAYS_PER_SEASON);
+function transitionsAt(daysTraveled: number): TransitionTable {
+  return MONTH_TRANSITIONS[Math.floor((daysTraveled % DAYS_PER_YEAR) / DAYS_PER_MONTH)];
 }
 
 export function getSeasonLabel(daysTraveled: number): string {
@@ -188,7 +203,7 @@ export function createWeatherSystem(weatherSeed: number) {
   let lastType: WeatherType = 'clear';
 
   function generateNext() {
-    const transitions = SEASON_TRANSITIONS[seasonIndex(generatedUpToDays)];
+    const transitions = transitionsAt(generatedUpToDays);
     const type: WeatherType = events.length === 0
       ? 'clear'
       : pickTransition(transitions[lastType], rng());

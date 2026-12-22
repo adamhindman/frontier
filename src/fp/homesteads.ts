@@ -25,6 +25,10 @@ const fading = (x: number, z: number) => soft(REACH - Math.max(Math.abs(x), Math
 export class AurenniHomestead extends Village {
   constructor(material: THREE.Material, families: Families) {
     super(material, 'aurenni');
+    this.begin(this.build(families));
+  }
+
+  private *build(families: Families) {
     this.turf(-REACH, -REACH, REACH, REACH, 0.03, 0.5, (x, z) => {
       const rough = uneven(x, z), yard = 1 - soft(Math.hypot(x + 0.5, (z - 2.5) * 0.9) + rough, 2.5, 6.5), well = 1 - soft(Math.hypot(x - 4.5, z - 7) + rough, 1.8, 3.4);
       return Math.max(yard * 0.85, well, 1 - soft(fromPath(x, z, TRACK) + rough * 0.4, 0.4, 1.4)) * fading(x, z);
@@ -32,6 +36,7 @@ export class AurenniHomestead extends Village {
     const first = [-5.5, -5, 0.5, false] as const, home = buildHumbleHome('aurenni', { seed: 'lone', tallest: 6.2, column: false });
     this.house(home, ...first);
     this.ruin('well', 'old', 4.5, 7, 0.4);
+    yield;
 
     const b = new Builder('aurenni-homestead');
     // What's left of a gateway, the track going through it.
@@ -49,6 +54,7 @@ export class AurenniHomestead extends Village {
     }
     if (families === 2) vines(b, 12.5, 7, 2, 4);
     this.put(b.build(), 0, 0, 0);
+    yield;
 
     // Three generations of one family.
     this.sitOutside(home, ...first, { woman: true, dye: 0 });
@@ -57,6 +63,7 @@ export class AurenniHomestead extends Village {
     for (let i = 0; i < 2; i++) this.add('a child', -1 - i, 4, 0, 'walk', { child: true, woman: i === 1, route: [{ x: 0.2, z: 3 + i * 0.5 }, { x: -5, z: 6.5 + i * 0.5 }, { x: -2, z: 11 - i * 0.6, wait: 1 + i }, { x: 1.6, z: 9.8 - i * 0.6 }] });
     for (let i = 0; i < 3; i++) this.beast('goat', -16 + i * 1.7, -0.2 + i * 1.1, this.rand() * 6);
     if (families === 1) return;
+    yield;
 
     // And another across the yard.
     const second = [8.5, -1.5, -1.2, true] as const, other = buildHumbleHome('aurenni', { seed: 'lone2', tallest: 4, tiles: 0.1, garden: false, face: false, cloth: ['#4d6b62', '#d8c9a8', '#b98a54'] });
@@ -74,6 +81,10 @@ const ROUND = [{ x: 0, z: 15 }, { x: 13, z: 13 }, { x: 18, z: 1 }, { x: 12, z: -
 export class HarganHomestead extends Village {
   constructor(material: THREE.Material, families: Families) {
     super(material, 'hargan');
+    this.begin(this.build(families));
+  }
+
+  private *build(families: Families) {
     this.turf(-REACH, -REACH, REACH, REACH, 0.03, 0.5, (x, z) => {
       const rough = uneven(x, z), fires = 1 - soft(Math.hypot((x - (families - 1.5) * 1.5) * 0.8, z - 1.5) + rough, 1.8, 5);
       const round = 1 - soft(fromPath(x, z, ROUND, true) + rough * 0.4, 0.3, 1.2), line = 1 - soft(Math.hypot(Math.max(0, Math.abs(x + 10) - 2.5), z - 7.8) + rough, 0.8, 2.6);
@@ -82,10 +93,12 @@ export class HarganHomestead extends Village {
     });
     const first = [-5.5, -3, 0.55, true] as const, home = buildHumbleHome('hargan', { seed: 'lone', felt: ['#a59a82', '#8f7a60', '#b0a58d', '#8b8c88'], cloth: ['#c08a3a', '#e2d7bd', '#3c5878'] });
     this.house(home, ...first);
+    yield;
     const b = new Builder('hargan-homestead');
     hitchingLine(b, -13.2, -6.8, 9);
     if (families === 2) feltLine(b, 14, 8, ['#8e3b2c', '#3c5878']);
     this.put(b.build(), 0, 0, 0);
+    yield;
 
     this.sitOutside(home, ...first, { dye: 2 });
     this.add('the mother', -2, 1.85, Math.PI, 'work', { woman: true });
@@ -95,6 +108,7 @@ export class HarganHomestead extends Village {
     this.ride(ROUND, -10, 14, 2.8, { child: true, woman: true, size: 0.72, saddle: '#3c5878' });
     for (const [x, z, facing, size] of [[6, -20, 1.1, 1], [8, -18.4, 1.5, 0.6]]) this.beast('horse', x, z, facing, { size });
     if (families === 1) return;
+    yield;
 
     const second = [6.5, -3, -0.55, false] as const, other = buildHumbleHome('hargan', { seed: 'lone2', felt: ['#8b8c88', '#7f807c', '#989993', '#73746f'], cloth: ['#8e3b2c', '#d8cdb4', '#4d6b62'] });
     this.house(other, ...second);
@@ -110,6 +124,10 @@ const LANDING = [{ x: 0.4, z: 13 }, { x: 1.2, z: 22 }, { x: -1, z: 36 }];
 export class LethmariHomestead extends Waterside {
   constructor(material: THREE.Material, families: Families) {
     super(material, 'lethmari', { z: -62, rx: 112, rz: 71 });
+    this.begin(this.build(families));
+  }
+
+  private *build(families: Families) {
     const b = new Builder('lethmari-homestead');
     // The jetty starts from a stone the ancients tied their own boats to.
     this.walkway(b, [[0.4, 12.6], [0, 3], [-0.2, -5]], 1.7, 1, 1, true);
@@ -125,6 +143,7 @@ export class LethmariHomestead extends Waterside {
     stack(b, { x: -2.4, z: 12.4, w: 1.5, d: 1.5, y0: -0.4, y1: 0.95, stone: 1.5 });
     b.drum(-2.4, 0.95, 12.4, 0.42, 0.38, 0.75, OLD_PALE, 14).drum(-2.4, 1.7, 12.4, 0.55, 0.5, 0.25, OLD_PALE, 14).wall(-2.4, 12.4, 1.5, 1.5, 1.9);
     fallenStones(b, -4.2, 12.2, 7, 1.1, 1.2);
+    yield;
     for (const [x, z, s] of [[-12, 15.5, 1.4], [15, 18, 1.2]]) {
       b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => b.addColored(treeShape('willow').scale(s, s, s)));
       b.solid.push({ x, z, w: 0.9 * s, d: 0.9 * s, y0: 0, y1: 4 });
@@ -133,12 +152,14 @@ export class LethmariHomestead extends Waterside {
     const second = [3.95, 1.2, -Math.PI / 2 - 0.05, false] as const, other = buildHumbleHome('lethmari', { seed: 'lone2', paint: ['#d9a441', '#8f4a5c'], reed: ['#a39a86', '#968d78', '#b0a792', '#877e6a'], steep: 1.5, net: false });
     this.house(home, ...first);
     if (families === 2) this.house(other, ...second);
+    yield;
     for (const [x, z, spread, many] of [[-11, 7, 4, 110], [11, 8, 4, 110], [4.5, 9.5, 2, 30]]) this.reeds(b, x, z, spread, many);
     this.country((x, z) => {
       const rough = uneven(x, z);
       return Math.max(1 - soft(fromPath(x, z, LANDING) + rough * 0.4, 0.5, 1.6), 1 - soft(Math.hypot(x - 1.5, z - 14) + rough, 1.5, 4)) * 0.9;
     });
     this.put(b.build(), 0, 0, 0, false, 0);
+    yield;
 
     this.sitOutside(home, ...first, { dye: 2 });
     this.add('the mother', 1.4, -5.9, Math.PI, 'work', { woman: true });
@@ -160,6 +181,10 @@ const RIDE = [{ x: 0.5, z: 3 }, { x: 1, z: 12 }, { x: -1.5, z: 22 }, { x: 1.5, z
 export class BrennoiHomestead extends Woodland {
   constructor(material: THREE.Material, families: Families) {
     super(material, 'brennoi');
+    this.begin(this.build(families));
+  }
+
+  private *build(families: Families) {
     const out = 46, MOUND = { x: -12, z: 8 }, two = families === 2;
     const near = (x: number, z: number, px: number, pz: number, r: number) => Math.hypot(x - px, z - pz) < r;
     this.turf(-out - 8, -out - 8, out + 8, out + 8, 0.03, 0.5, (x, z) => {
@@ -170,6 +195,7 @@ export class BrennoiHomestead extends Woodland {
     const first = [-5.5, -5, 0.6, false] as const, home = buildHumbleHome('brennoi', { seed: 'lone', army: 'riders', bloom: '#e8b14a', hives: false });
     const second = [7, -4.5, -0.75, true] as const, other = buildHumbleHome('brennoi', { seed: 'lone2', turf: ['#6f7f3c', '#7d8a45', '#647538'], bloom: '#e8e4d6', hives: false });
     this.house(home, ...first);
+    yield;
     const b = new Builder('brennoi-homestead'), hives: [number, number][] = [[10.5, 5.5], [12, 4.5], [13.4, 5.8], [11.8, 7.2]];
     hearth(b, 0.6, 1.8);
     for (const [x, z] of hives) logHive(b, x, z);
@@ -187,11 +213,13 @@ export class BrennoiHomestead extends Woodland {
     b.drum(3.8, 0, 2.6, 0.36, 0.33, 0.5, '#755a3e', 9).drum(3.8, 0.5, 2.6, 0.12, 0.12, 0.4, '#c69a63', 7).wall(3.8, 2.6, 0.6, 0.6, 0.8);
     for (let i = 0; i < 9; i++) b.posed([4.7 + b.random(-0.4, 0.5), 0.08, 2.8 + b.random(-0.6, 0.6)], [Math.PI / 2, 0, i], () => b.drum(0, -0.22, 0, 0.1, 0.1, 0.44, i % 2 ? '#c69a63' : '#8b6a48', 5));
     if (two) charcoalMound(b, MOUND.x, MOUND.z, 1.8);
+    yield;
     this.wood(out, (x, z) => near(x, z, 0, 2, 10.5) || near(x, z, first[0], first[1], 6.2) || near(x, z, second[0], second[1], two ? 6.2 : 3) || near(x, z, 12, 5.8, 4.5)
       || near(x, z, -11.5, 1.5, 6) || (two && near(x, z, MOUND.x, MOUND.z, 5)) || near(x, z, -5, 15.5, 3.2) || near(x, z, 5.4, 14.8, 3.2) || fromPath(x, z, RIDE) < 2.6);
     this.thicket(() => out - 5, (x, z) => fromPath(x, z, RIDE) < 3.5);
     this.put(b.build(), 0, 0, 0);
     this.hum(hives.map(([x, z]): Point => [x, 0.6, z + 0.3]), 7);
+    yield;
 
     this.sitOutside(home, ...first, { woman: true, dye: 1 });
     this.add('the mother', 0.6, 0.55, 0, 'work', { woman: true });
@@ -201,6 +229,7 @@ export class BrennoiHomestead extends Woodland {
     this.add('a child', -3, 6, 0, 'walk', { child: true, route: [{ x: -2.6, z: 5 }, { x: 3.4, z: 8.5 }, { x: 0.5, z: 12.5, wait: 2 }, { x: -1.8, z: 8 }] });
     this.beast('doe', 5.6, 11.4, -0.8);
     if (!two) return;
+    yield;
 
     this.house(other, ...second);
     this.sitOutside(other, ...second, { dye: 2 });

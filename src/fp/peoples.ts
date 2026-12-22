@@ -45,14 +45,15 @@ export const HAIRS = ['#1d1815', '#33241a', '#573820', '#8a5a2c', '#b98d4e', '#9
 // Those you'd go to see, told by what they wear or carry.
 export type Role = 'chief' | 'trader' | 'hunter' | 'keeper';
 
-// What one person looks like. dye picks among their nation's colours. A pole is
-// for pushing a boat along, and a rod for fishing.
-export interface Look { nation: NationId; woman: boolean; skin: string; hair: string; dye: number; height: number; breadth: number; role?: Role; child?: boolean; holds?: 'pole' | 'rod' }
+// What one person looks like. dye picks among their nation's colours, and style
+// (0 to 1) among the ways it dresses its head and face, where it has more than
+// one. A pole is for pushing a boat along, and a rod for fishing.
+export interface Look { nation: NationId; woman: boolean; skin: string; hair: string; dye: number; style: number; height: number; breadth: number; role?: Role; child?: boolean; holds?: 'pole' | 'rod' }
 
 export function lookFor(nation: NationId, woman: boolean, rand: () => number): Look {
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
   return {
     nation, woman, skin: pick(SKINS), hair: pick(HAIRS), dye: Math.floor(rand() * 3),
-    height: (woman ? 0.94 : 1) * (0.95 + rand() * 0.1), breadth: 0.94 + rand() * 0.16,
+    height: (woman ? 0.94 : 1) * (0.95 + rand() * 0.1), breadth: 0.94 + rand() * 0.16, style: rand(),
   };
 }

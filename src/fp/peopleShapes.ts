@@ -1,4 +1,4 @@
-// What people look like: one simple body, with no face but a nose, dressed as
+// What people look like: one simple body, with a simple face (nose, eyes, brows and mouth), dressed as
 // each nation in peoples.ts dresses. Metres, feet at the origin, facing +z, so
 // their left is +x. Each piece is tagged with the joint it moves with
 // (peopleMotion.ts), and peopleModels.ts hangs them on a skeleton. Skirts,
@@ -28,7 +28,8 @@ export const SKELETON: Record<Joint, { at: Point; from: Joint | null }> = {
   cape:   { at: [0, 1.42, -0.08], from: 'spine' },
 };
 
-const GOLD = '#c9a13e', SILVER = '#c3c7ca', LEATHER = '#5f4129', BOOT = '#3b2a1e', WOOD = '#8a6238';
+const GOLD = '#c9a13e', SILVER = '#c3c7ca', LEATHER = '#5f4129', BOOT = '#3b2a1e', WOOD = '#8a6238', EYE = '#241a16';
+const LIPS = new THREE.Color('#2e1512');
 export const GLASS = ['#e2553f', '#f1c84c', '#39a6a3', '#f3ead2', '#7a4fa0']; // the Lethmari's beads
 const SIDES = [['L', 1], ['R', -1]] as const;
 
@@ -65,8 +66,9 @@ function beads(b: Builder, low: number, colors: string[], size = 0.013, count = 
   }
 }
 
-const ring = (b: Builder, x: number, y: number, z: number, r: number, thick: number, hex: string, flat = true) =>
-  b.add(new THREE.TorusGeometry(r, thick, 4, 12).rotateX(flat ? Math.PI / 2 : 0).translate(x, y, z), hex, 0.05);
+// A ring, lying flat or facing forward. tilt leans it, left side up.
+const ring = (b: Builder, x: number, y: number, z: number, r: number, thick: number, hex: string, flat = true, tilt = 0) =>
+  b.add(new THREE.TorusGeometry(r, thick, 4, 12).rotateX(flat ? Math.PI / 2 : 0).rotateZ(tilt).translate(x, y, z), hex, 0.05);
 
 // A plait of hair hanging through points.
 function plait(b: Builder, points: Point[], r: number, hex: string, tie: string) {
@@ -95,6 +97,27 @@ function body(b: Builder, look: Look, bodice: string, sleeves: Sleeves, legs: Le
   b.rock(0, 1.585, 0.05, 0.07, 0.07, 0.075, skin, 0, 1); // the jaw
   b.add(new THREE.ConeGeometry(0.021, 0.06, 4).translate(0, 1.64, 0.135), skin, 0.04); // and nose
   for (const s of [1, -1]) b.rock(s * 0.103, 1.635, 0.005, 0.014, 0.03, 0.02, skin, 0, 0);
+  // Eyes: dark and narrow, with no whites, which would make them stare, and a brow over each.
+  for (const s of [1, -1]) {
+    b.rock(s * 0.036, 1.662, 0.118, 0.012, 0.0055, 0.008, EYE, 0, 1);
+    b.rock(s * 0.038, 1.683, 0.115, 0.022, 0.0055, 0.01, look.hair, 0, 1);
+  }
+  // A mouth, drawn: thin lines flat on the face, curving up a little at the ends
+  // and thinning towards them. Anything with depth catches the light and looks like lips.
+  const onFace = (x: number) => 0.05 + 0.0765 * Math.sqrt(1 - (x / 0.07) ** 2); // just in front of the jaw
+  const drawLine = (half: number, y0: number, rise: number, thick: number, darken: number) => {
+    const strip: number[] = [], y = (x: number) => y0 + rise * (x / half) ** 2, t = (x: number) => thick * (1 - 0.4 * (x / half) ** 2);
+    for (let i = 0; i < 8; i++) {
+      const [x0, x1] = [i, i + 1].map(k => (k / 8 * 2 - 1) * half);
+      const a = [x0, y(x0) - t(x0), onFace(x0)], b2 = [x1, y(x1) - t(x1), onFace(x1)], c = [x0, y(x0) + t(x0), onFace(x0)], d = [x1, y(x1) + t(x1), onFace(x1)];
+      strip.push(...a, ...b2, ...c, ...c, ...b2, ...d);
+    }
+    const drawn = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+    drawn.computeVertexNormals();
+    b.add(drawn, `#${new THREE.Color(skin).lerp(LIPS, darken).getHexString()}`, 0);
+  };
+  drawLine(0.034, 1.588, 0.0018, 0.002, 0.8); // between the lips
+  drawLine(0.013, 1.5785, 0.0012, 0.0014, 0.7); // under the lower lip
 
   for (const [side, s] of SIDES) {
     part(`arm${side}`);
@@ -156,49 +179,125 @@ const DRESS: Record<NationId, (b: Builder, look: Look) => void> = {
       b.rock(0, 1.68, -0.135, 0.055, 0.055, 0.045, look.hair, 0.05, 1);
       for (const s of [1, -1]) b.rock(s * 0.112, 1.585, 0.01, 0.011, 0.024, 0.011, GOLD, 0, 0);
     } else {
-      // A flat cap, and a beard in rows of curls.
+      // A flat cap, and a full beard: over the jaw and cheeks, down past the chin, and a moustache.
       if (look.child) return;
       b.drum(0, 1.74, -0.012, 0.122, 0.142, 0.06, '#3d2b2a', 16).drum(0, 1.725, -0.012, 0.122, 0.122, 0.025, red, 16);
-      b.rock(0, 1.535, 0.072, 0.07, 0.08, 0.05, look.hair, 0, 1);
-      for (let row = 0; row < 5; row++) {
-        const n = 6 - row, y = 1.575 - row * 0.034;
-        for (let i = 0; i < n; i++) {
-          const u = n === 1 ? 0 : i / (n - 1) * 2 - 1;
-          b.rock(u * (0.088 - row * 0.013), y + Math.abs(u) * 0.03, 0.125 - Math.abs(u) ** 2 * 0.055 - row * 0.004, 0.021, 0.021, 0.021, look.hair, 0, 0);
-        }
-      }
+      b.rock(0, 1.565, 0.06, 0.082, 0.07, 0.075, look.hair, 0.04, 1);
+      b.rock(0, 1.51, 0.085, 0.06, 0.06, 0.045, look.hair, 0.04, 1);
+      for (const s of [1, -1]) b.rock(s * 0.082, 1.605, 0.035, 0.026, 0.055, 0.055, look.hair, 0.04, 1);
+      b.rock(0, 1.6, 0.122, 0.042, 0.013, 0.018, look.hair, 0.02, 1);
     }
   },
 
-  // Riders: a short coat wrapped across, loose trousers in tall boots, a tall felt hat.
+  // Riders: a long robe wrapped across and tied with a wide sash, its hem and
+  // cuffs banded, and over it, for some, a sleeveless felt mantle, open down the
+  // front, its edges stitched in colour. Loose trousers, and shins bound in
+  // wraps. Each wears their hair bare (a tail, or for women two plaits strung
+  // with beads), or a riding hood, or a felt cap lined with fur and flapped over
+  // the ears; the men are clean-shaven, or plait their chin, or grow long
+  // sideburns.
   hargan(b, look) {
     const coat = ['#2f4f7d', '#b5702a', '#6d2f3c'][look.dye], trim = ['#e0b04a', '#2c3f58', '#d9c9a0'][look.dye], loose = ['#8c7a58', '#57513f', '#7a7468'][look.dye];
-    const felt = '#d8cdb4', long = look.woman ? 0.5 : 0.68;
-    body(b, look, coat, { hex: coat, fore: 0.056, cuff: trim }, { hex: loose, thigh: 0.102, shin: 0.096, shoe: '#6b3a22', boot: 0.34 });
+    const sash = ['#c9873a', '#3c5878', '#cdbb8e'][look.dye], felt = ['#bfb08e', '#9c8d70', '#c9bd9f'][look.dye], dark = '#2a2420';
+    const wrap = '#ad9f80', long = look.woman ? 0.22 : 0.36, w = look.woman ? 0.93 : 1;
+    const head = look.child ? 0 : Math.floor(look.style * 3), face = look.woman || look.child ? 0 : Math.floor(look.style * 9) % 3;
+    const mantle = head !== 1 && !look.child && Math.floor(look.style * 27) % 2 === 0;
+    body(b, look, coat, { hex: coat, fore: 0.058, cuff: trim }, { hex: loose, thigh: 0.1, shin: 0.058, shoe: '#6b3a22' });
+
+    // The robe's skirt, banded at the hem: a dark line, then a broad band.
     b.part = SKIRT;
-    cloth(b, [[1.04, 0.145, 0.112], [0.92, 0.212, 0.16], [long + 0.05, 0.24, 0.205]], coat, { sides: 18, pleat: 0.006 });
-    cloth(b, [[long + 0.05, 0.244, 0.209], [long, 0.254, 0.219]], trim, { sides: 18, pleat: 0.006 });
+    const at = (y: number): Row => { const t = (1.04 - y) / (1.04 - long); return [y, 0.148 + 0.087 * t ** 0.75, 0.114 + 0.09 * t ** 0.75]; };
+    const grow = (r: Row, by: number): Row => [r[0], r[1] + by, r[2] + by];
+    cloth(b, [at(1.04), at(0.92), at(0.7), at(long + 0.13)], coat, { sides: 20, pleat: 0.008 });
+    cloth(b, [grow(at(long + 0.13), 0.002), grow(at(long + 0.11), 0.002)], dark, { sides: 20, pleat: 0.008 });
+    cloth(b, [at(long + 0.11), at(long + 0.09)], coat, { sides: 20, pleat: 0.008 });
+    cloth(b, [grow(at(long + 0.09), 0.003), grow(at(long), 0.006)], trim, { sides: 20, pleat: 0.008 });
+    // The edge where one side crosses the other, from the neck to the hem.
+    strap(b, [[-0.12, 1.0, 0.11], [-0.136, 0.9, 0.122], [-0.146, 0.6, 0.15], [-0.15, long + 0.09, 0.162]], 0.035, trim);
     b.part = JOINT.spine;
-    // The edge where one side crosses the other, a belt and its silver plates.
     strap(b, [[0.06, 1.45, 0.075], [0.035, 1.38, 0.118], [-0.03, 1.26, 0.136], [-0.1, 1.12, 0.112], [-0.12, 1.03, 0.1]], 0.04, trim);
+    cloth(b, [[1.462, 0.078, 0.07, 0.012], [1.505, 0.07, 0.064, 0.012]], trim); // a standing collar
+    // The sash, knotted at the right hip, its ends hanging.
+    cloth(b, [[0.93, 0.18, 0.142], [0.96, 0.17, 0.134], [1.0, 0.161, 0.126], [1.07, 0.157, 0.123]], sash);
+    b.rock(-0.13, 0.99, 0.1, 0.035, 0.032, 0.025, sash, 0.1, 1);
     b.part = SKIRT;
-    strap(b, [[-0.12, 1.0, 0.108], [-0.135, 0.9, 0.13], [-0.16, long + 0.04, 0.162]], 0.04, trim);
-    b.part = JOINT.spine;
-    cloth(b, [[0.985, 0.156, 0.122], [1.045, 0.156, 0.122]], LEATHER);
-    for (const a of [0.9, 1.25, 1.57, 1.89, 2.24]) b.rock(Math.cos(a) * 0.16, 1.015, Math.sin(a) * 0.126, 0.018, 0.02, 0.01, SILVER, 0, 0);
-    ring(b, 0, 1.462, 0.012, 0.08, 0.011, SILVER);
-    hair(b, look);
-    // The hat, in one leaning peak, with a turned-up brim.
-    const peak = look.woman ? 0.3 : 0.25;
-    b.limb([[0, 1.715, -0.01], [0, 1.8, -0.014], [0, 1.74 + peak * 0.7, -0.03], [0, 1.74 + peak, -0.05]], [0.124, 0.112, 0.074, 0.05], felt, 12);
-    b.limb([[0, 1.705, -0.01], [0, 1.765, -0.012]], [0.128, 0.142], coat, 12, 0, { cap: 0 });
-    if (look.woman) {
-      b.rock(0, 1.57, -0.1, 0.075, 0.06, 0.06, look.hair, 0.04, 1); // hair rolled up at the neck, under ribbons
+    for (const k of [0, 1]) strap(b, [[-0.13 - k * 0.012, 0.97, 0.112], [-0.14 - k * 0.012, 0.85, 0.13 - k * 0.01], [-0.148 - k * 0.01, 0.72 + k * 0.05, 0.145 - k * 0.012]], 0.04, sash);
+
+    if (mantle) {
+      // The mantle: felt over the shoulders, down to the hip, open in front.
+      b.part = JOINT.spine;
+      const open = { a0: Math.PI * 0.6, a1: Math.PI * 2.4, sides: 16 };
+      const top: Row[] = [[1.07, 0.18, 0.142], [1.24, 0.205, 0.15], [1.36, 0.222, 0.142], [1.425, 0.19, 0.118], [1.475, 0.12, 0.095]];
+      cloth(b, top.map(([y, rx, rz]): Row => [y, rx * w, rz]), felt, open);
+      for (const s of [1, -1]) strap(b, top.map(([y, rx, rz]): Point => [s * rx * w * Math.cos(Math.PI * 0.4), y, rz * Math.sin(Math.PI * 0.4) + 0.004]), 0.024, trim);
+      b.part = SKIRT;
+      const low: Row[] = [[1.08, 0.18, 0.142], [0.92, 0.226, 0.178], [0.8, 0.24, 0.192]];
+      cloth(b, low, felt, { ...open, pleat: 0.006 });
+      cloth(b, [grow(low[2], 0.002), [0.77, 0.244, 0.196]], trim, { ...open, pleat: 0.006 });
+      for (const s of [1, -1]) strap(b, low.map(([y, rx, rz]): Point => [s * rx * Math.cos(Math.PI * 0.4), y, rz * Math.sin(Math.PI * 0.4) + 0.004]), 0.024, trim);
+      // A horn toggle on a cord at the throat.
+      b.part = JOINT.spine;
+      b.limb([[0, 1.44, 0.098], [0, 1.4, 0.112]], [0.004, 0.004], dark, 4);
+      b.rock(0, 1.385, 0.116, 0.032, 0.01, 0.008, '#e6dcc0', 0, 0);
+      b.rock(0, 1.36, 0.118, 0.008, 0.022, 0.008, '#e6dcc0', 0, 0);
+    }
+
+    // Trousers bloused over the wraps, and the wraps, tied criss-cross.
+    for (const [side, s] of SIDES) {
+      const x = s * 0.085;
+      b.part = JOINT[`shin${side}`];
+      b.limb([[x, 0.4, 0], [x, 0.46, 0], [x, 0.53, 0]], [0.068, 0.084, 0.078], loose, 9);
+      b.limb([[x, 0.06, 0.004], [x, 0.25, -0.006], [x, 0.43, 0]], [0.05, 0.062, 0.068], wrap, 9);
+      // How far round the wrap is at a height, for a ring leaning by t to lie on it.
+      const round = (y: number, t: number) => (y < 0.25 ? 0.05 + (y - 0.06) / 0.19 * 0.012 : 0.062 + (y - 0.25) / 0.18 * 0.006) / Math.cos(t) + 0.003;
+      for (let i = 0; i < 6; i++) { const y = 0.1 + i * 0.058; ring(b, x, y, -0.002, round(y, 0.22), 0.005, '#c4b694', true, 0.22); }
+      for (const y of [0.15, 0.29]) for (const t of [0.45, -0.45]) ring(b, x, y, -0.002, round(y, t), 0.005, LEATHER, true, t);
+    }
+
+    hair(b, look, look.woman);
+    if (head === 0 && look.woman) {
+      // Bare, in two plaits down the front, strung with beads.
       for (const [, s] of SIDES) {
-        strap(b, [[s * 0.07, 1.78, -0.1], [s * 0.1, 1.6, -0.13], [s * 0.11, 1.42, -0.135]], 0.035, trim);
+        plait(b, [[s * 0.09, 1.64, -0.04], [s * 0.118, 1.52, 0.03], [s * 0.112, 1.38, 0.1], [s * 0.1, 1.2, 0.13]], 0.026, look.hair, sash);
+        for (const y of [1.5, 1.44]) b.rock(s * 0.12, y, 0.05 + (1.5 - y) * 0.6, 0.016, 0.016, 0.016, y === 1.5 ? SILVER : trim, 0, 0);
       }
-    } else if (!look.child) {
-      for (const [, s] of SIDES) b.limb([[s * 0.006, 1.603, 0.13], [s * 0.05, 1.592, 0.122], [s * 0.085, 1.545, 0.1], [s * 0.094, 1.5, 0.094]], [0.018, 0.02, 0.014, 0.005], look.hair, 6);
+    } else if (head === 0) {
+      // Bare, the hair drawn back into a long tail, bound with rings.
+      const end = look.child ? 1.48 : 1.36;
+      b.limb([[0, 1.69, -0.12], [0, 1.6, -0.152], [0, (1.6 + end) / 2, -0.15], [0, end, -0.138]], [0.04, 0.032, 0.027, 0.018], look.hair, 8);
+      for (const [i, y] of [1.6, 1.5, 1.4].entries()) if (y > end + 0.04) ring(b, 0, y, y > 1.55 ? -0.152 : -0.15, 0.034 - i * 0.003, 0.008, i ? LEATHER : SILVER);
+    } else if (head === 1) {
+      // A riding hood, up, on a short cape round the shoulders.
+      b.part = JOINT.spine;
+      cloth(b, [[1.47, 0.1, 0.085], [1.43, 0.2 * w, 0.135], [1.33, 0.245 * w, 0.172], [1.24, 0.255 * w, 0.182]], coat, { sides: 18, pleat: 0.008 });
+      b.part = JOINT.head;
+      const hood = { a0: Math.PI * 0.86, a1: Math.PI * 2.14, sides: 14, pleat: 0.005 };
+      cloth(b, [[1.835, 0.03, 0.03, -0.09], [1.8, 0.1, 0.11, -0.04], [1.7, 0.136, 0.142, -0.025], [1.56, 0.148, 0.146, -0.03], [1.45, 0.16, 0.14, -0.03]], coat, hood);
+    } else {
+      // A round felt cap lined with fur, turned up deep over the brow, and
+      // flaps hanging over the ears to the jaw, edged in the fur.
+      const fur = '#8a6a4c', cap = [coat, '#3d3a44', '#5a3a2c'][look.dye];
+      b.limb([[0, 1.7, -0.016], [0, 1.79, -0.018], [0, 1.835, -0.02], [0, 1.848, -0.02]], [0.124, 0.118, 0.08, 0.02], cap, 12);
+      for (let i = 0; i < 13; i++) {
+        const a = Math.PI * (0.1 + i / 12 * 0.8), front = Math.sin(a); // across the brow, deepest in the middle
+        b.rock(Math.cos(a) * 0.12, 1.715 + front * 0.02, -0.016 + front * 0.128, 0.03, 0.03 + front * 0.02, 0.026, fur, 0.3, 0);
+      }
+      for (let i = 0; i < 7; i++) {
+        const a = Math.PI * (1.2 + i / 6 * 0.6); // and round the nape
+        b.rock(Math.cos(a) * 0.12, 1.69, -0.016 + Math.sin(a) * 0.126, 0.026, 0.022, 0.022, fur, 0.3, 0);
+      }
+      for (const [, s] of SIDES) {
+        b.rock(s * 0.117, 1.615, -0.02, 0.018, 0.088, 0.062, fur, 0.3, 1);
+        b.rock(s * 0.122, 1.625, -0.02, 0.012, 0.078, 0.054, cap, 0, 1);
+        b.limb([[s * 0.122, 1.545, -0.02], [s * 0.115, 1.49, -0.015]], [0.004, 0.004], dark, 4); // a tie, loose
+      }
+    }
+    if (face === 1) {
+      // The chin plaited, with a silver ring at the end.
+      b.rock(0, 1.54, 0.088, 0.05, 0.035, 0.042, look.hair, 0, 1);
+      plait(b, [[0, 1.53, 0.105], [0, 1.47, 0.118], [0, 1.41, 0.112]], 0.019, look.hair, SILVER);
+    } else if (face === 2) {
+      for (const [, s] of SIDES) b.limb([[s * 0.1, 1.67, 0.012], [s * 0.099, 1.61, 0.035], [s * 0.088, 1.555, 0.062]], [0.02, 0.022, 0.014], look.hair, 6);
     }
   },
 

@@ -11,6 +11,10 @@
 // near=bridge, causeway or stones starts before the nearest of those on a road.
 // near=village (or homestead, and either with :aurenni, hargan, lethmari or
 // brennoi) starts `away` (30) metres outside the nearest one, facing it.
+// near=trader (or trader:hargan and so on) does the same, then, once the
+// village is built, stands you before its trader's blanket; near=chief before
+// its chief. regard=0.5 sets how every nation regards you, from -1 to 1, and
+// fluency=0.5 how much of every tongue you know, from 0 to 1.
 // day=16 starts that many days in (16 is early summer, for fireflies; 52 the
 // depth of winter).
 // near=herd (or herd:horse, deer, moose, bison, sheep, goat, wolf, rabbit)
@@ -23,17 +27,19 @@
 // pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll and
 // coat. camp makes camp as you start.
 // hungry=30 starts you that many hours from your last full meal (see hunger.ts).
+// perf shows a frame profiler (perfProbe.ts): ` copies a report, Shift+` resets it.
+// pr=2 draws at that pixel ratio (by default at most 1.5).
 // To see every landmark, open landmarks.html.
 
 import './fonts';
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
-import { weakness } from '../hunger';
+import { hungerStage, weakness } from '../hunger';
 import { MILES_PER_TILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { getSeasonLabel } from '../weather';
-import { createTerrain, drawnHeight, findStart, METRES_PER_TILE, type Terrain } from './terrain';
+import { createTerrain, drawnGround, drawnHeight, findStart, METRES_PER_TILE, type Terrain } from './terrain';
 import { Settlements } from './settlements';
 import { SettlementModels } from './settlementModels';
 import { GROUND as RUIN_GROUND } from './ruinKinds';
@@ -66,7 +72,15 @@ import { currentAt, footingLost, CURRENT } from './current';
 import { Landmarks, describe, heightOf, kindOf, randomFrom, type Landmark } from './landmarks';
 import { isNatural, type NaturalStop } from './features';
 import { NaturalFinds } from './naturalFinds';
+import { Relations } from './relations';
 import { Renown, withRenown, type Sighting } from './renown';
+import { greeting, titleOf } from './talk';
+import { offer, payment, refusal, traded, type Part } from './trade';
+import { EARSHOT as VILLAGE_EARSHOT, NEAR_MISS, OFFENCE, SHUNNED, aloof, arrival, bedOffered, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, struck } from './reputation';
+import { isBedtime } from '../survival';
+import type { Village, Villager } from './village';
+import { LEARNED_FROM_EACH } from './tongues';
+import { NATIONS, NATION_IDS, type NationId } from './peoples';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
 import { Canoes } from './canoes';
@@ -86,7 +100,7 @@ import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
 import { BIRDS, Flocks, flockIn } from './birds';
 import { Birds } from './birdModels';
-import { Inventory, ITEMS, STARTING_GEAR } from './inventory';
+import { Inventory, ITEMS, STARTING_GEAR, type Item } from './inventory';
 import { insulation, PROJECT_IDS, PROJECTS, Workshop, type ProjectId } from './crafting';
 import { NearView } from './nearView';
 import { WorkView } from './workView';
@@ -97,6 +111,7 @@ import { fallenUnder, hitAnimal, middleOf } from './animalHits';
 import { doneness } from './cooking';
 import { HARVEST } from './harvest';
 import { Remains } from './remains';
+import { NO_PROBE, PerfProbe, type Probe } from './perfProbe';
 
 const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
@@ -123,10 +138,12 @@ const settings = {
   trees: true,
   grass: true,
   animals: true,
+  // Drawing every pixel of a Retina screen was most of the GPU's work, for little you'd see.
+  pixelRatio: num('pr', Math.min(devicePixelRatio, 1.5)),
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(settings.pixelRatio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 renderer.info.autoReset = false;
@@ -151,13 +168,14 @@ const terrain: Terrain = {
   },
 };
 // Far off, the ground goes only by the terraces already worked out, as working them all out takes seconds.
-const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial(), {
-  sample(x, y) {
+const known = {
+  sample(x: number, y: number) {
     const s = land.sample(x, y);
     if (settlements) s.height = settlements.eased(x, y, s.height, false);
     return s;
   },
-});
+};
+const ground  = new TerrainMesh(terrain, createGroundMaterial(), createWaterMaterial(), known);
 const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids, {
   material: createGroundMaterial(), color: (x, z) => ground.groundColor(terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile)),
@@ -256,6 +274,9 @@ const inventory = new Inventory(save?.inventory);
 inventory.add('cartridges', Math.max(0, STARTING_GEAR.cartridges! - inventory.count('cartridges'))); // for now, filled up each time you load the game
 for (const item of ['meat', 'cooked', 'pelts', ...PROJECT_IDS] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
 const workshop = new Workshop(inventory, save?.workshop);
+const relations = new Relations(save?.relations);
+if (params.has('regard')) for (const n of NATION_IDS) relations.changeRegard(n, num('regard', 0) - relations.regard(n));
+if (params.has('fluency')) for (const n of NATION_IDS) relations.learn(n, num('fluency', 0) - relations.fluency(n));
 expedition.insulation = sleepingInCamp => insulation(item => inventory.has(item), sleepingInCamp);
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
@@ -265,7 +286,7 @@ const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT', 'KeyI'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   edit: id => editPin(id),
-}, sketch, sketchMap, renown, inventory);
+}, sketch, sketchMap, renown, inventory, relations);
 
 // Notes in the journal of roughly where the nearest places you know lie,
 // taken from high ground or at a place you know (`at`, left out).
@@ -412,9 +433,10 @@ if (/^birds(:|$)/.test(params.get('near') ?? '')) {
     }
   }
 }
-if (/^(village|homestead)(:|$)/.test(params.get('near') ?? '')) {
+let toStand = /^(trader|chief)(:|$)/.exec(params.get('near') ?? '')?.[1] as 'trader' | 'chief' | undefined;
+if (/^(village|homestead|trader|chief)(:|$)/.test(params.get('near') ?? '')) {
   // The nearest village or homestead (of a nation, if named), `away` metres out from it the way its way in faces, facing it.
-  const [size, nation] = params.get('near')!.split(':') as ['village' | 'homestead', string | undefined];
+  const [named, nation] = params.get('near')!.split(':') as ['village' | 'homestead' | 'trader' | 'chief', string | undefined], size = named === 'homestead' ? named : 'village';
   for (let radius = 400; radius < (size === 'village' ? 4000 : 1200); radius *= 1.6) {
     const found = settlements!.near(player.x, player.y, radius, [size]).filter(s => !nation || s.nation === nation)
       .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0];
@@ -585,6 +607,7 @@ function act(code: string) {
   if (code === 'Digit1') { handleRifle(); return; }
   if (code === 'KeyX') { crouch(); return; }
   if (code === 'KeyE') { eat(); return; }
+  if (code === 'KeyG') { giveGift(); return; }
   const id = { KeyC: 'build_campfire', KeyV: 'survey', KeyB: 'build_canoe' }[code];
   if (!id || player.fly) return;
   // The same key or button again stops the action.
@@ -702,7 +725,10 @@ function fireRifle() {
     if (!trees.blocks(x / m, z / m, 0, m) || from.y + dir.y * d > top(x, z) + 6) continue; // over the top of it
     far = d; wood = true;
   }
+  const ray = new THREE.Ray(from, dir), person = settlementModels.villagerOn(ray, far);
+  if (person) far = person.distance;
   const hit = settings.animals ? hitAnimal(herds.live.values(), from, dir, far) : null;
+  answerForShot(ray, hit ? null : person, hit?.distance ?? far);
 
   flash = 1;
   smoke.shot(rifleView.muzzle, rifleView.pan, dir);
@@ -720,6 +746,29 @@ function fireRifle() {
   }
   if (!inventory.has('cartridges')) hud.say('That was your last cartridge.');
   persist();
+}
+
+// What a shot costs you with the peoples: a little with any within earshot,
+// more with those it frightens, and much with those of anyone it hits.
+function answerForShot(ray: THREE.Ray, struckDown: ReturnType<typeof settlementModels.villagerOn>, far: number) {
+  const nations = new Set(settlementModels.within(ray.origin.x, ray.origin.z, VILLAGE_EARSHOT).map(s => s.nation));
+  for (const n of nations) relations.changeRegard(n, OFFENCE.gunfire);
+  const someone = (v: Villager, nation: NationId) => ({ nation, woman: v.person.who.woman, child: !!v.person.who.child, role: v.role, as: v.person.who.role, fluency: relations.fluency(nation) });
+  if (struckDown) {
+    const { village, villager } = struckDown, who = someone(villager, village.nation);
+    village.wound(villager);
+    relations.changeRegard(village.nation, OFFENCE.wounding);
+    sound.outcry(struckDown.distance / 340 + 0.15, Math.max(0.2, 1 - struckDown.distance / 250), who.woman || who.child);
+    tell(titleOf(who), struck(who));
+    return;
+  }
+  const passed = settlementModels.passedBy(ray, far, NEAR_MISS).filter(p => !p.villager.hurt);
+  for (const n of new Set(passed.map(p => p.village.nation))) relations.changeRegard(n, OFFENCE.nearMiss);
+  const nearest = passed.sort((a, b) => a.along - b.along)[0];
+  if (!nearest) return;
+  const who = someone(nearest.villager, nearest.village.nation);
+  tell(titleOf(who), missed(who, Math.random).lines);
+  hearFrom(nearest.village, nearest.site.id, nearest.villager);
 }
 
 // --- Harvesting what you've killed ---
@@ -792,8 +841,8 @@ function ruinThingAt(sx: number, sy: number) {
 // --- Camp ---
 const drawn = drawnHeight(terrain);
 const drawnAt = (x: number, z: number) => drawn(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
-const roaming = drawnHeight(terrain, false); // animals go everywhere: don't remember it all
-herds.surface = (x, z) => roaming(x / settings.metresPerTile, z / settings.metresPerTile) * settings.verticalScale;
+herds.drawn = drawnGround(terrain, 60_000); // animals go everywhere: don't remember it all
+herds.surface = (x, z) => herds.drawn!(x / settings.metresPerTile, z / settings.metresPerTile).height * settings.verticalScale;
 
 // Makes camp just ahead: a fire if there's wood, with your bedroll and pack
 // on clear ground round it. By a fire already lit, you only lay those out, the
@@ -948,6 +997,13 @@ function comeAshore() {
 function turnIn() {
   const { camp } = expedition, m = settings.metresPerTile;
   if (!camp?.made) return;
+  // Once the camp's fire is out, the bedroll is only waiting to be rolled up.
+  if (expedition.campFireOut()) {
+    if (expedition.action) { hud.say('Your hands are busy.'); return; }
+    expedition.packUp();
+    persist();
+    return;
+  }
   const refusal = expedition.action ? 'Your hands are busy.' : expedition.startRest(camp.x, camp.y);
   if (refusal) { hud.say(refusal); return; }
   cameFrom.set(player.x * m, player.eye, player.y * m);
@@ -972,8 +1028,9 @@ function settle(dt: number) {
   }
   const resting = isHelpless();
   repose.update(dt, resting, held('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown') > 0);
-  asleepEl.hidden = repose.lids === 0;
-  asleepEl.style.setProperty('--open', String(1 - repose.lids));
+  repose.drowse(dt, expedition.stats.energy, !resting && !swept && !dead && !player.fly && repose.lids === 0);
+  asleepEl.hidden = repose.shown === 0;
+  asleepEl.style.setProperty('--open', String(1 - repose.shown));
   if (!bed) return;
   // With your eyes shut you turn, so as to get up facing the way you lay.
   if (resting && repose.lids === 1) { yaw = bed.yaw; pitch = 0; }
@@ -984,6 +1041,152 @@ function settle(dt: number) {
   // You look to where you're lying down on the way, and up at the sky once there.
   camera.rotation.x += (LYING.pitch - camera.rotation.x) * down - 0.5 * Math.sin(Math.PI * down) * (resting ? 1 : 0.4);
   if (!resting && down === 0 && away === 0) bed = null;
+}
+
+// --- People in villages ---
+// Whoever's under the pointer (screen position), if in reach.
+function villagerUnder(sx: number, sy: number) {
+  if (player.fly || seated || bed) return null;
+  const ray = reachFor(sx, sy);
+  return settlementModels.villagerOn(ray.ray, ray.far);
+}
+
+// They stop and attend to you, and say something, in their own tongue. A chief
+// won't, till you've given them a gift (`giveGift`). Once you have, you're a
+// guest there (reputation.ts `isGuest`): anyone grown will feed you if you're
+// hungry, once a day, and at nightfall the chief offers you a bed.
+const fedIn = new Map<string, number>(); // village ids, and the day you were last fed there
+let bedOffer: { villager: Villager; at: number } | null = null;
+function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof villagerUnder>>) {
+  const { who } = villager.person, nation = village.nation, fluency = relations.fluency(nation), p = { nation, woman: !!who.woman, fluency };
+  const speaker = { role: villager.role, nation, woman: !!who.woman, child: !!who.child, as: who.role, fluency }, title = titleOf(speaker);
+  const say = (said: { lines: string[] }) => { tell(title, said.lines); hearFrom(village, site.id, villager); };
+  if (villager.hurt) { tell(title, shrinks(p)); return; }
+  village.attend(villager);
+  const chief = who.role === 'chief', gifted = relations.gifts(site.id) > 0, guest = isGuest(gifted, relations.regard(nation));
+  const { stats } = expedition, day = Math.floor(stats.daysTraveled);
+  if (chief && !gifted) { say(aloof(p, Math.random)); return; }
+  if (guest && !who.child && hungerStage(stats.hunger) !== 'fed' && fedIn.get(site.id) !== day && !expedition.action) {
+    fedIn.set(site.id, day);
+    expedition.beFed();
+    sound.eat();
+    say(fed(p, Math.random));
+    persist();
+    return;
+  }
+  if (chief && guest && isBedtime(stats.daysTraveled)) {
+    if (bedOffer?.villager === villager && performance.now() - bedOffer.at < OFFER_STANDS) { bedOffer = null; stayTheNight(); return; }
+    bedOffer = { villager, at: performance.now() };
+    say(bedOffered(p, Math.random));
+    return;
+  }
+  const said = greeting(speaker, Math.random, relations.regard(nation));
+  relations.meet(nation);
+  say(said);
+}
+
+// Each new person you hear speak teaches you a little more of their people's
+// tongue (tongues.ts). Who you've heard is known only for the session, by
+// village id and where they come in its people.
+const heardFrom = new Set<string>();
+function hearFrom(village: Village, site: string, villager: Villager) {
+  const key = `${site} ${village.people.indexOf(villager)}`;
+  if (heardFrom.has(key)) return;
+  heardFrom.add(key);
+  relations.meet(village.nation);
+  relations.learn(village.nation, LEARNED_FROM_EACH);
+  persist();
+}
+
+// The village you're in, if any: not a homestead.
+function villageAround() {
+  if (player.fly) return undefined;
+  const m = settings.metresPerTile;
+  return settlementModels.within(player.x * m, player.y * m, 0).find(s => s.size === 'village');
+}
+
+// Walking into a village, the first time this session: how you're received,
+// and where you stand with its people. Not for homesteads, which are many.
+const arrivedAt = new Set<string>();
+function noticeArrival() {
+  const site = villageAround();
+  if (!site || arrivedAt.has(site.id)) return;
+  arrivedAt.add(site.id);
+  relations.meet(site.nation);
+  const { name } = NATIONS[site.nation];
+  tell(`${/^[AEIOU]/.test(name) ? 'An' : 'A'} ${name} village`, arrival(name, relations.regard(site.nation), Math.random));
+  persist();
+}
+
+// As a guest, you lie down where you stand, warm whatever the night.
+function stayTheNight() {
+  const m = settings.metresPerTile;
+  const refusal = expedition.action ? 'Your hands are busy.' : expedition.startRest(player.x, player.y, true);
+  if (refusal) { hud.say(refusal); return; }
+  cameFrom.set(0, 0, 0);
+  velocity.x = velocity.y = 0;
+  bed = { eye: new THREE.Vector3(player.x * m, player.feet + LYING.eye, player.y * m), yaw };
+  repose.start(true);
+}
+
+// G, looking at a village's chief: you give them something you can spare,
+// which wins their people's regard, the more for the first in each village.
+// Until you have, the chief won't speak to you.
+function giveGift() {
+  const person = villagerUnder(innerWidth / 2, innerHeight / 2);
+  if (!person) return;
+  const { village, site, villager } = person, { who } = villager.person;
+  if (who.role !== 'chief') { hud.say('Only a chief takes gifts.'); return; }
+  if (villager.hurt) return;
+  const spare = (item: Item) => inventory.contents.find(c => c.item === item)?.count ?? 0, give = gift(spare);
+  if (!give) { hud.say('You’ve nothing worth giving.'); return; }
+  village.attend(villager);
+  const before = relations.gifts(site.id), shunned = relations.regard(village.nation) < SHUNNED;
+  for (const { item, count } of give) inventory.take(item, count);
+  relations.gave(site.id);
+  relations.changeRegard(village.nation, giftRegard(before));
+  const said = presented({ nation: village.nation, woman: !!who.woman, fluency: relations.fluency(village.nation) }, give, before, shunned, Math.random);
+  tell(titleOf({ role: villager.role, nation: village.nation, woman: !!who.woman, child: false, as: 'chief' }), said.lines);
+  if (!shunned) hearFrom(village, site.id, villager);
+  sound.barter();
+  persist();
+}
+
+// What's on a trader's blanket under the pointer, if in reach.
+function wareUnder(sx: number, sy: number) {
+  if (player.fly || seated || bed) return null;
+  const ray = reachFor(sx, sy);
+  return settlementModels.wareOn(ray.ray, ray.far);
+}
+
+// The first click on a lot asks the trader for it; another soon after, before
+// anything you carry has changed, makes the trade.
+const OFFER_STANDS = 30000; // ms
+let asked: { village: object; ware: object; give: Part[]; at: number } | null = null;
+function barter({ village, site, ware }: NonNullable<ReturnType<typeof wareUnder>>) {
+  const trader = village.trader;
+  if (!trader) return;
+  if (trader.hurt) return;
+  village.attend(trader);
+  const { who } = trader.person, t = { nation: village.nation, woman: !!who.woman, fluency: relations.fluency(village.nation) }, regard = relations.regard(village.nation);
+  const title = titleOf({ role: trader.role, nation: village.nation, woman: !!who.woman, child: false, as: 'trader' });
+  const say = (said: { lines: string[] }) => { tell(title, said.lines); hearFrom(village, site.id, trader); };
+  if (regard < SHUNNED) { asked = null; say(shunning(t, Math.random)); return; }
+  const spare = (item: Item) => inventory.contents.find(c => c.item === item)?.count ?? 0;
+  const give = payment(ware.item, ware.count, spare, markup(regard)), same = (a: Part[], b: Part[]) => JSON.stringify(a) === JSON.stringify(b);
+  if (give && asked && asked.village === village && asked.ware === ware && performance.now() - asked.at < OFFER_STANDS && same(asked.give, give)) {
+    for (const { item, count } of give) inventory.take(item, count);
+    inventory.add(ware.item, ware.count);
+    village.sell(ware.item);
+    asked = null;
+    sound.barter();
+    tell(title, traded(t, ware.called, ware.item, ware.count, give));
+    persist();
+    return;
+  }
+  const said = give ? offer(t, ware.called, ware.item, give, inventory.has(ware.item), Math.random) : refusal(t, ware.called, Math.random);
+  asked = give ? { village, ware, give, at: performance.now() } : null;
+  say(said);
 }
 
 // --- Campfires ---
@@ -1395,9 +1598,11 @@ function labelsInView(): Label[] {
 }
 
 // Where a pin's column of light stands: on the ground, or on the water over it.
+// Pins are mostly miles off, where working out the settlements froze the game for a moment, and a
+// beam into the sky doesn't show a terrace's few metres: so only those already worked out count.
 function pinFoot(p: { tileX: number; tileY: number }) {
-  const x = p.tileX * settings.metresPerTile, z = p.tileY * settings.metresPerTile;
-  return new THREE.Vector3(x, Math.max(surfaceAt(x, z, false), surfaceAt(x, z, true)), z);
+  const { height, waterLevel } = known.sample(p.tileX, p.tileY);
+  return new THREE.Vector3(p.tileX * settings.metresPerTile, Math.max(height, waterLevel) * settings.verticalScale, p.tileY * settings.metresPerTile);
 }
 
 let dead = false;
@@ -1497,17 +1702,38 @@ const isClickable = (x: number, y: number) => {
   if (steak) return doneness(steak.steak) !== 'raw';
   const stone = stoneUnder(x, y);
   if (stone) return cookRefusal(stone.fire) === null;
-  return fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
+  return wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
 };
 
-// The reticle: a dot that opens into a ring over anything you can click.
+// What a click would do to the camp thing under the screen position, in the
+// order the click looks for them, or null if it's something else.
+function campLabel(x: number, y: number): string | null {
+  if (pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)) return null;
+  const steak = steakUnder(x, y);
+  if (steak) return doneness(steak.steak) === 'burnt' ? 'Throw away steak' : 'Take steak';
+  if (stoneUnder(x, y)) return 'Cook steak';
+  if (wareUnder(x, y) || villagerUnder(x, y)) return null;
+  const fire = fireAt(x, y), own = expedition.camp?.fire;
+  if (fire) return own && own.x === fire.x && own.y === fire.y ? 'Douse fire and pack up camp' : 'Douse fire';
+  const thing = campUnder(x, y);
+  return thing?.what === 'seat' ? 'Sit and work' : thing?.what === 'bed' ? 'Sleep' : null;
+}
+
+// The reticle: a dot that opens into a ring over anything you can click, with
+// a word on what clicking does to things in camp.
 const reticle = document.getElementById('reticle')!;
+const reticleLabel = document.getElementById('reticle-label')!;
 let aimedAt = 0;
 function updateReticle(now: number) {
   reticle.hidden = !isCaptured() || isPaused() || isHelpless() || isSurveying() || rifle.isAiming; // the spyglass has crosshairs of its own, and the rifle its sights
+  if (reticle.hidden) reticleLabel.hidden = true;
   if (reticle.hidden || now - aimedAt < 100) return;
   aimedAt = now;
-  reticle.classList.toggle('on', isClickable(innerWidth / 2, innerHeight / 2));
+  const on = isClickable(innerWidth / 2, innerHeight / 2);
+  reticle.classList.toggle('on', on);
+  const label = on ? campLabel(innerWidth / 2, innerHeight / 2) : null;
+  reticleLabel.hidden = !label;
+  if (label) reticleLabel.textContent = label;
 }
 
 let capturing = false; // this press is only to capture the mouse
@@ -1544,6 +1770,11 @@ view.addEventListener('pointerup', e => {
     const steak = steakUnder(sx, sy), stone = steak ? null : stoneUnder(sx, sy);
     if (steak) { takeSteak(steak); return; }
     if (stone) { cook(stone); return; }
+    // What's on the blanket, before the trader sitting behind it.
+    const ware = wareUnder(sx, sy);
+    if (ware) { barter(ware); return; }
+    const person = villagerUnder(sx, sy);
+    if (person) { speakWith(person); return; }
     const again = performance.now() - steakTakenAt < DOUBLE_CLICK;
     const fire = fireAt(sx, sy);
     const inCamp = fire ? null : campUnder(sx, sy);
@@ -1589,6 +1820,8 @@ gui.add(expedition.stats, 'hunger', 0, 96, 1).name('hours since full').decimals(
 gui.add(settings, 'weather', ['natural', 'clear', 'overcast', ...['fog', 'rain', 'thunderstorm', 'blizzard'].flatMap(w => [1, 2, 3].map(i => w + i))])
   .onChange(applyWeatherSetting);
 gui.add(settings, 'fov', 50, 100, 1).onChange(resize);
+gui.add(settings, 'pixelRatio', 0.5, Math.max(2, devicePixelRatio), 0.25).name('pixel ratio')
+  .onFinishChange((ratio: number) => renderer.setPixelRatio(ratio));
 gui.add(settings, 'trees').onChange((on: boolean) => { trees.group.visible = on; });
 gui.add(settings, 'grass').onChange((on: boolean) => { grass.group.visible = on; });
 gui.add(settings, 'animals').onChange((on: boolean) => { animals.group.visible = remains.group.visible = wildlife.group.visible = birds.group.visible = on; if (!on) { herds.clear(); herdSound.clear(); flocks.clear(); birds.update([], 0, 0, 0); wildlife.clear(); } });
@@ -1868,6 +2101,7 @@ function persist() {
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, yaw, milesCounted, expedition: expedition.toSave(),
     journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(), workshop: workshop.toSave(),
+    relations: relations.toSave(),
   });
 }
 setInterval(() => { if (!isPaused()) persist(); }, AUTOSAVE_SECONDS * 1000);
@@ -1910,24 +2144,56 @@ function updateGrass(wind: number, budgetMs: number) {
     new THREE.Vector3(player.x * m, player.eye - EYE_HEIGHT, player.y * m), bare, Math.min(1, 0.15 + wind));
 }
 
+// What the profiler's report says of where you are and what's about.
+const probe: Probe = !params.has('perf') ? NO_PROBE : new PerfProbe(renderer, () => {
+  const s = terrain.sample(player.x, player.y), { weather } = expedition.conditions(player.x, player.y);
+  const pace = Math.hypot(velocity.x, velocity.y) / settings.walkSpeed;
+  return {
+    where: `seed ${seed} · tile ${Math.floor(player.x)}, ${Math.floor(player.y)} · ${terrain.biomeOf(s)} · ${Math.round(s.height * settings.verticalScale)} m`,
+    doing: `${isPaused() ? 'paused · ' : ''}${player.fly ? `flying ${Math.round(player.eye - floorHeight(player.x, player.y).eye)} m up` : runningNow ? 'running' : pace > 0.05 ? 'walking' : 'standing'} · ${(pace).toFixed(2)}× walking speed`,
+    when: `day ${expedition.stats.daysTraveled.toFixed(1)} · hour ${expedition.hour.toFixed(1)} · ${weather.type}${weather.intensity ? ` ${weather.intensity}` : ''}`,
+    settings: `view ${settings.viewDistance} m · trees ${settings.trees} · grass ${settings.grass} · animals ${settings.animals} · fov ${settings.fov}`,
+    world: `terrain ${ground.patchCount} patches (${ground.pending} queued) · grass ${grass.planted} cells · herds ${herds.live.size} live · flocks ${flocks.live.size} live`,
+  };
+});
+
+settlementModels.probe = probe;
+
 let last = performance.now(), clock = 0, surveyedAt = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);
+  probe.start(now);
   const raw = Math.max(0.001, (now - last) / 1000);
   last = now;
   fps += (1 / raw - fps) * 0.05;
   const dt = isPaused() ? 0 : Math.min(raw, 0.1);
   if (dt) move(dt);
   clock += dt;
+  probe.lap('move');
 
   ground.update(player.x, player.y, 5);
+  probe.lap('terrain');
   if (settings.trees) trees.update(player.x, player.y, 2);
+  probe.lap('trees');
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
+  probe.lap('landmarks');
   settlementModels.update(player.x, player.y, settings.metresPerTile, dt, clock, env.daylight,
     player.fly ? null : new THREE.Vector3(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile));
+  if (toStand) {
+    const m = settings.metresPerTile, stand = toStand === 'trader' ? settlementModels.traderStand(player.x * m, player.y * m) : settlementModels.chiefStand(player.x * m, player.y * m);
+    if (stand) {
+      player.x = stand.x / m; player.y = stand.z / m;
+      yaw = Math.atan2(stand.x - stand.towards[0], stand.z - stand.towards[1]);
+      pitch = toStand === 'trader' ? -0.6 : -0.1;
+      toStand = undefined;
+    }
+  }
+  noticeArrival();
+  probe.lap('settlements');
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
   roadModels.update(player.x, player.y, settings.metresPerTile, settings.verticalScale);
   roadCrossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
+  probe.lap('roads');
   {
     const walk = settings.walkSpeed;
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
@@ -1982,6 +2248,7 @@ function tick(now: number) {
     (x, y) => terrain.sample(x, y).height * settings.verticalScale,
     boat, camera.position, boat === 'paddling' ? paddler.heading : yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
     paddler, dt, clock);
+  probe.lap('player');
   const surveying = isSurveying();
   const fov = surveying ? spyglassFov : THREE.MathUtils.lerp(settings.fov, rifleTuning.fov, rifle.aimed);
   if (Math.abs(camera.fov - fov) > 0.01) {
@@ -1993,6 +2260,7 @@ function tick(now: number) {
     surveyedAt = now;
     lookForSites();
   }
+  probe.lap('spyglass');
   lantern.position.copy(camera.position);
   flash *= Math.exp(-dt * 22);
   lantern.intensity = (expedition.stats.worklightOn ? 30 : 0) + (flash > 0.02 ? flash * 220 : 0); // the muzzle's flash lights up what's near
@@ -2003,24 +2271,35 @@ function tick(now: number) {
     const heard = workView.update(dt, camera, method, craft ? workshop.progress(craft).hours / PROJECTS[craft].hours : 0, lantern.color, expedition.stats.worklightOn ? 1 : 0);
     if (heard && method) sound.work(method);
   }
+  probe.lap('hands');
 
   const { weather, tempF } = expedition.conditions(player.x, player.y);
   weatherFx.update(dt, clock, weather, camera.position, env.daylight);
+  probe.lap('weather');
   if (now - heardAt > 250) { heardAt = now; listen(); }
+  probe.lap('listen');
   const i = weather.intensity;
   const wind = ({ overcast: 0.1, rain: 0.1 * i, thunderstorm: 0.25 * i, blizzard: 0.3 * i } as Record<string, number>)[weather.type] ?? 0;
   smoke.update(dt, wind, env.daylight);
+  probe.lap('weather');
   debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, 1.5);
+  probe.lap('debris');
   if (settings.grass) updateGrass(wind, 3);
+  probe.lap('grass');
   if (settings.animals) {
     const m = settings.metresPerTile, feetY = player.y * m, feetX = player.x * m;
     herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour, myPresence(weather));
     if (toKill) layOneDead();
+    probe.lap('herds');
     animals.update(herds.live.values(), feetX, feetY, Math.min(settings.viewDistance, HERDS_LIVE));
+    probe.lap('animal models');
     herdSound.update(dt, herds, feetX, feetY, yaw, m, expedition.hour);
+    probe.lap('herd sound');
     flocks.update(dt, feetX, feetY, m, settings.verticalScale, getSeasonLabel(expedition.stats.daysTraveled).includes('Winter'));
     birds.update(flocks.live.values(), feetX, feetY, Math.min(settings.viewDistance, 600));
+    probe.lap('birds');
     wildlife.update(dt, clock, { x: feetX, z: feetY, yaw, m, vs: settings.verticalScale, hour: expedition.hour, season: getSeasonLabel(expedition.stats.daysTraveled), weather: weather.type });
+    probe.lap('wildlife');
   }
   const nearestFire = Math.min(Infinity, ...expedition.fires.filter(f => f.litDays !== null)
     .map(f => Math.hypot(f.x - player.x, f.y - player.y) * settings.metresPerTile));
@@ -2039,17 +2318,24 @@ function tick(now: number) {
     tempF,
     winded: gasping,
   });
+  probe.lap('sound');
   // Winded, the edges of the view darken and lift with each breath.
   const heave = gasping > 0.2 ? Math.sin(Math.PI * sound.breath) : 0;
   windedEl.style.opacity = String(Math.min(1, Math.max(0, (swept && !swept.ashore ? 1 : gasping) - 0.25) * 1.4) * (0.75 + 0.25 * heave));
   env.update(camera, expedition.hour, settings.viewDistance, clock, weatherFx.sky);
+  probe.lap('sky');
   fires.update(expedition.fires, expedition.ashes, clock, camera.position, groundPoint);
   campModel.update(expedition.camp, settings.metresPerTile, drawnAt);
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());
+  probe.lap('camp & pins');
   renderer.info.reset(); // it counts both passes
+  probe.gpuBegin();
   renderer.render(scene, camera);
+  probe.lap('render');
   if (rifleView.group.visible || workView.group.visible) nearView.draw(renderer, scene, camera);
+  probe.gpuEnd();
+  probe.lap('near view');
   if (toCamp && !isPaused()) { // for testing
     toCamp = false;
     const refusal = makeCamp();
@@ -2060,11 +2346,14 @@ function tick(now: number) {
     x: player.x, y: player.y, headingDeg: -THREE.MathUtils.radToDeg(yaw), flying: player.fly, paused: isPaused(),
     milesCounted, fps,
     surveying: surveying ? '' : null,
+    among: villageAround()?.nation ?? null,
   });
   hud.updateLabels(labelsInView());
   updatePointers(surveying);
   updateReticle(now);
   updateDebug();
+  probe.lap('hud');
+  probe.end(now);
 }
 
 overlay.hidden = autorun;
@@ -2094,6 +2383,10 @@ ground.update(player.x, player.y, Infinity);
 trees.update(player.x, player.y, Infinity);
 debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, Infinity);
 updateGrass(0, Infinity);
-requestAnimationFrame(tick);
+// The shaders compile side by side before the first frame, rather than one by one in it, which froze it.
+// What's only added later (animals, villages, fires) still compiles as it first appears.
+const firstFrame = () => requestAnimationFrame(tick);
+Promise.all([renderer.compileAsync(scene, camera), nearView.compile(renderer, scene, rifleView.group, workView.group)])
+  .then(firstFrame, firstFrame);
 overlay.querySelector('h1')!.textContent = 'Click to explore';
 if ('clicked' in overlay.dataset && !autorun) begin(); // you clicked while it was still loading

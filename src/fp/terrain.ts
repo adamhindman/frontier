@@ -50,6 +50,38 @@ export function drawnHeight(terrain: { sample(x: number, y: number): TerrainSamp
   };
 }
 
+// The ground as drawn, as drawnHeight, and how wet, for what asks about it
+// over and over wherever it goes, such as the animals: each sample takes
+// microseconds, and made the garbage of most of the game. Remembers up to
+// `most` corners, then forgets them all. Gives the same object each time,
+// changed by the next call.
+export function drawnGround(terrain: { sample(x: number, y: number): TerrainSample }, most: number): (x: number, y: number) => { height: number; wet: number } {
+  const corners = new Map<number, TerrainSample>(), C = MESH_CELL, out = { height: 0, wet: 0 };
+  const corner = (i: number, j: number) => {
+    const key = i * 4194304 + j; // 2^22: distinct for 3,000 km either way
+    let s = corners.get(key);
+    if (s === undefined) {
+      if (corners.size >= most) corners.clear();
+      corners.set(key, s = terrain.sample(i * C, j * C));
+    }
+    return s;
+  };
+  return (x, y) => {
+    const i = Math.floor(x / C), j = Math.floor(y / C), u = x / C - i, v = y / C - j;
+    const b = corner(i + 1, j), c = corner(i, j + 1);
+    if (u + v < 1) {
+      const a = corner(i, j);
+      out.height = a.height + (b.height - a.height) * u + (c.height - a.height) * v;
+      out.wet = a.wet + (b.wet - a.wet) * u + (c.wet - a.wet) * v;
+    } else {
+      const d = corner(i + 1, j + 1);
+      out.height = d.height + (c.height - d.height) * (1 - u) + (b.height - d.height) * (1 - v);
+      out.wet = d.wet + (c.wet - d.wet) * (1 - u) + (b.wet - d.wet) * (1 - v);
+    }
+    return out;
+  };
+}
+
 // Elevation [0,1] → metres. Gentle lowlands, then steepening into mountains;
 // a linear mapping makes either the plains lumpy or the mountains flat.
 export function elevationToHeight(elev: number): number {

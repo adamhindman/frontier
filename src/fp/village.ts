@@ -17,8 +17,11 @@ import { buildModel } from './landmarkShapes';
 import { Builder, type Model, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { Person } from './peopleModels';
+import { buildPerson } from './peopleShapes';
 import { HAIRS, lookFor, type Look, type NationId, type Role } from './peoples';
+import type { Item } from './inventory';
 import { Smoke } from './smoke';
+import { WARES, type Ware } from './villageProps';
 import { Solids, turn } from './solids';
 
 export const TURF = '#6f8a45';
@@ -26,7 +29,9 @@ export const TURF = '#6f8a45';
 // Someone who lives here. With a route, they walk round it, stopping for
 // `wait` seconds where it says to.
 export interface Stop { x: number; z: number; wait?: number; act?: Act; facing?: number }
-export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number }
+// While `heeding` (seconds), they've stopped to attend to you, and go back to `was` after.
+// Once `hurt`, you've shot them, and they stay down.
+export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number; heeding: number; was?: Act; hurt?: boolean }
 export interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; holds?: Look['holds']; route?: Stop[] }
 
 // An animal, and what's on its back, which moves with its body.
@@ -41,16 +46,23 @@ const SADDLE = 1.6;     // how high a rider's hips are on a full-grown horse, me
 const HIPS_RIDING = 0.75; // and above their own origin, in the pose for riding
 const HAND: Point = [-0.2, 1.3, 0.55]; // the hand holding a rein out, for `lead`
 const TURNING = 1.25;   // radians a second a ridden horse comes round
+const HEEDING = 30;     // seconds someone you've spoken to waits on you
+const LET_GO = 6;       // metres off at which they give up and go back to what they were doing
+const TURN_TO = new Set<Act>(['stand', 'walk', 'talk', 'work']); // and those doing these turn to face you; others only look
 
-// How far a point is from a path through points, in metres.
+// How far a point is from a path through points, in metres. NaN if two points
+// in a row are the same. Squared distances, as it's called for every vertex of the ground.
 export function fromPath(x: number, z: number, path: { x: number; z: number }[], closed = false) {
   let best = Infinity;
-  for (let i = 0; i < path.length - (closed ? 0 : 1); i++) {
-    const a = path[i], c = path[(i + 1) % path.length], dx = c.x - a.x, dz = c.z - a.z;
-    const t = THREE.MathUtils.clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
-    best = Math.min(best, Math.hypot(x - a.x - dx * t, z - a.z - dz * t));
+  for (let i = 0, n = path.length - (closed ? 0 : 1); i < n; i++) {
+    const a = path[i], c = path[(i + 1) % path.length], dx = c.x - a.x, dz = c.z - a.z, long = dx * dx + dz * dz;
+    if (long === 0) return NaN;
+    let t = ((x - a.x) * dx + (z - a.z) * dz) / long;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - a.x - dx * t, ez = z - a.z - dz * t, d = ex * ex + ez * ez;
+    if (d < best) best = d;
   }
-  return best;
+  return Math.sqrt(best);
 }
 
 // Where a village is built out in the world rather than in village.html: the
@@ -61,9 +73,20 @@ export interface Lay {
   colorAt(x: number, z: number, into: THREE.Color): THREE.Color;
 }
 
+// Building one takes a tenth of a second or more, so out in the world
+// (settlementModels.ts) it's built a little each frame: with `Village.deferring`
+// set while it's made, nothing is built until work() is called, and it's whole
+// once that says so. Otherwise it's built at once, as in village.html.
+//
+// Each nation's class builds itself in a generator that yields wherever it may
+// stop for a while, and ends its constructor with begin() on it. What's slow
+// in itself (the ground, people, the woods) goes through later(), and yields too.
 export abstract class Village {
   static laying: Lay | null = null;
+  static deferring = false;
   protected readonly lay = Village.laying;
+  private readonly deferred = Village.deferring;
+  private todo: Iterator<unknown>[] = [];
   readonly group = new THREE.Group();
   readonly solids = new Solids();
   readonly people: Villager[] = [];
@@ -85,8 +108,27 @@ export abstract class Village {
 
   // ── Building it ─────────────────────────────────────────────────────────────
 
-  protected put(model: Model, x: number, z: number, facing: number, mirror = false, y = this.groundAt(x, z)) {
-    const o = createModelObject(model, this.material), flip = mirror ? -1 : 1;
+  // Builds for up to budgetMs, at least one step; whether it's whole.
+  work(budgetMs: number): boolean {
+    const deadline = performance.now() + budgetMs;
+    while (this.todo.length) {
+      if (this.todo[0].next().done) this.todo.shift();
+      if (performance.now() > deadline) break;
+    }
+    return this.todo.length === 0;
+  }
+
+  // The last thing each nation's constructor does, with the generator that builds it.
+  protected begin(steps: Iterator<unknown>) { this.later(steps); }
+
+  // Work done now, or, if it's being built a little at a time, after what's already waiting.
+  protected later(job: Iterator<unknown>) {
+    if (this.deferred) this.todo.push(job);
+    else while (!job.next().done);
+  }
+
+  protected put(model: Model, x: number, z: number, facing: number, mirror = false, y = this.groundAt(x, z), material = this.material) {
+    const o = createModelObject(model, material), flip = mirror ? -1 : 1;
     o.position.set(x, y, z);
     o.rotation.y = facing;
     o.scale.x = flip;
@@ -95,6 +137,20 @@ export abstract class Village {
       const [ox, oz] = turn(b.x * flip, b.z, facing);
       return { ...b, x: x + ox, z: z + oz, rot: (b.rot ?? 0) * flip + facing, y0: y + b.y0, y1: y + b.y1 };
     }));
+  }
+
+  // For what lies all but flush with the turf, such as paving. Out in the world
+  // the turf is drawn over the land with a depth offset (turf()), which from
+  // far off would hide it, so it's drawn with a stronger one.
+  private flat: THREE.Material | null = null;
+  protected flatMaterial(): THREE.Material {
+    if (!this.lay) return this.material;
+    if (!this.flat) {
+      const m = this.material.clone();
+      Object.assign(m, { onBeforeCompile: this.material.onBeforeCompile, customProgramCacheKey: this.material.customProgramCacheKey, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 });
+      this.flat = m;
+    }
+    return this.flat;
   }
 
   protected house(home: Home, x: number, z: number, facing: number, mirror = false) {
@@ -121,7 +177,18 @@ export abstract class Village {
   protected turf(x0: number, z0: number, x1: number, z1: number, y: number, step: number, worn?: (x: number, z: number) => number, at?: { x: number; z: number; facing: number }) {
     const w = x1 - x0, d = z1 - z0;
     const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / step), Math.ceil(d / step)).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+    this.later(this.laid(g, y, worn, at));
+    const mesh = new THREE.Mesh(g, createGroundMaterial());
+    // Drawn over the land it lies on, which would show through from far off.
+    if (this.lay) Object.assign(mesh.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    if (at) { mesh.position.set(at.x, 0, at.z); mesh.rotation.y = at.facing; }
+    this.group.add(mesh);
+  }
+
+  // Lays turf's ground over the land and colours it, a few thousand points at a time.
+  private *laid(g: THREE.BufferGeometry, y: number, worn?: (x: number, z: number) => number, at?: { x: number; z: number; facing: number }) {
     const points = g.getAttribute('position'), colors = new Float32Array(points.count * 3), c = new THREE.Color(), grass = new THREE.Color(TURF), earth = new THREE.Color('#8a7350');
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     for (let i = 0; i < points.count; i++) {
       const x = points.getX(i), z = points.getZ(i);
       if (this.lay) {
@@ -130,21 +197,18 @@ export abstract class Village {
         this.lay.colorAt(vx, vz, grass);
       }
       c.copy(grass).lerp(earth, worn?.(x, z) ?? 0).toArray(colors, i * 3);
+      if (i % 3000 === 2999) yield;
     }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (this.lay) g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, createGroundMaterial());
-    // Drawn over the land it lies on, which would show through from far off.
-    if (this.lay) Object.assign(mesh.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-    if (at) { mesh.position.set(at.x, 0, at.z); mesh.rotation.y = at.facing; }
-    this.group.add(mesh);
   }
 
   // ── Those who live there ────────────────────────────────────────────────────
 
   // Someone new, not yet put anywhere, already in the pose for `act`.
   protected someone(act: Act, who: Who): Person {
-    const person = new Person(this.look(who), this.material, this.rand() * 20);
+    const look = this.look(who), offset = this.rand() * 20;
+    const person = new Person(look, this.material, offset, this.deferred ? new THREE.BufferGeometry() : undefined);
+    if (this.deferred) this.later((function* () { person.geometry = buildPerson(look); })());
     person.act = act;
     person.settle();
     return person;
@@ -164,7 +228,7 @@ export abstract class Village {
     person.position.set(x, this.groundAt(x, z), z);
     person.rotation.y = facing;
     this.group.add(person);
-    this.people.push({ person, role, home: { x, z, facing }, route: who.route, next: 0, waiting: 0 });
+    this.people.push({ person, role, home: { x, z, facing }, route: who.route, next: 0, waiting: 0, heeding: 0 });
     return person;
   }
 
@@ -217,7 +281,9 @@ export abstract class Village {
     for (const r of this.riders) this.riding(r, dt, eye);
     for (const s of this.schooling) this.schoolOn(s, dt);
     for (const v of this.people) {
-      if (v.route) this.follow(v, v.route, dt);
+      if (v.hurt) v.person.act = 'hurt';
+      else if (v.heeding > 0) this.attending(v, dt, eye);
+      else if (v.route) this.follow(v, v.route, dt);
       const { x, y, z } = v.person.position;
       this.notice(v.person, x, y, z, v.person.rotation.y, eye);
       v.person.update(dt);
@@ -245,11 +311,137 @@ export abstract class Village {
     if (Math.abs(yaw) < 2) person.gaze = { yaw, pitch: Math.atan2(eye.y - y - 1.6 * person.who.height, far) };
   }
 
+  // ── Being spoken to ─────────────────────────────────────────────────────────
+
+  // Whoever a ray strikes within `far` metres, and how far along it, all in the village's own frame. `dir` is a unit vector.
+  villagerOn(origin: THREE.Vector3, dir: THREE.Vector3, far: number): { villager: Villager; distance: number } | null {
+    let best: { villager: Villager; distance: number } | null = null;
+    const flat = dir.x * dir.x + dir.z * dir.z;
+    if (flat < 1e-6) return null; // straight down or up
+    for (const villager of this.people) {
+      const { position: p, who } = villager.person, sitting = villager.person.act === 'sit' || villager.person.act === 'hurt';
+      // Where the ray comes nearest their upright middle, seen from above.
+      const t = ((p.x - origin.x) * dir.x + (p.z - origin.z) * dir.z) / flat;
+      if (t < 0 || t > far || (best && t > best.distance)) continue;
+      const x = origin.x + dir.x * t - p.x, z = origin.z + dir.z * t - p.z, y = origin.y + dir.y * t - p.y;
+      if (Math.hypot(x, z) > 0.4 * who.height * who.breadth || y < 0 || y > (sitting ? 1.35 : 1.8) * who.height) continue;
+      best = { villager, distance: t };
+    }
+    return best;
+  }
+
+  // Those the ray passes within `near` metres of, before `far`, and how far along it that is: the nearest
+  // it comes to their upright middle, from foot to crown.
+  passedBy(origin: THREE.Vector3, dir: THREE.Vector3, far: number, near: number): { villager: Villager; along: number }[] {
+    const unit = dir.clone().normalize(), point = new THREE.Vector3(), closest = new THREE.Vector3();
+    return this.people.flatMap(villager => {
+      const { position: p, who } = villager.person, along = Math.max(0, Math.min(far, point.copy(p).sub(origin).dot(unit)));
+      closest.copy(origin).addScaledVector(unit, along);
+      const y = Math.max(p.y, Math.min(p.y + 1.7 * who.height, closest.y));
+      return Math.hypot(closest.x - p.x, closest.y - y, closest.z - p.z) < near ? [{ villager, along }] : [];
+    });
+  }
+
+  // Someone you've shot: they go down, and stay there.
+  wound(v: Villager) {
+    v.hurt = true;
+    v.heeding = 0;
+    v.person.act = 'hurt';
+  }
+
+  get chief(): Villager | undefined { return this.people.find(v => v.person.who.role === 'chief'); }
+
+  // ── Barter ──────────────────────────────────────────────────────────────────
+
+  // Lays out what the trader has on a blanket drawn in spot `s` at (x, z) in
+  // it, at height y: most of WARES, which lots differing from village to village.
+  protected spread(s: { x: number; z: number; facing: number; mirror?: boolean }, [x, z]: [number, number] = [0, 0], y?: number) {
+    const flip = s.mirror ? -1 : 1, [ox, oz] = turn(x * flip, z, s.facing), at = { x: s.x + ox, z: s.z + oz };
+    const rand = randomFrom(`${this.nation} wares${this.seed}`), lots = WARES.filter(() => rand() < 0.8);
+    const mesh = createModelObject(this.wares(lots), this.material) as THREE.Mesh;
+    mesh.position.set(at.x, y ?? this.groundAt(at.x, at.z), at.z);
+    mesh.rotation.y = s.facing;
+    mesh.scale.x = flip;
+    this.group.add(mesh);
+    this.stall = { mesh, lots };
+  }
+  private stall: { mesh: THREE.Mesh; lots: Ware[] } | null = null;
+
+  private wares(lots: Ware[]): Model {
+    const b = new Builder(`${this.nation} wares${this.seed}`);
+    b.box(0, -1, 0, 0.01, 0.01, 0.01, '#000000', false); // never empty
+    for (const lot of lots) lot.draw(b);
+    return b.build();
+  }
+
+  // Whoever sits behind the blanket, if anyone does.
+  get trader(): Villager | undefined { return this.stall ? this.people.find(v => v.person.who.role === 'trader') : undefined; }
+
+  // Each lot left, and the middle of the foot of its box, in the village's frame.
+  get laidOut(): { ware: Ware; at: THREE.Vector3 }[] {
+    if (!this.stall) return [];
+    const { mesh, lots } = this.stall;
+    mesh.updateMatrix();
+    return lots.map(ware => ({ ware, at: new THREE.Vector3(ware.box[0], ware.box[1] - ware.box[4] / 2, ware.box[2]).applyMatrix4(mesh.matrix) }));
+  }
+
+  // How many lots of `item` are left.
+  left(item: Item): number { return this.stall?.lots.filter(l => l.item === item).length ?? 0; }
+
+  // The lot a ray in the village's frame strikes within `far`, and how far along.
+  wareOn(origin: THREE.Vector3, dir: THREE.Vector3, far: number): { ware: Ware; distance: number } | null {
+    if (!this.stall) return null;
+    const { mesh, lots } = this.stall, flip = mesh.scale.x;
+    const [ox, oz] = turn(origin.x - mesh.position.x, origin.z - mesh.position.z, -mesh.rotation.y), [dx, dz] = turn(dir.x, dir.z, -mesh.rotation.y);
+    const o = [ox * flip, origin.y - mesh.position.y, oz], d = [dx * flip, dir.y, dz];
+    let best: { ware: Ware; distance: number } | null = null;
+    for (const ware of lots) {
+      // Where the ray is inside the box on all three axes at once.
+      let near = 0, away = best?.distance ?? far;
+      for (let k = 0; k < 3; k++) {
+        const c = ware.box[k], half = ware.box[k + 3] / 2;
+        if (Math.abs(d[k]) < 1e-9) { if (Math.abs(o[k] - c) > half) { away = -1; break; } continue; }
+        const t0 = (c - half - o[k]) / d[k], t1 = (c + half - o[k]) / d[k];
+        near = Math.max(near, Math.min(t0, t1)); away = Math.min(away, Math.max(t0, t1));
+      }
+      if (near <= away) best = { ware, distance: near };
+    }
+    return best;
+  }
+
+  // Takes away a lot of `item`, the last laid out; whether there was one.
+  sell(item: Item): boolean {
+    if (!this.stall) return false;
+    const { lots, mesh } = this.stall, i = lots.map(l => l.item).lastIndexOf(item);
+    if (i < 0) return false;
+    lots.splice(i, 1);
+    mesh.geometry.dispose();
+    mesh.geometry = this.wares(lots).geometry;
+    return true;
+  }
+
+  // They stop what they're doing and attend to you, for a while or until you go.
+  attend(v: Villager) {
+    if (v.hurt) return;
+    if (v.heeding <= 0) v.was = v.person.act;
+    v.heeding = HEEDING;
+  }
+
+  private attending(v: Villager, dt: number, eye: THREE.Vector3 | null) {
+    const { person } = v;
+    v.heeding -= dt;
+    if (!eye || Math.hypot(eye.x - person.position.x, eye.z - person.position.z) > LET_GO) v.heeding = 0;
+    if (v.heeding <= 0) {
+      if (v.was) person.act = v.was; // and someone going about takes up their way again
+      return;
+    }
+    if (!v.was || !TURN_TO.has(v.was)) return; // seated, or leading a horse: they only look
+    person.act = 'talk';
+    turnToward(person, Math.atan2(eye!.x - person.position.x, eye!.z - person.position.z), dt);
+  }
+
   private follow(v: Villager, route: Stop[], dt: number) {
-    const { person } = v, to = route[v.next], turnTo = (want: number) => {
-      const off = Math.atan2(Math.sin(want - person.rotation.y), Math.cos(want - person.rotation.y));
-      person.rotation.y += off * (1 - Math.exp(-dt * 5));
-    };
+    const { person } = v, to = route[v.next], turnTo = (want: number) => turnToward(person, want, dt);
     if (v.waiting > 0) {
       v.waiting -= dt;
       person.act = to.act ?? 'stand';
@@ -307,6 +499,12 @@ export abstract class Village {
     rein.lookAt(this.group.localToWorld(to.clone()));
     rein.scale.z = from.distanceTo(to);
   }
+}
+
+// Turns someone a little further towards facing `want`, as they do on foot.
+function turnToward(person: Person, want: number, dt: number) {
+  const off = Math.atan2(Math.sin(want - person.rotation.y), Math.cos(want - person.rotation.y));
+  person.rotation.y += off * (1 - Math.exp(-dt * 5));
 }
 
 // A saddle on a fringed cloth, for a horse's back, whose top is at 1.5 m.

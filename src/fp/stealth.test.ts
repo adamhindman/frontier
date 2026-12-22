@@ -113,7 +113,8 @@ describe('stalking', () => {
     const watched = (frightened: boolean) => {
       const { herd, step } = herdOf('deer');
       if (frightened) herd.suspicion = 0.8;
-      const pz = herd.z + 36 + Math.max(...herd.animals.map(a => a.z - herd.z));
+      // Inside where they'd watch you, well outside where they'd bolt.
+      const pz = herd.z + HERDS.deer.wary * 0.8 + Math.max(...herd.animals.map(a => a.z - herd.z));
       let seconds = 0;
       while (herd.mode !== 'flee' && seconds < 60) { step(herd.x, pz, { seen: 1.2, heard: 0 }); seconds += 1 / 20; }
       return seconds;
