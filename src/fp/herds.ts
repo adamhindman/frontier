@@ -24,6 +24,18 @@
 // and like the rest are whole again when you come back. Harvested, one's gone
 // (take), and remains.ts draws what's left.
 //
+// Grizzlies turn on you instead (HerdKind.bear, `temper`): too near, they
+// warn you, then charge; run and they may come after you; a shot nearby sends
+// them at you or off. One that reaches you strikes (`strike`, which main.ts
+// answers by knocking you down), stands over you, and is sent off while
+// you're out cold (`sendOff`), leaving you be for a while.
+//
+// Wolves may hunt you (HerdKind.hunt, `hunt`): a pack spreads round you, its
+// leader (a bigger wolf, `alpha`) in front, and creeps in; then those you
+// aren't facing rush in one at a time and bite (`bite`, which main.ts
+// answers), and fall back. Shots, a hit, a fire, or staring down the leader
+// drive them off; kill the leader and the pack scatters for good.
+//
 // Rabbits live in warrens instead, on a finer grid and alive only nearer you:
 // they feed out from their burrows, up to 20 m by day and 30 m at dusk, the
 // turf nearest the burrows kept cropped short (warrenLawns, for grass.ts);
@@ -31,6 +43,7 @@
 // and stays there until you've gone.
 
 import type { Biome } from '../biomes';
+import { STARVING } from '../hunger';
 import { randomFrom } from './landmarks';
 import type { Presence } from './stealth';
 import type { TerrainSample } from './terrain';
@@ -70,6 +83,39 @@ export interface HerdKind {
   // They feed out to `range` metres from a burrow: the first by day, the
   // second at dusk.
   warren?: { holes: [number, number]; hide: [number, number]; range: [number, number] };
+  // A grizzly's ways. It won't be crowded: nearer than `flight`, or once it's
+  // suspicious enough, it stands its ground and warns you, huffing and popping
+  // its jaws, for `warn` seconds; back off and it lets you go, but stand there
+  // or come on and it charges at `charge` metres a second, though a `bluff`
+  // share of charges stop short. Break into a run near it and it may come after
+  // you (`chase`, once each time you do). A shot within `provoke` metres sends
+  // it at you (`shot`) or off; hit and not killed, it makes off (`hurt`) or
+  // comes on. Once it has knocked you down, or bluffed, it leaves you be for
+  // `spent` seconds. Only a ball through the head drops it where it stands.
+  bear?: { warn: number; charge: number; bluff: number; chase: number; shot: number; hurt: number; provoke: number; spent: number };
+  // A hunter's ways, for wolves. Every `think` seconds or so, a pack that's
+  // awake and within `from` metres of you may begin to stalk you, with a
+  // `chance` that goes up with how bold it is (Herds.boldness). Stalking,
+  // they spread round you, the leader in front and the rest out to your
+  // flanks, `flank` radians round at the most, keeping `far` metres off at
+  // first and creeping in at `creep` metres a second to `near`. Any you face
+  // (within `cone` radians of where you look) keep `faced` metres further
+  // off. Then, every `between` seconds, one you aren't facing rushes in at
+  // `rush` metres a second, bites you within `reach` metres and falls back.
+  // Run and they come at once. A shot costs them `shot` of their nerve, which
+  // starts at 1 and `bolder` more for a bold pack, and makes them fall back
+  // `flinch` metres. Out of nerve, or one of them hit, they scatter and leave
+  // you be for `scared` seconds. Kill one and it's the first of `bereft`
+  // instead, a second the next, and so on; one more than that, or the leader,
+  // and they hunt you no more. Staring down the leader once it's close in,
+  // without backing off, takes all of it in `stare` seconds. They won't come within `fire` metres
+  // of a burning fire you're by, holding off at `keep`, and after `patience`
+  // seconds there they give up. They let you go `lost` metres off.
+  hunt?: {
+    think: number; chance: number; from: number; flank: number; far: number; near: number; creep: number; cone: number; faced: number;
+    between: [number, number]; rush: number; reach: number; shot: number; bolder: number; flinch: number; scared: number; bereft: number[];
+    stare: number; fire: number; keep: number; patience: number; lost: number;
+  };
 }
 export const HERDS: Record<string, HerdKind> = {
   // Deer are the quickest to go, in great bounds. As many graze in open country as in the woods, where they're hard to see.
@@ -90,14 +136,23 @@ export const HERDS: Record<string, HerdKind> = {
   goat:  { members: ['goat'], size: [3, 7], home: { mountains: 0.28, snow: 0.14 }, spread: 5,
     wary: 25, flight: 11, pressed: 1.2, patience: 10, settle: 12, lookout: 0.3, run: 130, bolt: 14.5, lag: 0.3, climber: true, health: 80 },
   // Wolves keep their distance: they get up and watch you from far off, then
-  // run, and soon stop to look back.
-  wolf:  { members: ['wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
+  // run, and soon stop to look back. Unless they're hunting you. A bigger
+  // wolf leads them.
+  wolf:  { members: ['alpha', 'wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
     wary: 33, flight: 20, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, bolt: 16, lag: 0.6, climber: false, health: 80,
-    pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 } },
+    pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 },
+    hunt: { think: 30, chance: 0.3, from: 280, flank: 2.3, far: 80, near: 20, creep: 0.45, cone: 0.6, faced: 14,
+      between: [5, 10], rush: 13, reach: 1.7, shot: 0.6, bolder: 0.5, flinch: 25, scared: 180, bereft: [300, 600],
+      stare: 20, fire: 12, keep: 26, patience: 60, lost: 450 } },
   // Rabbits sit tight until you're close, then dash for their burrows.
   rabbit: { members: ['rabbit'], size: [2, 6], home: { plains: 0.3, hills: 0.3, forest: 0.12, desert: 0.12, beach: 0.08 }, spread: 3,
     wary: 15, flight: 7, pressed: 1.4, patience: 8, settle: 20, lookout: 0.3, run: 0, bolt: 15, lag: 0.5, climber: false, health: 15,
     warren: { holes: [2, 5], hide: [20, 60], range: [20, 30] } },
+  // Grizzlies live alone, wander slowly foraging, and turn on you. (Last, so
+  // that adding them changed no other herd.)
+  bear: { members: ['grizzly'], size: [1, 1], home: { forest: 0.035, hills: 0.04, mountains: 0.05, snow: 0.02, swamp: 0.02 }, spread: 0,
+    wary: 45, flight: 16, pressed: 1.2, patience: 8, settle: 25, lookout: 0.3, run: 200, bolt: 15, lag: 0, climber: false, health: 400,
+    bear: { warn: 3.5, charge: 18, bluff: 0.35, chase: 0.45, shot: 0.35, hurt: 0.55, provoke: 160, spent: 600 } },
 };
 
 // Where a ball strikes an animal (animalHits.ts), and what it does there: the
@@ -113,6 +168,17 @@ export const WOUNDS: Record<Zone, { damage: number; bleed: number; lames?: boole
   body:  { damage: 45, bleed: 1.2 },
   leg:   { damage: 25, bleed: 0, lames: true },
 };
+// A bear shot through the heart still has some seconds in it.
+const BEAR_HEART: (typeof WOUNDS)[Zone] = { damage: 160, bleed: 30 };
+export const MAUL_REACH = 2.2; // metres from you at which a charging bear strikes
+const BLUFFED = 45;            // seconds a bear leaves you be after a charge that didn't reach you
+// A bear's nose: how far it smells a carcass, metres; how long it takes to eat
+// one, seconds; and how much more it minds you at a kill, and how much sooner
+// it comes at you there.
+export const CARCASS_SMELL = 400;
+export const EATING = 300;
+const GUARDING = { flight: 2.2, warn: 0.4 };
+const REARING = 3; // seconds a bear stands up to look at you, as it first notices you
 
 // How far from its burrows a warren feeds at this hour: its day's range,
 // widening through the evening to its dusk range from 7 to 9 p.m., and
@@ -131,6 +197,14 @@ const WARREN_LIVE = 160;       // metres within which warrens are alive
 export const packAwake = (hour: number, offset: number) => hour >= 19 || hour < 6.5 || (hour + offset) % 6 < 1.5;
 export const isNight = (hour: number) => hour >= 20 || hour < 5.5;
 export const HOWL = 9; // seconds a pack's howl lasts
+
+// How bold packs are about hunting you, 0 to 1: hungriest in winter, hardly
+// at all in summer, and bolder the weaker you are, from wounds or hunger.
+export const PACK_SEASONS = [0.3, 0.12, 0.35, 0.8]; // spring, summer, fall, winter
+export function packBoldness(season: number, health: number, hunger: number): number {
+  const weak = Math.max(0, 1 - health / 100) * 0.4 + (hunger >= STARVING ? 0.2 : 0);
+  return Math.min(1, (PACK_SEASONS[season] ?? 0) + weak);
+}
 
 export interface HerdTerrain {
   sample(x: number, y: number): TerrainSample;
@@ -208,8 +282,9 @@ function planIn(terrain: HerdTerrain, key: string, id: string, cx: number, cy: n
   return null;
 }
 
-// What a herd is doing now.
-type Mode = 'calm' | 'wary' | 'flee';
+// What a herd is doing now. Only bears warn, charge, and maul (stand over you,
+// knocked down), and only wolves stalk you.
+export type Mode = 'calm' | 'wary' | 'flee' | 'warn' | 'charge' | 'maul' | 'stalk';
 
 export interface Animal {
   kind: string;
@@ -237,6 +312,7 @@ export interface Animal {
   harvested: number;               // the share of the work of harvesting it done (harvest.ts)
   sees: number;                    // how much of you it can see past what's in the way, 0 to 1
   glance: number;                  // seconds until that's looked into again
+  back: number;                    // a hunter's: seconds it's still falling back after rushing in at you
 }
 
 export interface Herd {
@@ -262,7 +338,29 @@ export interface Herd {
   howling: number;                 // seconds of the howl so far, or -1 if not howling
   nextHowl: number;                // seconds until it next howls, if it's night and they're at ease
   holes: [number, number, number][]; // a warren's burrows: where each is, metres
+  // A bear's or a pack's: seconds it'll leave you be. A bear's: metres short of you a bluff charge
+  // stops (0 for a real one); how near you were when it began to warn you;
+  // and whether you were running from it last time it looked.
+  spent: number; bluff: number; stand: number; chased: boolean;
+  // And its nose: what it's making for (a carcass, or meat on you), the one
+  // it's eating, seconds spent on it, and seconds till it sniffs the air again.
+  scent: { x: number; z: number; carcass: Animal | null } | null; meal: Animal | null; fed: number; nose: number;
+  // A pack's hunt (HerdKind.hunt): seconds till it next thinks of hunting
+  // you; metres it keeps off you; which way round you it came from (a
+  // heading from you); its nerve; the one rushing in at you, seconds till the
+  // next does, and seconds this one has been at it; seconds you've been by a
+  // fire; whether it has lost its leader, or too many others, when it hunts
+  // you no more; how many of the others are dead; and, for a wounded wolf gone
+  // off by itself, the pack it left, which minds if it dies.
+  think: number; hold: number; ring: number; nerve: number; rusher: Animal | null; lunge: number; rushed: number; warmed: number; broken: boolean;
+  dead: number; left: Herd | null;
 }
+
+// What a bear can smell besides carcasses: meat you're carrying, say. Metres.
+export interface Scent { x: number; z: number; reach: number }
+// Bears through the year: about, hungry, or asleep in their dens.
+export type BearTime = 'about' | 'hungry' | 'denned';
+const HUNGRY = { smell: 1.6, flight: 1.3 };
 
 // Trunks to keep off, if the herds are told of them: whether something `body`
 // metres round at (x, z) metres would touch one.
@@ -297,6 +395,23 @@ export class Herds {
   // How much of you shows from an eye at (x, y, z) metres, 0 to 1, if the
   // herds are told of what's in the way.
   sight: (x: number, y: number, z: number) => number = () => 1;
+  // A charging bear has reached you: true if it knocked you down, false if
+  // it couldn't get at you (asleep in camp, say, or out on the water), when
+  // it breaks off as if it had bluffed. Without it, every charge is a bluff.
+  strike: ((herd: Herd, a: Animal) => boolean) | null = null;
+  // What else bears can smell, if the herds are told (Scent); and a carcass a
+  // bear has finished eating, gone like a harvested one.
+  scents: () => Scent[] = () => [];
+  eaten: ((a: Animal) => void) | null = null;
+  // How bold packs are about hunting you, 0 to 1 (packBoldness). At 0, as
+  // here unless told otherwise, they never do. (For testing, more than 1
+  // makes them likelier to begin, but no bolder once they have.)
+  boldness: () => number = () => 0;
+  // Burning fires, metres, if the herds are told of them: wolves keep off you by one.
+  fires: () => { x: number; z: number }[] = () => [];
+  // A wolf rushing in has reached you: true if it bit you. Either way it falls back.
+  bite: ((herd: Herd, a: Animal) => boolean) | null = null;
+  private bears: BearTime = 'about';
   private hour = 12;
   private you: Presence = PLAIN;
   private empty = new Set<string>(); // cells near you with nothing in them
@@ -305,6 +420,17 @@ export class Herds {
   constructor(private terrain: HerdTerrain, private seed: string) {}
 
   clear() { this.live.clear(); this.empty.clear(); }
+
+  // The time of year, for bears. Denned, none wake, and those far from you go;
+  // hungry (fattening in the fall, or just out of their dens), they smell food
+  // from further off, and mind you more.
+  bearTime(time: BearTime) {
+    if (time === this.bears) return;
+    const denned = (t: BearTime) => t === 'denned';
+    if (denned(time) !== denned(this.bears)) this.empty.clear(); // cells passed over may have a bear now, or none
+    this.bears = time;
+    if (denned(time)) for (const [key, herd] of this.live) if (herd.kind.bear && herd.mode === 'calm') this.live.delete(key);
+  }
 
   // Packs of wolves whose homes are within `radius` metres of (px, pz), alive
   // or not, for their howls to be heard from far off: where each is, metres.
@@ -336,7 +462,7 @@ export class Herds {
         near.add(key);
         if (this.empty.has(key) || this.live.has(key)) continue;
         const plan = planOf(this.terrain, this.seed, cx, cy);
-        if (plan) this.live.set(key, this.wake(plan, m, vs));
+        if (plan && !(this.bears === 'denned' && HERDS[plan.kind].bear)) this.live.set(key, this.wake(plan, m, vs));
         else this.empty.add(key);
       }
     }
@@ -350,8 +476,78 @@ export class Herds {
   }
 
   // A shot, heard from (x, z) metres: every herd within `radius` bolts from it.
+  // A bear, unless it's already coming, may come at it instead; a pack
+  // hunting you falls back, unless it has lost its nerve.
   startle(x: number, z: number, radius: number) {
-    for (const herd of this.live.values()) if (herd.animals.some(a => a.under < 0 && Math.hypot(a.x - x, a.z - z) < radius)) this.bolt(herd, x, z);
+    for (const herd of this.live.values()) {
+      if (!herd.animals.some(a => a.under < 0 && Math.hypot(a.x - x, a.z - z) < radius)) continue;
+      const b = herd.kind.bear;
+      if (herd.mode === 'stalk') this.unnerve(herd, herd.kind.hunt!.shot, x, z);
+      else if (!b) this.bolt(herd, x, z);
+      else if (herd.mode === 'charge' || herd.mode === 'maul') continue;
+      else if (herd.spent <= 0 && Math.hypot(herd.x - x, herd.z - z) < b.provoke && Math.random() < b.shot) this.charge(herd, !herd.meal && Math.random() < b.bluff);
+      else this.bolt(herd, x, z);
+    }
+  }
+
+  // A pack hunting you loses `cost` of its nerve to something at (x, z): it
+  // falls back, or with no nerve left scatters, and leaves you be.
+  private unnerve(herd: Herd, cost: number, x: number, z: number) {
+    const h = herd.kind.hunt!;
+    if ((herd.nerve -= cost) <= 0) { this.scatter(herd, x, z, h.scared); return; }
+    herd.hold = Math.min(h.far, herd.hold + h.flinch);
+    if (herd.rusher) this.fallBack(herd, herd.rusher);
+  }
+
+  // A pack runs off from (x, z), and leaves you be for at least `spent` seconds.
+  private scatter(herd: Herd, x: number, z: number, spent: number) {
+    herd.rusher = null;
+    if (herd.mode === 'stalk') herd.mode = 'calm';
+    this.bolt(herd, x, z);
+    herd.spent = Math.max(herd.spent, spent);
+  }
+
+  // A wolf that has rushed in at you goes back to its place, and another comes in a while.
+  private fallBack(herd: Herd, a: Animal) {
+    const [least, most] = herd.kind.hunt!.between;
+    if (herd.rusher === a) herd.rusher = null;
+    a.back = 2.5 + Math.random();
+    herd.lunge = least + Math.random() * (most - least);
+  }
+
+  // A bear comes at you; a bluff stops some metres short.
+  private charge(herd: Herd, bluff: boolean) {
+    herd.mode = 'charge';
+    herd.since = 0;
+    herd.bluff = bluff ? 4 + Math.random() * 4 : 0;
+  }
+
+  // A bear that's done with you ambles off, away from (x, z), and leaves you be for a while.
+  private leave(herd: Herd, x: number, z: number, spent: number) {
+    const a = herd.animals[0];
+    if (a) { herd.x = a.x; herd.z = a.z; a.slot = [0, 0]; a.m.speed = Math.min(a.m.speed, 2); }
+    herd.mode = 'calm';
+    herd.since = 0;
+    herd.spent = spent;
+    herd.suspicion = 0;
+    herd.suffer = herd.kind.wary;
+    herd.drift = Math.atan2(herd.x - x, herd.z - z);
+  }
+
+  // A bear that knocked you down is gone some way by the time you come round,
+  // `metres` from you at (x, z), wherever it can stand.
+  sendOff(herd: Herd, x: number, z: number, m: number, metres: number) {
+    const a = herd.animals[0];
+    if (!a) return;
+    const away = Math.atan2(a.x - x, a.z - z);
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 2, -2, Math.PI]) {
+      const tx = x + Math.sin(away + turn) * metres, tz = z + Math.cos(away + turn) * metres;
+      if (this.footing(tx, tz, m, false)) { a.x = tx; a.z = tz; break; }
+    }
+    a.m.speed = 0;
+    this.leave(herd, x, z, herd.kind.bear?.spent ?? 0);
+    herd.near = Infinity;
+    herd.closing = 0;
   }
 
   private bolt(herd: Herd, x: number, z: number) {
@@ -369,27 +565,49 @@ export class Herds {
 
   // Wounds an animal with a ball travelling along (dx, dz), fired from (x, z).
   // It drops, or goes off by itself, as hurt animals do, while the rest bolt.
+  // A bear that lives through it makes off, or comes on at whoever shot it.
   wound(herd: Herd, a: Animal, zone: Zone, dx: number, dz: number, x: number, z: number) {
-    const { damage, bleed, lames } = WOUNDS[zone];
+    const b = herd.kind.bear;
+    const { damage, bleed, lames } = b && zone === 'heart' ? BEAR_HEART : WOUNDS[zone];
     a.health -= damage;
     a.bleed += bleed;
     a.lame ||= !!lames;
     a.side = dx * Math.cos(a.heading) - dz * Math.sin(a.heading) > 0 ? -1 : 1; // over, the way the ball was going
+    if (b) {
+      if (a.health <= 0) this.drop(herd, a);
+      else if (Math.random() < b.hurt) { herd.mode = 'calm'; this.bolt(herd, x, z); }
+      else this.charge(herd, false);
+      return;
+    }
+    const hunting = herd.mode === 'stalk';
     if (a.health <= 0) this.drop(herd, a);
     else if (herd.animals.length > 1 && !herd.kind.warren) {
       herd.animals = herd.animals.filter(o => o !== a);
       Object.assign(a, { slot: [0, 0], lag: 0, rank: 0 });
-      const alone: Herd = { ...herd, x: a.x, z: a.z, homeX: a.x, homeZ: a.z, mode: 'calm', near: Infinity, closing: 0, animals: [a], fallen: [], nextHowl: Infinity, holes: [] };
+      const alone: Herd = { ...herd, x: a.x, z: a.z, homeX: a.x, homeZ: a.z, mode: 'calm', near: Infinity, closing: 0, animals: [a], fallen: [], nextHowl: Infinity, holes: [],
+        rusher: null, broken: true, spent: Infinity, left: herd }; // (a wolf alone hunts nobody)
       this.live.set(`${herd.plan.id}${STRAY}${this.strays++}`, alone);
       this.bolt(alone, x, z);
     }
-    this.bolt(herd, x, z);
+    // Shoot a pack's leader, and it's done with you; any other, and it leaves
+    // you be a while (longer if it's dead: see drop).
+    const h = herd.kind.hunt;
+    if (h && a.kind === 'alpha') { herd.broken = true; this.scatter(herd, x, z, Infinity); }
+    else if (h && hunting) this.scatter(herd, x, z, h.scared);
+    else this.bolt(herd, x, z);
   }
 
   private drop(herd: Herd, a: Animal) {
     herd.animals = herd.animals.filter(o => o !== a);
     herd.fallen.push(a);
     a.health = a.bleed = a.fall = 0;
+    // Each wolf dead, at once or later of its wounds, keeps its pack off you longer.
+    const pack = herd.left ?? herd, h = herd.kind.hunt;
+    if (h && a.kind !== 'alpha') {
+      const spent = h.bereft[pack.dead++];
+      if (spent === undefined) pack.broken = true;
+      else pack.spent = Math.max(pack.spent, spent);
+    }
     if (!herd.animals.length) { herd.mode = 'calm'; herd.howling = -1; }
   }
 
@@ -462,7 +680,7 @@ export class Herds {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.standAt(ax, az, m, vs),
         heading: rand() * Math.PI * 2, m: motion, slot: [ax - x, az - z], until: rand() * 20, looking: 0,
         leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
-        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0, sees: 1, glance: i % 6 * 0.07, // (staggered, without drawing on rand, which would move them all)
+        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0, sees: 1, glance: i % 6 * 0.07, back: 0, // (staggered, without drawing on rand, which would move them all)
       };
     });
     const holes = (plan.holes ?? []).map(({ dx, dy }): [number, number, number] => [x + dx, this.standAt(x + dx, z + dy, m, vs), z + dy]);
@@ -474,6 +692,8 @@ export class Herds {
       plan, kind, x, z, homeX: x, homeZ: z, drift: rand() * Math.PI * 2, mode: 'calm', since: 0, away: [1, 0], ran: 0,
       near: Infinity, closing: 0, still: 0, suffer: kind.wary, suspicion: 0, lost: 0, animals, fallen: [],
       offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0), holes,
+      spent: 0, bluff: 0, stand: 0, chased: false, scent: null, meal: null, fed: 0, nose: rand() * 2,
+      think: (kind.hunt?.think ?? 0) * 0.5, hold: 0, ring: 0, nerve: 1, rusher: null, lunge: 0, rushed: 0, warmed: 0, broken: false, dead: 0, left: null,
     };
   }
 
@@ -517,7 +737,17 @@ export class Herds {
     const pressed = k.flight * (1 + (k.pressed - 1) * Math.min(1.6, Math.max(0, herd.closing / 1.4))) + 2 * Math.max(0, herd.closing - 6);
     const flight = Math.max(k.flight * LEAST, pressed * reach ** 0.75);
     herd.lost = felt > k.wary * 1.25 ? herd.lost + dt : 0;
-    if (herd.mode === 'calm') {
+    if (k.hunt && this.stalk(herd, near, dt, px, pz, m, vs)) return;
+    if (k.bear) {
+      this.temper(herd, felt, flight, near, dt, px, pz);
+      // Warning, charging or standing over you, it goes its own way, and the herd's middle with it.
+      if (herd.mode === 'warn' || herd.mode === 'charge' || herd.mode === 'maul') {
+        const a = herd.animals[0];
+        this.stepAnimal(herd, a, dt, px, pz, m, vs, herd.mode === 'charge' ? k.bear.charge * vigour(a, k) : 0, climber);
+        herd.x = a.x; herd.z = a.z;
+        return;
+      }
+    } else if (herd.mode === 'calm') {
       herd.suspicion = Math.max(0, herd.suspicion - dt / (k.settle * 1.5));
       if (above.length && (felt < Math.min(herd.suffer, k.wary) || near < k.flight * LEAST)) {
         become('wary');
@@ -571,13 +801,20 @@ export class Herds {
       for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, dash, climber);
       return;
     }
-    if (herd.mode === 'calm' && awake && herd.howling < 0) {
+    if (herd.mode === 'calm' && herd.scent) {
+      // A bear following its nose, at a steady walk, to stand over what it smelt.
+      const dx = herd.scent.x - herd.x, dz = herd.scent.z - herd.z, d = Math.hypot(dx, dz);
+      herd.drift = Math.atan2(dx, dz);
+      dir = [Math.sin(herd.drift), Math.cos(herd.drift)];
+      speed = d < 1.5 ? 0 : Math.min(1.1, d);
+    } else if (herd.mode === 'calm' && awake && herd.howling < 0) {
       // Wandering, and back towards home if it has strayed far.
       herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * (pack ? 0.25 : 0.1) * dt;
       const hx = herd.homeX - herd.x, hz = herd.homeZ - herd.z, strayed = Math.hypot(hx, hz);
       if (strayed > (pack?.range ?? 150)) herd.drift = Math.atan2(hx, hz);
       dir = [Math.sin(herd.drift), Math.cos(herd.drift)];
-      speed = pack ? Math.min(...herd.animals.map(a => a.leg)) * pack.roam : 0.12;
+      // A bear forages on slowly, or ambles off from you, done with you.
+      speed = pack ? Math.min(...herd.animals.map(a => a.leg)) * pack.roam : k.bear ? (herd.spent > 0 && herd.since < 60 ? 1 : 0.3) : 0.12;
     } else if (herd.mode === 'flee') {
       const fx = herd.x - px, fz = herd.z - pz, d = Math.hypot(fx, fz) || 1;
       if (near < k.wary * 1.2) { // still close: away from you
@@ -609,6 +846,182 @@ export class Herds {
     }
 
     for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, speed, climber);
+  }
+
+  // A pack hunting you, or thinking of it (HerdKind.hunt). True while it's
+  // stalking you, when it moves its wolves itself.
+  private stalk(herd: Herd, near: number, dt: number, px: number, pz: number, m: number, vs: number): boolean {
+    const k = herd.kind, h = k.hunt!;
+    herd.spent = Math.max(0, herd.spent - dt);
+    const byFire = this.fires().some(f => Math.hypot(f.x - px, f.z - pz) < h.fire);
+    if (herd.mode !== 'stalk') {
+      if ((herd.think -= dt) > 0) return false;
+      herd.think = h.think * (0.5 + Math.random());
+      const bold = this.boldness();
+      if (bold <= 0 || herd.broken || herd.spent > 0 || byFire || herd.mode === 'flee' || near > h.from || !packAwake(this.hour, herd.offset)) return false;
+      if (Math.random() >= bold * h.chance) return false;
+      herd.mode = 'stalk';
+      herd.since = 0;
+      herd.howling = -1;
+      herd.hold = Math.max(h.near + 20, Math.min(h.far, near));
+      herd.ring = Math.atan2(herd.x - px, herd.z - pz);
+      herd.nerve = 1 + Math.min(1, bold) * h.bolder;
+      herd.rusher = null;
+      herd.warmed = 0;
+      herd.lunge = h.between[0] + Math.random() * (h.between[1] - h.between[0]);
+    }
+
+    // One they left wounded has died meanwhile.
+    if (herd.broken || herd.spent > 0) { this.scatter(herd, px, pz, herd.spent); return false; }
+
+    // Left far behind, or kept off by your fire long enough, they give up on you.
+    herd.warmed = byFire ? herd.warmed + dt : Math.max(0, herd.warmed - dt);
+    if (Math.hypot(herd.x - px, herd.z - pz) > h.lost || herd.warmed > h.patience) {
+      herd.mode = 'calm';
+      herd.since = 0;
+      herd.rusher = null;
+      herd.spent = h.scared;
+      herd.drift = Math.atan2(herd.x - px, herd.z - pz);
+      return false;
+    }
+
+    // Creeping in, faster if you run; by a fire, no nearer than it lets them.
+    const least = byFire ? h.keep : h.near, running = !!this.you.running;
+    herd.hold = herd.hold > least ? Math.max(least, herd.hold - h.creep * (running ? 4 : 1) * dt) : herd.hold + (least - herd.hold) * (1 - Math.exp(-dt));
+
+    // Stand and face their leader down once it's close, and their nerve goes.
+    const leader = herd.animals[0];
+    if (leader?.kind === 'alpha' && this.faces(leader, px, pz, h.cone) && herd.closing > -0.5 && !running && Math.hypot(leader.x - px, leader.z - pz) < h.near + h.faced + 6)
+      herd.nerve -= dt / h.stare;
+    if (herd.nerve <= 0) { this.scatter(herd, px, pz, h.scared); return false; }
+
+    // One at a time they rush in, bite, and fall back.
+    herd.lunge -= dt;
+    const r = herd.rusher;
+    if (r && !herd.animals.includes(r)) herd.rusher = null;
+    else if (r) {
+      herd.rushed += dt;
+      if (Math.hypot(r.x - px, r.z - pz) < h.reach) { this.bite?.(herd, r); this.fallBack(herd, r); }
+      else if (byFire || herd.rushed > 6) this.fallBack(herd, r);
+    } else if (!byFire && herd.lunge <= 0 && (herd.hold <= h.near + 3 || (running && herd.hold < h.near + 25))) {
+      // One you aren't facing; if you face them all for long, or run, any but the leader.
+      const ready = herd.animals.filter(a => a.back <= 0 && (a.kind !== 'alpha' || herd.animals.length === 1));
+      const behind = ready.filter(a => !this.faces(a, px, pz, h.cone));
+      const from = behind.length ? behind : running || herd.lunge < -12 ? ready : [];
+      let best = Infinity;
+      for (const a of from) {
+        const d = Math.hypot(a.x - px, a.z - pz);
+        if (d < best) { best = d; herd.rusher = a; herd.rushed = 0; }
+      }
+    }
+
+    for (const a of herd.animals) {
+      a.back = Math.max(0, a.back - dt);
+      this.stepAnimal(herd, a, dt, px, pz, m, vs, 0, k.climber);
+    }
+    herd.x = herd.animals.reduce((s, a) => s + a.x, 0) / herd.animals.length;
+    herd.z = herd.animals.reduce((s, a) => s + a.z, 0) / herd.animals.length;
+    return true;
+  }
+
+  // Whether you're facing a, within `cone` radians.
+  private faces(a: Animal, px: number, pz: number, cone: number): boolean {
+    const facing = this.you.facing;
+    return facing !== undefined && Math.abs(wrap(Math.atan2(a.x - px, a.z - pz) - facing)) < cone;
+  }
+
+  // What a bear does about you (its herd is one bear). Like any other, it
+  // notices you and watches, growing suspicious; but then it warns you, and
+  // if you don't back off, it charges.
+  private temper(herd: Herd, felt: number, flight: number, near: number, dt: number, px: number, pz: number) {
+    const k = herd.kind, b = k.bear!, a = herd.animals[0];
+    const become = (mode: Mode) => { herd.mode = mode; herd.since = 0; };
+    herd.spent = Math.max(0, herd.spent - dt);
+    // At a kill it won't share, it minds you from further off, warns you
+    // briefly, and never bluffs; hungry, it minds you more.
+    const guarding = herd.meal !== null;
+    flight *= (guarding ? GUARDING.flight : 1) * (this.bears === 'hungry' ? HUNGRY.flight : 1);
+    const warn = b.warn * (guarding ? GUARDING.warn : 1), bluffs = guarding ? 0 : b.bluff;
+    // Breaking into a run near it, away or past, may set it after you: once each time.
+    const running = !!this.you.running && herd.closing < 2, broke = running && !herd.chased;
+    herd.chased = running;
+    const aware = herd.mode === 'wary' || herd.mode === 'warn' || (herd.mode === 'calm' && felt < k.wary);
+    if (broke && aware && herd.spent <= 0 && Math.random() < b.chase) { this.charge(herd, false); return; }
+
+    switch (herd.mode) {
+      case 'calm':
+        herd.suspicion = Math.max(0, herd.suspicion - dt / (k.settle * 1.5));
+        this.forage(herd, dt);
+        if (herd.spent > 0) return; // done with you, it pays you no mind
+        if (felt < Math.min(herd.suffer, k.wary) || near < Math.max(k.flight * LEAST, guarding ? flight : 0)) { become('wary'); herd.suspicion = Math.max(NOTICED, herd.suspicion); }
+        if (felt > k.wary * 1.3) herd.suffer = k.wary;
+        return;
+      case 'wary': {
+        // Up on its hind legs at first, it takes a good look before making up its mind.
+        const sure = Math.min(2, Math.max(0, (k.wary - felt) / ((k.wary - k.flight) / 2)));
+        if (herd.since > REARING) herd.suspicion += sure ** 3 * dt / k.patience;
+        if (near < flight || herd.suspicion >= 1) { become('warn'); herd.stand = near; }
+        else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = felt * 0.85; become('calm'); }
+        else if (herd.lost > 3 + k.settle * 0.12 && herd.since > 5) become('calm');
+        return;
+      }
+      case 'warn':
+        // Back off and it lets you go; stand there or come on and it comes for you.
+        if (near < flight * 0.5) this.charge(herd, Math.random() < bluffs);
+        else if (near > Math.max(herd.stand + 6, flight * 1.3)) { become('wary'); herd.suspicion = SHAKEN; }
+        else if (herd.since > warn) {
+          if (near < herd.stand + 2) this.charge(herd, Math.random() < bluffs);
+          else { become('wary'); herd.suspicion = SHAKEN; }
+        }
+        return;
+      case 'charge':
+        // A bluff stops short and turns away; so does one that can't get at you, or that you got away from.
+        if (herd.bluff > 0 && (near < herd.bluff || (near < herd.bluff + 1.5 && a.m.speed < 1))) this.leave(herd, px, pz, BLUFFED);
+        else if (herd.bluff === 0 && near < MAUL_REACH) {
+          if (this.strike?.(herd, a)) { become('maul'); a.m.speed = Math.min(a.m.speed, 2); return; }
+          this.leave(herd, px, pz, BLUFFED);
+        }
+        else if (herd.since > 14 || near > k.wary * 2.5) this.leave(herd, px, pz, BLUFFED);
+        return;
+      case 'maul':
+        if (herd.since > 40) this.leave(herd, px, pz, b.spent); // (if nothing sends it off)
+        return;
+      case 'flee':
+        if (herd.ran > k.run && near > k.wary * 1.4) { herd.suffer = k.wary; herd.spent = b.spent * 0.3; become('calm'); }
+        return;
+    }
+  }
+
+  // A bear's nose. Now and then it sniffs the air for a carcass, or failing
+  // that meat on you, and makes for the nearest it smells. At a carcass it
+  // eats, for EATING seconds, and then there's nothing left but the bones.
+  private forage(herd: Herd, dt: number) {
+    const a = herd.animals[0], keen = this.bears === 'hungry' ? HUNGRY.smell : 1;
+    const meal = herd.meal;
+    if (meal) {
+      if (![...this.live.values()].some(h => h.fallen.includes(meal))) { herd.meal = herd.scent = null; return; } // you've taken it
+      if (Math.hypot(meal.x - a.x, meal.z - a.z) < 5) herd.fed += dt;
+      if (herd.fed > EATING) {
+        this.take(meal);
+        this.eaten?.(meal);
+        herd.meal = herd.scent = null;
+        herd.fed = 0;
+      }
+      return;
+    }
+    if ((herd.nose -= dt) > 0) return;
+    herd.nose = 2 + Math.random();
+    let best = Infinity;
+    herd.scent = null;
+    for (const other of this.live.values()) for (const c of other.fallen) {
+      const d = Math.hypot(c.x - a.x, c.z - a.z);
+      if (c.m.limp >= 1 && d < CARCASS_SMELL * keen && d < best) { best = d; herd.scent = { x: c.x, z: c.z, carcass: c }; }
+    }
+    if (!herd.scent && herd.spent <= 0) for (const s of this.scents()) {
+      const d = Math.hypot(s.x - a.x, s.z - a.z);
+      if (d < s.reach * keen && d < best) { best = d; herd.scent = { x: s.x, z: s.z, carcass: null }; }
+    }
+    if (herd.scent?.carcass && best < 4) { herd.meal = herd.scent.carcass; herd.fed = 0; }
   }
 
   // The burrow that's nearest without taking it towards you.
@@ -643,7 +1056,7 @@ export class Herds {
     const mode: Mode = herd.mode === 'flee' && herd.since < a.lag && Math.hypot(a.x - px, a.z - pz) > k.flight * 1.5 ? 'wary' : herd.mode;
     a.until -= dt;
     let tx = herd.x + a.slot[0], tz = herd.z + a.slot[1];
-    let want = 0, graze = 0, alert = 0, lookAt = a.looking, rest = 0, howl = 0;
+    let want = 0, graze = 0, alert = 0, lookAt = a.looking, rest = 0, howl = 0, short = Infinity, rear = 0;
 
     if (mode === 'calm' && k.pack && herdSpeed > 0) {
       // Travelling in single file behind the leader, each keeping its place.
@@ -691,6 +1104,35 @@ export class Herds {
       if (k.warren && a.looking !== 0) alert = 1; // a rabbit sits up to look about
     } else if (mode === 'wary') {
       alert = 1;
+      // A bear first stands up on its hind legs, to see and smell you better.
+      if (k.bear && herd.since < REARING) rear = 1;
+    } else if (mode === 'warn') {
+      // Facing you, head low and swinging from side to side.
+      graze = 0.35;
+    } else if (mode === 'charge') {
+      // Flat out, unless it's bluffing: then it pulls up short, skidding.
+      tx = px; tz = pz;
+      short = herd.bluff > 0 ? Math.hypot(px - a.x, pz - a.z) - herd.bluff : Infinity;
+      want = herdSpeed * Math.min(1, Math.max(0, short) / 6);
+    } else if (mode === 'maul') {
+      // Over you, nosing at you.
+      tx = px; tz = pz;
+      want = Math.hypot(tx - a.x, tz - a.z) > 2 ? WALK * a.leg : 0;
+      graze = want ? 0 : 1;
+    } else if (mode === 'stalk' && herd.rusher === a) {
+      // Rushing in at you.
+      tx = px; tz = pz;
+      want = k.hunt!.rush * vigour(a, k);
+    } else if (mode === 'stalk') {
+      // Spread round you, head low, the leader in front and the rest out
+      // either side of it, keeping off while you face them or after a rush.
+      const h = k.hunt!, i = herd.animals.indexOf(a), wide = Math.max(1, Math.ceil((herd.animals.length - 1) / 2));
+      const round = herd.ring + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * h.flank / wide;
+      const off = herd.hold + (a.back > 0 || this.faces(a, px, pz, h.cone) ? h.faced : 0);
+      tx = px + Math.sin(round) * off; tz = pz + Math.cos(round) * off;
+      const gap = Math.hypot(tx - a.x, tz - a.z);
+      want = gap < 1.5 ? 0 : Math.min(h.rush * 0.75, 0.5 + gap * 0.5);
+      graze = 0.25;
     } else if (k.warren) {
       // Straight for its burrow, and down it.
       [tx, , tz] = herd.holes[a.hole];
@@ -704,6 +1146,9 @@ export class Herds {
     }
 
     if (a.bleed || a.lame) want = Math.min(want, k.bolt * vigour(a, k));
+    // A bear coming for you comes up or down any slope, and so does a pack hunting you.
+    if (mode === 'charge' || mode === 'maul' || mode === 'stalk') climber = true;
+    const rushing = mode === 'charge' || (mode === 'stalk' && herd.rusher === a);
 
     // Turn towards where it's going, round any trunk, water or drop in the way;
     // then go, slower while still turning, and slower uphill.
@@ -722,14 +1167,15 @@ export class Herds {
         const h = [goal + side * swerve, goal - side * swerve].find(clear);
         if (h !== undefined) { goal = h; break; }
       }
-      const turn = wrap(goal - a.heading), most = (mode === 'flee' ? 6 : 1.6) * dt;
+      const hurried = mode === 'flee' || rushing;
+      const turn = wrap(goal - a.heading), most = (hurried ? 6 : 1.6) * dt;
       a.heading = wrap(a.heading + Math.max(-most, Math.min(most, turn)));
       want *= Math.max(0.2, Math.cos(Math.min(Math.PI / 2, Math.abs(turn))));
       const up = this.grade(a.x, a.z, Math.sin(a.heading), Math.cos(a.heading), m, vs);
       // (Fleeing, a slope slows them no more than it does you.)
-      if (up > 0) want *= Math.max(0.35, 1 - up * (climber ? 0.5 : mode === 'flee' ? 0.9 : 1.5));
+      if (up > 0) want *= Math.max(0.35, 1 - up * (climber ? 0.5 : hurried ? 0.9 : 1.5));
     } else want = 0;
-    a.m.speed += (want - a.m.speed) * ease(mode === 'flee' ? 3 : 2);
+    a.m.speed += (want - a.m.speed) * ease(short < 6 ? 8 : mode === 'flee' || rushing ? 3 : 2);
     const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
     // Into a trunk: it slips round it, or failing that stops (though one that
     // woke up on a trunk may step off). Bolting, water and drops don't stop it
@@ -751,18 +1197,22 @@ export class Herds {
     a.pitch += (-Math.atan(along) * 0.85 - a.pitch) * ease(6);
     a.roll += (Math.atan(across) * 0.4 - a.roll) * ease(6);
 
-    // Where it looks: at you if wary, about if grazing, ahead if running.
-    if (mode === 'wary') {
+    // Where it looks: at you if wary or stalking you, about if grazing, ahead
+    // if running. A bear warning you swings its head.
+    const facing = mode === 'wary' || mode === 'warn' || (mode === 'stalk' && !rushing);
+    if (facing) {
       const ox = px - a.x, oz = pz - a.z;
       lookAt = wrap(Math.atan2(ox * Math.cos(a.heading) - oz * Math.sin(a.heading), ox * Math.sin(a.heading) + oz * Math.cos(a.heading)));
+      if (mode === 'warn') lookAt += Math.sin(a.m.time * 2.6) * 0.35;
     }
     if (a.m.speed > 0.3) lookAt = 0;
     watch(a.m, lookAt, dt);
-    if (mode === 'wary') a.heading = wrap(a.heading + a.m.turn * dt); // turning on the spot to face you
+    if (facing) a.heading = wrap(a.heading + a.m.turn * dt); // turning on the spot to face you
     a.m.graze += (graze - a.m.graze) * ease(1.5);
     a.m.alert += (alert - a.m.alert) * ease(4);
     a.m.rest += (rest - a.m.rest) * ease(rest ? 0.8 : 3); // slow to lie down, quick to get up
     a.m.howl += (howl - a.m.howl) * ease(2.5);
+    a.m.rear += (rear - a.m.rear) * ease(rear ? 2 : 4);
     advance(a.m, a.rig, dt);
   }
 }

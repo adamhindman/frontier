@@ -31,9 +31,13 @@ export interface Motion {
   rest: number;    // 0 standing, 1 lying down: forelegs out in front, hind legs folded under
   howl: number;    // 0 not, 1 muzzle raised to the sky
   limp: number;    // 0 alive, 1 dead and slack, for herds.ts to lay on its side
+  rear: number;    // 0 on all fours, 1 standing up on its hind legs (a bear)
 }
 
-export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0, rest: 0, howl: 0, limp: 0 });
+export const motionAt = (phase = 0): Motion => ({ phase, speed: 0, graze: 0, alert: 0, look: 0, turn: 0, time: 0, rest: 0, howl: 0, limp: 0, rear: 0 });
+
+// Standing up: radians the body tips back, from all fours.
+export const REAR = 1.2;
 
 // How far round an animal looks with its neck and head alone; past EASY it
 // would rather turn its body, at up to TURN_RATE radians a second.
@@ -202,6 +206,24 @@ export function pose(rig: Rig, m: Motion, out: Float32Array, at = 0): Float32Arr
     out[at + 12] += rig.leg * (-HUNCH.drop * hunch + SIT.rise * sit);
     out[at + 13] -= SIT.tilt * sit;
     out[at + 8] += SIT.tilt * sit * 0.9;
+  }
+  // Standing up on its hind legs: the body tipped back about its middle and
+  // lifted so the hips stay where they were, the hind legs swung to stand
+  // straight under it, the forelegs hanging in front, paws dangling, and the
+  // head bowed to look ahead rather than at the sky.
+  const rear = m.rear * (1 - moving);
+  if (rear > 0) {
+    const tip = REAR * rear, hips = rig.joints[4 + 2 * 2][2] - rig.joints[0][2];
+    out[at + 13] -= tip;
+    out[at + 12] += -hips * Math.sin(tip);
+    for (let leg = 0; leg < 4; leg++) {
+      const hind = leg >= 2;
+      out[at + leg] += rear * ((hind ? -REAR : -REAR * 0.55) - out[at + leg]);
+      out[at + 4 + leg] += rear * ((hind ? 0 : 0.7) - out[at + 4 + leg]);
+    }
+    out[at + 8] += tip * 0.75;
+    out[at + 9] += tip * 0.2;
+    out[at + 11] -= tip * 0.5;
   }
   // Howling: the muzzle raised to the sky.
   out[at + 8] -= m.howl * 0.4;

@@ -2,7 +2,7 @@
 // styles live in index.html.
 
 import { hungerStage } from '../hunger';
-import { getWarmthLabel } from '../playerStats';
+import { getWarmthLabel, WET_PENALTY_SOAKED } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import type { CanoeOption, Expedition } from './expedition';
@@ -37,7 +37,7 @@ export interface HudState {
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
   rifle: 'away' | 'ready' | 'aiming';
   crouching: boolean;
-  among: NationId | null; // the nation whose village you're in, if you're in one
+  among: NationId | null; // the nation whose village or homestead you're in, if you're in one
 }
 
 const fluencyLabel = (fluency: number) => `Fluency: ${Math.round(fluency * 100)}%`;
@@ -141,9 +141,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const el = document.createElement('div');
       el.className = `condition ${kind}`;
       el.dataset.kind = kind;
-      const hint = kind === 'hungry' || kind === 'starving' ? '<small>Press E to eat</small>' : '';
+      const hint = kind === 'hungry' || kind === 'starving' ? '<small>Press E to eat</small>' : kind === 'soaked' ? '<small>Get to a fire, quickly</small>' : '';
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}${hint}</span>`;
-      if (kind === 'wet') nameCondition(el);
+      if (kind === 'soaked' || (kind === 'wet' && !old.has('soaked'))) nameCondition(el); // not as you dry out
       return el;
     }));
   }
@@ -316,7 +316,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         if (heard) noiseEndsIn = null;
         hungerShown = heard ? hungerLevel() : Math.min(hungerShown, hungerLevel()); // eating shows at once
         const conditions: Condition[] = [];
-        if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
+        if (stats.wetPenalty > WET_PENALTY_SOAKED) conditions.push(['soaked', 'wet', 'Soaked in icy water']);
+        else if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
         if (hungerShown === 1) conditions.push(['hungry', 'bowl', 'Hungry']);
         if (hungerShown === 2) conditions.push(['starving', 'bowl', 'Starving']);
         showConditions(conditions);

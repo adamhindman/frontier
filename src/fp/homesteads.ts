@@ -1,14 +1,15 @@
 // Where one or two families of a nation live by themselves, for village.html.
 // They're a fraction of a village's size, so they fit in far more places, and
-// are meant to be met with far more often. Nobody here leads, trades or keeps
-// anything sacred: for that you need the village. The way in is from +z.
+// are meant to be met with far more often. Nobody here trades or keeps anything
+// sacred: for that you need the village. The elder, sitting outside the first
+// house, heads the household as a chief does a village. The way in is from +z.
 
 import * as THREE from 'three';
 import { beam } from './homeShapes';
 import { buildHumbleHome, hearth } from './humbleHomes';
-import { OLD_PALE, fallenStones, stack } from './masonry';
+import { OLD_BUFF, OLD_PALE, fallenStones, stack } from './masonry';
 import { Builder, type Point } from './modelBuilder';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { Village, fromPath } from './village';
 import { bell, charcoalMound, eels, feltLine, helmetLamp, hitchingLine, logHive, pen, traps, vines } from './villageProps';
 import { Waterside } from './waterside';
@@ -42,14 +43,14 @@ export class AurenniHomestead extends Village {
     // What's left of a gateway, the track going through it.
     for (const [x, z, drums] of [[-3.4, 13.4, 3], [4, 13, 1]]) {
       stack(b, { x, z, w: 1.2, d: 1.2, y0: -0.3, y1: 0.35, stone: 1.2 });
-      for (let k = 0; k < drums; k++) b.drum(x + b.random(-0.04, 0.04), 0.35 + k * 0.9, z, 0.44 - k * 0.012, 0.43 - k * 0.012, 0.88, k === 1 ? '#c9b59a' : OLD_PALE, 14);
+      for (let k = 0; k < drums; k++) b.drum(x + b.random(-0.04, 0.04), 0.35 + k * 0.9, z, 0.44 - k * 0.012, 0.43 - k * 0.012, 0.88, k === 1 ? OLD_BUFF : OLD_PALE, 14);
       b.wall(x, z, 1.1, 1.1, 0.35 + drums * 0.9);
     }
     b.posed([6.4, 0.4, 14], [0, 0.5, Math.PI / 2], () => b.drum(0, -0.45, 0, 0.42, 0.42, 0.88, OLD_PALE, 14));
     fallenStones(b, -5.6, 14.2, 7, 1, 1.2);
     pen(b, [[-17.5, -1], [-13, -2.5], [-11.5, 1.5], [-14, 5], [-18, 4]]);
     for (const [x, z, s, kind] of [[-10.5, -13, 1.35, 'oak'], [14.5, -10, 1, 'birch']] as const) {
-      b.posed([x, -0.1, z], [0, x, 0], () => b.addColored(treeShape(kind).scale(s, s, s)));
+      b.posed([x, -0.1, z], [0, x, 0], () => drawTree(b, kind, s));
       b.solid.push({ x, z, w: 0.9 * s, d: 0.9 * s, y0: 0, y1: 4 });
     }
     if (families === 2) vines(b, 12.5, 7, 2, 4);
@@ -57,7 +58,7 @@ export class AurenniHomestead extends Village {
     yield;
 
     // Three generations of one family.
-    this.sitOutside(home, ...first, { woman: true, dye: 0 });
+    this.sitOutside(home, ...first, { woman: true, dye: 0, as: 'elder' });
     this.add('the mother', -2, 0.6, Math.PI + 0.3, 'work', { woman: true });
     this.add('the father', -8, 3, 0, 'walk', { route: [{ x: -10.6, z: 2.8, wait: 7, act: 'stand', facing: -1.7 }, { x: -4, z: 5 }, { x: 2.4, z: 6.2, wait: 7, act: 'work', facing: 1.2 }, { x: -4, z: 5 }] });
     for (let i = 0; i < 2; i++) this.add('a child', -1 - i, 4, 0, 'walk', { child: true, woman: i === 1, route: [{ x: 0.2, z: 3 + i * 0.5 }, { x: -5, z: 6.5 + i * 0.5 }, { x: -2, z: 11 - i * 0.6, wait: 1 + i }, { x: 1.6, z: 9.8 - i * 0.6 }] });
@@ -100,7 +101,7 @@ export class HarganHomestead extends Village {
     this.put(b.build(), 0, 0, 0);
     yield;
 
-    this.sitOutside(home, ...first, { dye: 2 });
+    this.sitOutside(home, ...first, { dye: 2, as: 'elder' });
     this.add('the mother', -2, 1.85, Math.PI, 'work', { woman: true });
     this.add('the father', -11, 7.1, Math.PI / 2, 'work', { dye: 0 });
     [-12.1, -10, -8].forEach((x, i) => this.beast('horse', x, 7.2, (i - 1) * 0.12, { saddle: i === 1 ? undefined : ['#c08a3a', , '#8e3b2c'][i] }));
@@ -145,11 +146,12 @@ export class LethmariHomestead extends Waterside {
     fallenStones(b, -4.2, 12.2, 7, 1.1, 1.2);
     yield;
     for (const [x, z, s] of [[-12, 15.5, 1.4], [15, 18, 1.2]]) {
-      b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => b.addColored(treeShape('willow').scale(s, s, s)));
+      b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => drawTree(b, 'willow', s));
       b.solid.push({ x, z, w: 0.9 * s, d: 0.9 * s, y0: 0, y1: 4 });
     }
-    const first = [-4.05, -0.6, Math.PI / 2 - 0.06, false] as const, home = buildHumbleHome('lethmari', { seed: 'lone', steep: 1.9 });
-    const second = [3.95, 1.2, -Math.PI / 2 - 0.05, false] as const, other = buildHumbleHome('lethmari', { seed: 'lone2', paint: ['#d9a441', '#8f4a5c'], reed: ['#a39a86', '#968d78', '#b0a792', '#877e6a'], steep: 1.5, net: false });
+    // Their decks overlap the jetty's edge, or you'd step down between them.
+    const first = [-3.45, -0.6, Math.PI / 2 - 0.06, false] as const, home = buildHumbleHome('lethmari', { seed: 'lone', steep: 1.9 });
+    const second = [3.33, 1.2, -Math.PI / 2 - 0.05, false] as const, other = buildHumbleHome('lethmari', { seed: 'lone2', paint: ['#d9a441', '#8f4a5c'], reed: ['#a39a86', '#968d78', '#b0a792', '#877e6a'], steep: 1.5, net: false });
     this.house(home, ...first);
     if (families === 2) this.house(other, ...second);
     yield;
@@ -161,7 +163,7 @@ export class LethmariHomestead extends Waterside {
     this.put(b.build(), 0, 0, 0, false, 0);
     yield;
 
-    this.sitOutside(home, ...first, { dye: 2 });
+    this.sitOutside(home, ...first, { dye: 2, as: 'elder' });
     this.add('the mother', 1.4, -5.9, Math.PI, 'work', { woman: true });
     this.add('the father', 0, 8, 0, 'walk', { dye: 0, route: [{ x: 0.1, z: 8 }, { x: -0.2, z: -4 }, { x: -0.6, z: -6.4, wait: 8, act: 'work', facing: -Math.PI / 2 }, { x: -0.2, z: -4 }, { x: 0.2, z: 8 }, { x: 0.5, z: 12.9 }, { x: 3.5, z: 15, wait: 7, act: 'work', facing: Math.PI }, { x: 0.5, z: 12.9 }] });
     this.dangle('a child fishing', 1.2, -8.9, Math.PI, { child: true, holds: 'rod' });
@@ -221,7 +223,7 @@ export class BrennoiHomestead extends Woodland {
     this.hum(hives.map(([x, z]): Point => [x, 0.6, z + 0.3]), 7);
     yield;
 
-    this.sitOutside(home, ...first, { woman: true, dye: 1 });
+    this.sitOutside(home, ...first, { woman: true, dye: 1, as: 'elder' });
     this.add('the mother', 0.6, 0.55, 0, 'work', { woman: true });
     this.add('the father', 3.8, 1.75, 0, 'work', { dye: 0 });
     this.add('someone at the hives', 9.6, 8, 0, 'walk', { route: [{ x: 10.4, z: 6.8, wait: 8, act: 'work', facing: Math.PI }, { x: 5.5, z: 8 }, { x: 1.5, z: 4.5, wait: 4, act: 'talk', facing: -2.8 }, { x: 5.5, z: 8 }] });

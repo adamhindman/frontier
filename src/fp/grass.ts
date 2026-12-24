@@ -10,6 +10,7 @@ import { createNoise2D } from 'simplex-noise';
 import type { Biome } from '../biomes';
 import { createPlantMaterial, plantUniforms, MOST_BARE } from './environment';
 import { randomFrom } from './landmarks';
+import { snowless } from './snowfall';
 import { MESH_CELL, smoothstep, type Terrain, type TerrainSample } from './terrain';
 
 const CELL = 4;             // tiles
@@ -183,14 +184,19 @@ const DRIFTS: Partial<Record<PlantId, { size: number; over: number }>> = {
   daisy: { size: 7, over: 0.25 }, buttercup: { size: 9, over: 0.35 }, poppy: { size: 6, over: 0.5 },
   bluebell: { size: 8, over: 0.35 }, heather: { size: 11, over: 0.1 },
 };
+// The share of each still standing clear when snow lies, all of it withered.
+const ABOVE_SNOW: Partial<Record<PlantId, number>> = { grass: 0.04, tall: 0.7, reed: 0.8, heather: 0.35, scrub: 1 };
+const STRAW = new THREE.Color(0.3, 0.24, 0.13), WITHERED = new THREE.Color(1.25, 0.95, 0.7); // the ground's colour for TINTED ones, and what turns the others
+// Everywhere but the desert, down to the water's edge, though no snow lies just there.
+const withers = (terrain: Terrain, s: TerrainSample) => snowless(terrain, { ...s, wet: -1 }) <= 0.5;
 const TINTED = new Set<PlantId>(['grass', 'tall']); // coloured by the ground they're on
 
 const noise = createNoise2D(randomFrom('grass'));
 const EDGE_MOIST = 0.04, EDGE_ELEV = 0.012; // how raggedly one country's plants give way to the next's
 
 // How thick each plant grows at a spot, per square metre. way (-1 to 1) is the
-// plant's own luck at the edges of things.
-export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number, way: number): Partial<Record<PlantId, number>> {
+// plant's own luck at the edges of things. snowy: whether snow lies.
+export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number, way: number, snowy = false): Partial<Record<PlantId, number>> {
   if (s.wet > DRY) return {};
   const biome = terrain.biomeOf({ ...s, moist: s.moist + way * EDGE_MOIST, elev: s.elev + way * EDGE_ELEV });
   const base = COVER[biome];
@@ -203,6 +209,7 @@ export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number
   }
   // Reeds in beds along the water's edge.
   if (s.wet > -0.14 && biome !== 'mountains') out.reed = (out.reed ?? 0) + 1.1 * smoothstep(0, 0.4, noise(x / 5 + 11, y / 5 + 70));
+  if (snowy && withers(terrain, s)) for (const id of Object.keys(out) as PlantId[]) out[id]! *= ABOVE_SNOW[id] ?? 0;
   return out;
 }
 
@@ -212,6 +219,7 @@ export class Grass {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
   private material = createPlantMaterial();
+  snowy = false; // whether snow lies: what's already planted keeps as it was till replanted
 
   // groundColor gives the ground's colour; growth, how much may grow at a spot
   // in tiles, its ground at `height` in world metres, whatever the land is like:
@@ -301,13 +309,13 @@ export class Grass {
         : [k + N + 2, fu + fv - 1, k + N + 1, 1 - fu, k + 1, 1 - fv];
       const a = samples[c0], b = samples[c1], c = samples[c2];
       const mix = (key: keyof TerrainSample) => a[key] * w0 + b[key] * w1 + c[key] * w2;
-      const s: TerrainSample = { height: mix('height'), waterLevel: mix('waterLevel'), wet: mix('wet'), elev: mix('elev'), moist: mix('moist') };
+      const s: TerrainSample = { height: mix('height'), waterLevel: mix('waterLevel'), wet: mix('wet'), elev: mix('elev'), moist: mix('moist'), lake: mix('lake') };
       if (s.wet > DRY) continue;
       const x = x0 + u * MESH_CELL, y = y0 + v * MESH_CELL;
 
       let left = roll, id: PlantId | null = null;
       // Grass last, so it makes way for the rest where they'd crowd each other out.
-      for (const [plant, thick] of (Object.entries(coverAt(this.terrain, s, x, y, way)) as [PlantId, number][]).reverse()) {
+      for (const [plant, thick] of (Object.entries(coverAt(this.terrain, s, x, y, way, this.snowy)) as [PlantId, number][]).reverse()) {
         if ((left -= thick) < 0) { id = plant; break; }
       }
       if (!id) continue;
@@ -328,7 +336,8 @@ export class Grass {
       matrix.compose(at, tilt.multiply(spin.setFromAxisAngle(up, turn)), size.set(scale, scale * (0.85 + shade * 0.3), scale));
       matrices.push(...matrix.elements);
       const light = 0.86 + ((big * 7.3) % 1) * 0.28;
-      if (TINTED.has(id)) {
+      if (this.snowy && withers(this.terrain, s)) tint.copy(TINTED.has(id) ? STRAW : WITHERED).multiplyScalar(light);
+      else if (TINTED.has(id)) {
         tint.setRGB(0, 0, 0);
         for (const [corner, w] of [[c0, w0], [c1, w1], [c2, w2]]) { const g = colors[corner]; tint.r += g.r * w; tint.g += g.g * w; tint.b += g.b * w; }
         tint.multiplyScalar(light);

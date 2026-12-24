@@ -16,6 +16,7 @@ export interface Said { title: string; lines: string[] }
 const MANNER: Record<Role | 'child' | 'anyone', string[]> = {
   trader: ['{He} sweeps a hand over the goods laid out and says, “{say}”', '{He} holds up something from the goods for you to see: “{say}”', '{He} looks at your pack, then at you: “{say}”'],
   chief: ['{He} looks you up and down, then speaks at some length: “{say}”', '{He} raises a hand to you: “{say}”', '{He} speaks slowly, as if to someone hard of hearing: “{say}”'],
+  elder: ['{He} looks up at you from under {his} brows: “{say}”', '{He} beckons you nearer, and peers at your face: “{say}”', '{He} pulls the shawl closer round {his} shoulders: “{say}”'],
   hunter: ['{He} glances up from the work: “{say}”', '{He} jerks {his} chin towards the far country and says, “{say}”', '{He} looks at your boots, and the dust on them: “{say}”'],
   keeper: ['{He} nods to you gravely: “{say}”', '{He} takes no notice of you at first, then says, “{say}”'],
   child: ['{He} stares at you, then giggles: “{say}”', '{He} hides {his} face, and whispers, “{say}”', '{He} points at your walking stick and shouts, “{say}”'],
@@ -30,6 +31,12 @@ const SAYS: Record<Role | 'child' | 'anyone', string[]> = {
     'Few come to us from the far country. You may sit at our fires, for now.',
     'I know what you look for, stranger. The old roads lead many to the dead stones, and few come back.',
     'Our people were here before the old stones fell, and we will be here when you are gone. Be careful with your fire stick.',
+  ],
+  elder: [
+    'Not many come this way. Sit, if you like, but we have little.',
+    'This is my house, and these are my people. What brings you to us?',
+    'My knees are old, stranger, but my eyes are not. Mind how you walk here.',
+    'You follow the old roads? My grandmother told of people like you.',
   ],
   hunter: ['Many deer to the north this year.', 'You walk too loud. The game hears you a long way off.', 'Where did you come from, with boots like those?', 'Wolves in the hills. Keep your fire high at night.', 'The river is too fast to cross below the falls.'],
   keeper: ['The light must not go out.', 'Mind the old stones, stranger.', 'Quiet. This is a holy place.', 'The old ones watch us still.'],

@@ -1,0 +1,104 @@
+// Signs of a grizzly about: about each bear's home (herds.ts), patches of turf
+// it has torn up digging for roots, and trails of its broad, clawed prints
+// across dry ground. They're there whether the bear is or not, the same each
+// time, and drawn only near you. Nothing here is saved.
+
+import * as THREE from 'three';
+import { createModelMaterial } from './environment';
+import { CELL, herdIn, type HerdTerrain } from './herds';
+import { randomFrom } from './landmarks';
+import { Builder } from './modelBuilder';
+
+const SEEN = 220;   // metres within which they're drawn
+const SPREAD = 35;  // metres from a bear's home they're found
+const DIGGINGS = [6, 10], TRAILS = [2, 4], STEPS = [8, 14];
+const STRIDE = 1.25; // metres between one print and the next
+
+export class BearSigns {
+  readonly group = new THREE.Group();
+  private material = createModelMaterial(2.2);
+  private sites = new Map<string, THREE.Mesh | null>(); // by cell; null where there's no bear
+  private lookedAt = -Infinity;
+
+  constructor(private terrain: HerdTerrain, private seed: string) {}
+
+  // You're at (px, pz) metres; m metres to a tile; surface the height of the
+  // ground as drawn. Looks again every few seconds.
+  update(clock: number, px: number, pz: number, m: number, surface: (x: number, z: number) => number) {
+    if (clock - this.lookedAt < 2) return;
+    this.lookedAt = clock;
+    const span = Math.ceil((SEEN + SPREAD) / m / CELL), pcx = Math.floor(px / m / CELL), pcy = Math.floor(pz / m / CELL);
+    const near = new Set<string>();
+    for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
+      const key = `${cx},${cy}`;
+      near.add(key);
+      if (this.sites.has(key)) continue;
+      const plan = herdIn(this.terrain, this.seed, cx, cy);
+      const mesh = plan?.kind === 'bear' ? this.build(key, plan.x * m, plan.y * m, m, surface) : null;
+      if (mesh) this.group.add(mesh);
+      this.sites.set(key, mesh);
+    }
+    for (const [key, mesh] of this.sites) {
+      if (mesh) mesh.visible = Math.hypot(mesh.position.x - px, mesh.position.z - pz) < SEEN + SPREAD;
+      if (near.has(key)) continue;
+      if (mesh) { this.group.remove(mesh); mesh.geometry.dispose(); }
+      this.sites.delete(key);
+    }
+  }
+
+  clear() {
+    for (const mesh of this.sites.values()) if (mesh) { this.group.remove(mesh); mesh.geometry.dispose(); }
+    this.sites.clear();
+    this.lookedAt = -Infinity;
+  }
+
+  private build(key: string, hx: number, hz: number, m: number, surface: (x: number, z: number) => number): THREE.Mesh | null {
+    const rand = randomFrom(`bear-signs:${this.seed}:${key}`), b = new Builder(`bear-signs:${key}`);
+    const between = ([a, c]: number[]) => a + Math.floor(rand() * (c - a + 1));
+    const base = surface(hx, hz);
+    const dry = (x: number, z: number) => this.terrain.sample(x / m, z / m).wet < -0.15;
+    // Where something stands at (x, z) metres, from the home.
+    const at = (x: number, z: number, lift: number): [number, number, number] => [x - hx, surface(x, z) - base + lift, z - hz];
+
+    // Diggings: a shallow scrape of bare earth, the torn sod and clods thrown out round it.
+    for (let i = between(DIGGINGS); i > 0; i--) {
+      const t = rand() * Math.PI * 2, d = SPREAD * Math.sqrt(rand()), x = hx + Math.cos(t) * d, z = hz + Math.sin(t) * d;
+      if (!dry(x, z)) continue;
+      const size = 0.8 + rand() * 0.8;
+      b.blob(...at(x, z, 0), size, 0.04, '#3d2c1e');
+      b.blob(...at(x + size * 0.3, z - size * 0.2, 0.01), size * 0.6, 0.04, '#4a3624');
+      for (let c = between([7, 12]); c > 0; c--) {
+        const a = rand() * Math.PI * 2, r = size * (0.8 + rand() * 0.8), cx = x + Math.cos(a) * r, cz = z + Math.sin(a) * r;
+        b.blob(...at(cx, cz, 0.06), 0.18 + rand() * 0.25, 0.1 + rand() * 0.12, rand() < 0.35 ? '#4b5a2c' : rand() < 0.5 ? '#3b2b1d' : '#4d3a28');
+      }
+    }
+
+    // Trails of prints, the left and right feet in turn: a broad pad, a row
+    // of five toes, and claw marks beyond them.
+    for (let i = between(TRAILS); i > 0; i--) {
+      const t = rand() * Math.PI * 2, d = SPREAD * Math.sqrt(rand());
+      let x = hx + Math.cos(t) * d, z = hz + Math.sin(t) * d, heading = rand() * Math.PI * 2;
+      for (let s = between(STEPS); s > 0; s--) {
+        heading += (rand() - 0.5) * 0.25;
+        const fx = Math.sin(heading), fz = Math.cos(heading), side = s % 2 ? 1 : -1;
+        x += fx * STRIDE; z += fz * STRIDE;
+        const px = x + fz * side * 0.22, pz = z - fx * side * 0.22;
+        if (!dry(px, pz)) continue;
+        const spot = (along: number, across: number, r: number, h: number, hex: string) =>
+          b.blob(...at(px + fx * along + fz * across, pz + fz * along - fx * across, 0.02), r, h, hex);
+        spot(-0.06, 0, 0.085, 0.014, '#1f1610');
+        spot(0.04, 0, 0.09, 0.014, '#1f1610');
+        for (let toe = -2; toe <= 2; toe++) {
+          const across = toe * 0.045, along = 0.15 - Math.abs(toe) * 0.014;
+          spot(along, across, 0.026, 0.012, '#1c140e');
+          spot(along + 0.07, across * 1.1, 0.011, 0.008, '#18110c');
+        }
+      }
+    }
+    const geometry = b.build().geometry as THREE.BufferGeometry | null; // none, if it was all water
+    if (!geometry) return null;
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.position.set(hx, base, hz);
+    return mesh;
+  }
+}

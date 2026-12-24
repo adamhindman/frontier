@@ -16,9 +16,12 @@ export interface SketchSave {
   surveys: number[];   // x, y pairs
   notes: string[];     // bearings, newest first
   guesses?: Guess[];   // a ? about where you made out something far off
+  circles?: Circle[];  // drawn with the compass
 }
 
 export interface Guess { id: string; x: number; y: number; from: number }
+// A circle drawn with the map's compass: its centre in tiles, and its radius in miles.
+export interface Circle { x: number; y: number; miles: number }
 
 const round = (v: number) => Math.round(v * 10) / 10;
 
@@ -27,6 +30,7 @@ export class Sketch {
   readonly surveys: number[];
   readonly notes: string[];
   readonly guesses: Guess[];
+  readonly circles: Circle[];
   // Bumped on every change, so the map knows to redraw.
   version = 0;
 
@@ -35,9 +39,31 @@ export class Sketch {
     this.surveys = [...(save?.surveys ?? [])];
     this.notes = [...(save?.notes ?? [])];
     this.guesses = (save?.guesses ?? []).map(g => ({ ...g }));
+    this.circles = (save?.circles ?? []).map(c => ({ ...c }));
   }
 
-  toSave(): SketchSave { return { track: this.track, surveys: this.surveys, notes: this.notes, guesses: this.guesses }; }
+  toSave(): SketchSave {
+    return { track: this.track, surveys: this.surveys, notes: this.notes, guesses: this.guesses, circles: this.circles };
+  }
+
+  // A circle drawn with the compass, kept until rubbed out.
+  circle(x: number, y: number, miles: number): Circle {
+    const c = { x: round(x), y: round(y), miles };
+    this.circles.push(c);
+    this.version++;
+    return c;
+  }
+  resize(c: Circle, miles: number) {
+    if (c.miles === miles) return;
+    c.miles = miles;
+    this.version++;
+  }
+  rubOut(c: Circle) {
+    const i = this.circles.indexOf(c);
+    if (i < 0) return;
+    this.circles.splice(i, 1);
+    this.version++;
+  }
 
   // Where you are now; adds to the track once you've gone far enough.
   record(x: number, y: number) {

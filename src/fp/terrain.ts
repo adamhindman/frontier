@@ -18,6 +18,7 @@ export interface TerrainSample {
   wet: number;         // > 0 inside a river, lake or sea; negative on land
   elev: number;
   moist: number;
+  lake: number;        // > 0 in a lake and just round its shore, clear of any river through it; negative elsewhere
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -103,7 +104,11 @@ export const riverTuning = {
 const FLOOR_MIN = 0.42; // the lowest valley floor: lowland plains. Lower turns wide valleys to beach.
 const RIVER_ENDS = 0.7;     // original elevation where rivers give out
 const RIPPLE_METRES = 150;  // metres per unit of the finest elevation octave: about ±6 m
-const SIDE_SLOPE = 0.3;     // a valley side's average rise, metres per metre; 1.5 times that at its steepest (about 24°)
+const LAKE_SHORE = 0.3;     // how far past its water a lake's shore counts as the lake's, in `wet`
+const SIDE_SLOPE = 0.3;    // a valley side's average rise, metres per metre; 1.5 times that at its steepest (about 24°)
+
+// How far rivers get at an original elevation, 1 to 0 where they give out.
+const reachAt = (elev: number) => smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, elev);
 
 // The inverse of elevationToHeight, for land.
 function heightToElevation(h: number): number {
@@ -143,7 +148,7 @@ export function createTerrain(seed: string) {
     const floor = valleyFloor(wx, wy, elevation);
     // Follows the broad lie of the land: following its hills too would
     // steepen every hillside where a valley closes.
-    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, broad);
+    const reach = reachAt(broad);
     let elev = land, carve = 0;
     if (reach > 0 && land > floor) {
       // The valley floor is flat across the channel, and its sides climb no
@@ -206,7 +211,9 @@ export function createTerrain(seed: string) {
     const dry = smoothstep(0, -0.5, wet);
     height += dry * (elevation(wx / 5 + 91, wy / 5 + 17) * 0.35 + elevation(wx / 1.7, wy / 1.7) * 0.08);
 
-    return { height, waterLevel, wet, elev, moist };
+    // Where high ground stops a river's current (see flow()) it's a lake too.
+    const still = Math.min(riverWet + LAKE_SHORE, (0.5 - reachAt(land + ripples)) / 0.1, (elev - 0.4) / 0.01);
+    return { height, waterLevel, wet, elev, moist, lake: Math.max(still, Math.min(lakeWet + LAKE_SHORE, -riverWet)) };
   }
 
   function biomeOf(s: TerrainSample): Biome {
@@ -224,7 +231,7 @@ export function createTerrain(seed: string) {
   function flow(x: number, y: number): { x: number; y: number; fall: number } {
     const still = { x: 0, y: 0, fall: 0 };
     const land = sampleElevation(x, y, elevation);
-    const reach = smoothstep(RIVER_ENDS + 0.03, RIVER_ENDS - 0.05, land);
+    const reach = reachAt(land);
     const channel = (0.07 - sampleRiver(x, y, river)) / 0.07;
     const strength = smoothstep(0, 0.5, Math.min(channel, (reach - 0.5) / 0.1));
     if (strength <= 0) return still;

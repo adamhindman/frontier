@@ -2,16 +2,22 @@
 // by, and under them the worn bed of the road, which carries on further off.
 // Beyond that, a map of them painted onto the ground (`roadMapUniforms`),
 // so you can make them out from a hill a mile or so away.
-// Nothing here to bump into: the stones lie nearly flush with the ground.
+// The stones lie nearly flush with the ground; what stands beside the road
+// (roadside.ts) is drawn with each stretch's bed, and that you can bump into.
 
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import { createModelMaterial, roadMapUniforms } from './environment';
+import { createModelObject } from './landmarkModels';
 import { randomFrom } from './landmarks';
+import type { Model } from './modelBuilder';
 import { HALF_WIDTH, WASHED, spotAlong, type Road, type Roads } from './roads';
+import { STRETCH, stretchesOf, type Roadside, type RoadsidePiece } from './roadside';
+import { buildRoadside } from './roadsideShapes';
+import { snowless } from './snowfall';
+import { turn, type Solids } from './solids';
 import { METRES_PER_TILE, drawnHeight, smoothstep, type Terrain } from './terrain';
 
-const STRETCH = 8;          // tiles of road in each piece
 const STONES_WITHIN = 38;   // tiles: inside the finest ground mesh, which the stones sit on
 const BED_WITHIN = 110;     // tiles
 const MAP_REACH = 330;      // tiles from the middle of the painted map to its edge; it shows only within a circle
@@ -49,23 +55,32 @@ const stoneShape = (() => {
   return g;
 })();
 
-interface Piece { road: Road; from: number; to: number; x: number; y: number; bed: THREE.Mesh | null; stones: THREE.InstancedMesh | null | undefined }
+interface Piece {
+  road: Road; k: number; from: number; to: number; x: number; y: number;
+  bed: THREE.Mesh | null; stones: THREE.InstancedMesh | null | undefined;
+  beside: { mesh: THREE.Object3D; id: string } | null;
+}
 
 export class RoadModels {
   readonly group = new THREE.Group();
   private pieces = new Map<string, Piece>();
   private looked: { x: number; y: number } | null = null;
-  private stoneMaterial = createModelMaterial(2.2);
-  private bedMaterial = createModelMaterial(1);
+  // Snow half covers them in winter, so you can still make out the way. In the desert there's none.
+  private stoneMaterial = createModelMaterial(2.2, false, false, 0, false, { from: 0.5, full: 0.95, most: 0.6 });
+  private bedMaterial = createModelMaterial(1, false, false, 0, false, { from: 0.4, full: 0.8, most: 0.6 });
+  private desertStone = createModelMaterial(2.2);
+  private desertBed = createModelMaterial(1);
   private patches = createNoise2D(randomFrom('road-patches'));
   private map = Object.assign(document.createElement('canvas'), { width: MAP_PX, height: MAP_PX });
   private mapTexture = new THREE.CanvasTexture(this.map);
   private painted: { x: number; y: number; m: number } | null = null;
   private shades = new WeakMap<Road, { plain: Float32Array; kept: Float32Array }>();
+  private besideMaterial = createModelMaterial(2.2, true);
+  private besideModels = new Map<string, Model>();
 
-  constructor(private terrain: Terrain, private roads: Roads) {
-    Object.assign(this.bedMaterial, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
-    this.stoneMaterial.transparent = true; // solid, but drawn after the bed, which would otherwise cover them
+  constructor(private terrain: Terrain, private roads: Roads, private roadside: Roadside, private solids: Solids) {
+    for (const bed of [this.bedMaterial, this.desertBed]) Object.assign(bed, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+    for (const stone of [this.stoneMaterial, this.desertStone]) stone.transparent = true; // solid, but drawn after the bed, which would otherwise cover them
     Object.assign(this.mapTexture, { flipY: false, anisotropy: 8, colorSpace: THREE.NoColorSpace });
   }
 
@@ -94,7 +109,11 @@ export class RoadModels {
     wanted.sort((a, b) => a.d - b.d);
     for (const { piece, stones } of wanted.slice(0, BUILD_PER_FRAME)) {
       if (stones) piece.stones = this.layStones(piece, metresPerTile, verticalScale);
-      else piece.bed = this.layBed(piece, metresPerTile, verticalScale);
+      else {
+        piece.bed = this.layBed(piece, metresPerTile, verticalScale);
+        const beside = this.roadside.piece(piece.road, piece.k);
+        if (beside) piece.beside = this.setBeside(beside, metresPerTile, verticalScale);
+      }
     }
   }
 
@@ -153,14 +172,16 @@ export class RoadModels {
   private look(x: number, y: number) {
     for (const [key, p] of this.pieces) if (Math.hypot(p.x - x, p.y - y) > BED_WITHIN + STRETCH * 2) this.drop(key, p);
     for (const road of this.roads.near(x, y, BED_WITHIN + STRETCH)) {
-      const length = road.along[road.along.length - 1], n = Math.max(1, Math.round(length / STRETCH));
+      const length = road.along[road.along.length - 1], n = stretchesOf(road);
       for (let k = 0; k < n; k++) {
         const key = `${road.id}:${k}`, from = length * k / n, to = length * (k + 1) / n, mid = spotAlong(road, (from + to) / 2);
         if (this.pieces.has(key) || Math.hypot(mid.x - x, mid.y - y) > BED_WITHIN) continue;
-        this.pieces.set(key, { road, from, to, x: mid.x, y: mid.y, bed: null, stones: undefined });
+        this.pieces.set(key, { road, k, from, to, x: mid.x, y: mid.y, bed: null, stones: undefined, beside: null });
       }
     }
   }
+
+  private isSnowless(x: number, y: number) { return snowless(this.terrain, this.terrain.sample(x, y)) > 0.5; }
 
   // The bed of the road: a strip of bare, trodden ground, soft at its edges,
   // as plain as the road is well kept.
@@ -186,7 +207,7 @@ export class RoadModels {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, this.bedMaterial);
+    const mesh = new THREE.Mesh(geo, this.isSnowless(x, y) ? this.desertBed : this.bedMaterial);
     mesh.position.set(x * m, 0, y * m);
     mesh.renderOrder = -1;
     this.group.add(mesh);
@@ -236,7 +257,7 @@ export class RoadModels {
       lay(spotAlong(road, along), edge * HALF, this.roads.kept(road, along), 0.42, 0.9, 1.3, 0.12);
     }
     if (!laid.length) return null;
-    const mesh = new THREE.InstancedMesh(stoneShape, this.stoneMaterial, laid.length);
+    const mesh = new THREE.InstancedMesh(stoneShape, this.isSnowless(x, y) ? this.desertStone : this.stoneMaterial, laid.length);
     laid.forEach(({ matrix, color }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, color); });
     mesh.position.set(x * m, 0, y * m);
     this.group.add(mesh);
@@ -251,6 +272,25 @@ export class RoadModels {
   private drop(key: string, piece: Piece) {
     this.dropStones(piece);
     if (piece.bed) { this.group.remove(piece.bed); piece.bed.geometry.dispose(); }
+    if (piece.beside) { this.group.remove(piece.beside.mesh); this.solids.remove(piece.beside.id); }
     this.pieces.delete(key);
+  }
+
+  // A cairn, niche or footings beside the road, standing on the ground as drawn
+  // at its middle, with its collision.
+  private setBeside(p: RoadsidePiece, m: number, vs: number) {
+    const key = `${p.kind}:${p.variant}:${p.look}`;
+    let model = this.besideModels.get(key);
+    if (!model) this.besideModels.set(key, model = buildRoadside(p.kind, p.variant, p.look));
+    const x = p.x * m, z = p.y * m, y = drawnHeight(this.terrain)(p.x, p.y) * vs;
+    const mesh = createModelObject(model, this.besideMaterial);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = p.rot;
+    this.group.add(mesh);
+    this.solids.add(p.id, x, z, model.solid.map(b => {
+      const [ox, oz] = turn(b.x, b.z, p.rot);
+      return { ...b, x: x + ox, z: z + oz, rot: (b.rot ?? 0) + p.rot, y0: y + b.y0, y1: y + b.y1 };
+    }));
+    return { mesh, id: p.id };
   }
 }

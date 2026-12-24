@@ -2,9 +2,12 @@
 
 import * as THREE from 'three';
 import { Environment, createGroundMaterial, createModelMaterial } from './environment';
-import { KINDS, describe, heightOf, kindOf, kindsWith, type KindId, type Reach } from './landmarks';
+import { KINDS, describe, heightOf, kindOf, kindsWith, type Reach } from './landmarks';
 import { createModelObject } from './landmarkModels';
 import { buildModel } from './landmarkShapes';
+import type { Model } from './modelBuilder';
+import { ROADSIDE, type RoadsideKind } from './roadside';
+import { ROADSIDE_HEIGHT, buildRoadside } from './roadsideShapes';
 
 const WIDTH = 460, HEIGHT = 380;
 const TITLES: Record<Reach, string> = { far: 'Far', mid: 'Middle distance', near: 'Near' };
@@ -28,10 +31,11 @@ function groundPatch(hex: string): THREE.Mesh {
 const grass = groundPatch('#6f8a45'), water = groundPatch('#2c5f7e');
 scene.add(grass, water);
 
-function draw(kind: KindId, variant: string, isNight: boolean, canvas: HTMLCanvasElement) {
-  const height = heightOf({ kind, variant }), model = createModelObject(buildModel(kind, variant), material);
+interface Picture { model: () => Model; height: number; isWet: boolean; canvas: HTMLCanvasElement }
+
+function draw({ model: build, height, isWet }: Picture, isNight: boolean, canvas: HTMLCanvasElement) {
+  const model = createModelObject(build(), material);
   scene.add(model);
-  const isWet = !!kindOf(kind).water;
   grass.visible = !isWet;
   water.visible = isWet;
 
@@ -52,25 +56,43 @@ function draw(kind: KindId, variant: string, isNight: boolean, canvas: HTMLCanva
 }
 
 const night = document.getElementById('night') as HTMLInputElement;
-const pictures: { kind: KindId; variant: string; canvas: HTMLCanvasElement }[] = [];
-for (const reach of ['far', 'mid', 'near'] as const) {
+const pictures: Picture[] = [];
+function picture(section: HTMLElement, words: string, notes: string[], p: Omit<Picture, 'canvas'>) {
+  const figure = document.createElement('figure'), canvas = document.createElement('canvas'), caption = document.createElement('figcaption');
+  canvas.width = renderer.domElement.width;
+  canvas.height = renderer.domElement.height;
+  caption.append(words, document.createElement('br'), Object.assign(document.createElement('small'), { textContent: notes.join(' · ') }));
+  figure.append(canvas, caption);
+  section.append(figure);
+  pictures.push({ ...p, canvas });
+}
+function heading(text: string) {
   const section = document.createElement('section'), title = document.createElement('h2');
-  const kinds = kindsWith(reach);
-  title.textContent = `${TITLES[reach]} (${kinds.reduce((n, k) => n + Object.keys(kindOf(k).variants).length, 0)})`;
+  title.textContent = text;
   document.querySelector('main')!.append(title, section);
+  return section;
+}
+
+for (const reach of ['far', 'mid', 'near'] as const) {
+  const kinds = kindsWith(reach);
+  const section = heading(`${TITLES[reach]} (${kinds.reduce((n, k) => n + Object.keys(kindOf(k).variants).length, 0)})`);
   for (const kind of kinds) for (const variant of Object.keys(kindOf(kind).variants)) {
-    const figure = document.createElement('figure'), canvas = document.createElement('canvas'), caption = document.createElement('figcaption');
-    canvas.width = renderer.domElement.width;
-    canvas.height = renderer.domElement.height;
-    const { water: isWet, forest, chance } = kindOf(kind);
-    const notes = [`${kind}.${variant}`, `${heightOf({ kind, variant })} m`, ...isWet ? ['water'] : forest ? ['woods too'] : [], ...chance ? ['rare'] : []];
-    caption.append(describe({ kind, variant }), document.createElement('br'), Object.assign(document.createElement('small'), { textContent: notes.join(' · ') }));
-    figure.append(canvas, caption);
-    section.append(figure);
-    pictures.push({ kind, variant, canvas });
+    const { water: isWet, chance } = kindOf(kind);
+    const notes = [`${kind}.${variant}`, `${heightOf({ kind, variant })} m`, ...isWet ? ['water'] : [], ...chance ? ['rare'] : []];
+    picture(section, describe({ kind, variant }), notes, { model: () => buildModel(kind, variant), height: heightOf({ kind, variant }), isWet: !!isWet });
   }
 }
-const drawAll = () => pictures.forEach(p => draw(p.kind, p.variant, night.checked, p.canvas));
+
+// What stands by the old roads, never named in directions (roadside.ts).
+const ROADSIDE_WORDS: Record<RoadsideKind, string> = { cairn: 'a cairn', niche: 'a wayside niche', footings: 'footings of a building', station: 'a way station' };
+const besides = Object.entries(ROADSIDE) as [RoadsideKind, (typeof ROADSIDE)[RoadsideKind]][];
+const roadsideSection = heading(`Beside the roads, not in directions (${besides.reduce((n, [, k]) => n + k.variants.length, 0)})`);
+for (const [kind, { variants }] of besides) for (const variant of variants) {
+  const height = ROADSIDE_HEIGHT[`${kind}.${variant}`];
+  picture(roadsideSection, ROADSIDE_WORDS[kind], [`${kind}.${variant}`, `${height} m`], { model: () => buildRoadside(kind, variant), height: Math.max(height, 2), isWet: false });
+}
+
+const drawAll = () => pictures.forEach(p => draw(p, night.checked, p.canvas));
 night.addEventListener('change', drawAll);
 drawAll();
 document.body.dataset.ready = String(KINDS.length);

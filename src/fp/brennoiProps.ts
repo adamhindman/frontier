@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { beam, jar, roof } from './homeShapes';
 import { hearth } from './humbleHomes';
-import type { Builder, Point } from './modelBuilder';
+import { Builder, SEASON, type Point } from './modelBuilder';
 import { bell, charcoalMound, feltLine, helmet, helmetLamp, logHive, pen, shield, type Army } from './villageProps';
 import { bough } from './woodland';
 import type { BrennoiPlan, Trade } from './brennoiPlan';
@@ -38,10 +38,15 @@ export function oak(b: Builder, { loft, leaves }: Pick<BrennoiPlan['oak'], 'loft
     const a = (i + (loft ? 0 : 0.5)) / 10 * Math.PI * 2 + b.random(-0.1, 0.1), out = b.random(4.2, 5.8);
     bough(b, [[2.0, 0.75], [2.9, 0.32], [out * 0.8, 0.08], [out, -0.25]].map(([r, y]): Point => [Math.sin(a + r * 0.04) * r, y, Math.cos(a + r * 0.04) * r]), [0.75, 0.46, 0.27, 0.1], BARK, 7);
   }
-  const crown = (x: number, y: number, z: number, r: number, h: number) => b.add(new THREE.IcosahedronGeometry(1, 1).rotateY(x + z).scale(r, h, r).translate(x, y, z), green[Math.floor(b.random(0, 4))], 0.16);
+  const crown = (x: number, y: number, z: number, r: number, h: number) => b.during(SEASON.leafy, () => b.add(new THREE.IcosahedronGeometry(1, 1).rotateY(x + z).scale(r, h, r).translate(x, y, z), green[Math.floor(b.random(0, 4))], 0.16));
+  const twigs = new Builder('oak twigs'); // what its leaves hide, seen in winter; drawn apart, so that nothing else here is changed by it
   for (let i = 0; i < 9; i++) { // the first bough is the one for a swing
     const a = -Math.PI / 2 + (i + (i ? b.random(-0.2, 0.2) : 0)) / 9 * Math.PI * 2, out = i ? b.random(6.2, 8) : 8.6, up = i ? b.random(12.8, 14.5) : 11.4, [s, c] = [Math.sin(a), Math.cos(a)];
     bough(b, [[s, 9.4 + (i % 3) * 0.7, c], [s * out * 0.5, (9.4 + up) / 2 + 0.5, c * out * 0.5], [s * out, up, c * out]], [0.75, 0.48, 0.24], BARK, 7);
+    // Each bough forks on towards the tip, and up.
+    const tip: Point = [s * out, up, c * out], half: Point = [s * out * 0.5, (9.4 + up) / 2 + 0.5, c * out * 0.5];
+    for (const [turned, far, rise] of [[0.22, 3.2, 1.6], [-0.2, 2.6, 2.6]]) bough(twigs, [tip, [Math.sin(a + turned) * (out + far), up + rise, Math.cos(a + turned) * (out + far)]], [0.2, 0.03], BARK, 4);
+    for (const [turned, far, rise] of [[0.3, 2.4, 5.4], [-0.35, 1.2, 6.8]]) bough(twigs, [half, [Math.sin(a + turned) * (out * 0.5 + far), half[1] + rise, Math.cos(a + turned) * (out * 0.5 + far)]], [0.26, 0.04], BARK, 4);
     crown(s * (out + 1.4), up + 1.3, c * (out + 1.4), b.random(2.9, 3.6), b.random(1.9, 2.4));
     crown(Math.sin(a + 0.35) * out * 0.75, up + 3, Math.cos(a + 0.35) * out * 0.75, b.random(3, 3.8), 2.4);
     // Where there's no loft, the boughs themselves are hung with arms and bells.
@@ -54,6 +59,7 @@ export function oak(b: Builder, { loft, leaves }: Pick<BrennoiPlan['oak'], 'loft
       else bell(b, x, low, z, 0.1, b.random(0.14, 0.2));
     }
   }
+  b.during(SEASON.bare, () => b.addColored(twigs.build().geometry));
   for (let i = 0; i < 5; i++) crown(Math.sin(i * 1.26) * 3, 18.6 + (i % 2), Math.cos(i * 1.26) * 3, 3.7, 2.8);
   crown(0, 20.6, 0, 3.4, 2.3);
   b.solid.push({ x: 0, z: 0, w: 4.2, d: 4.2, round: true, y0: -1, y1: 12 });
@@ -217,7 +223,7 @@ function trees(b: Builder) {
   for (const s of [1, -1]) {
     bough(b, [[s * 4, -0.4, 0], [s * 4.05, 2.4, s * 0.1], [s * 3.5, 5.2, s * 0.15], [s * 2.1, 7.5, s * 0.1], [0, 8.6, 0], [-s * 1.6, 9.5, -s * 0.2], [-s * 2.6, 11.2, -s * 0.3]], [0.5, 0.4, 0.35, 0.3, 0.25, 0.18, 0.08], s > 0 ? '#75604a' : '#6b563f', 9);
     for (let i = 0; i < 5; i++) { const a = i * 1.26 + s; bough(b, [[s * 4, 0.35, 0], [s * 4 + Math.cos(a) * 0.9, 0.05, Math.sin(a) * 0.9], [s * 4 + Math.cos(a) * 1.5, -0.2, Math.sin(a) * 1.5]], [0.28, 0.17, 0.06], '#6b563f', 6); }
-    for (const [x, y, r] of [[3.9, 8.4, 1.9], [2.2, 10.4, 2.0], [0.7, 11.8, 1.9], [4.6, 6.4, 1.2]]) b.add(new THREE.IcosahedronGeometry(1, 1).rotateY(x * s).scale(r, r * 0.72, r).translate(s * x, y, s * 0.3), ['#64893e', '#567a35', '#6f9145'][Math.floor(b.random(0, 3))], 0.16);
+    for (const [x, y, r] of [[3.9, 8.4, 1.9], [2.2, 10.4, 2.0], [0.7, 11.8, 1.9], [4.6, 6.4, 1.2]]) b.during(SEASON.leafy, () => b.add(new THREE.IcosahedronGeometry(1, 1).rotateY(x * s).scale(r, r * 0.72, r).translate(s * x, y, s * 0.3), ['#64893e', '#567a35', '#6f9145'][Math.floor(b.random(0, 3))], 0.16));
     for (const [x, y, px, py] of [[3.5, 5.2, 4.5, 6.3], [2.5, 7, 3.6, 8.2]]) bough(b, [[s * x, y, 0], [s * px, py, s * 0.3]], [0.16, 0.08], '#6b563f', 6);
     b.wall(s * 4, 0, 1, 1, 5);
     helmetLamp(b, s * 3.1, 5.4, 0, s > 0 ? 'empire' : 'riders');

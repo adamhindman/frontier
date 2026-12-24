@@ -7,9 +7,11 @@ import type { Method } from './crafting';
 
 export const soundTuning = { volume: 0.7 };
 
+const HOWL_LEVEL = 0.033; // how loud a lone wolf's howl is, close by
+
 export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'thump' | 'woof'
-  | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr';
-export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
+  | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr' | 'huff' | 'roar' | 'snarl' | 'growl' | 'whine';
+export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'ice' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
 // What's around you, for the ambient sound. Levels run from 0 to 1.
 export interface Surroundings {
@@ -36,6 +38,8 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 // Rain, the storm wind's moan and thunder, all together.
 const STORM = 0.35;
+const RAIN = 0.5;   // rain's hiss, roar and drops, on top of STORM
+const RIVERS = 0.5; // running water and rapids
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -256,6 +260,11 @@ export class Sound {
         for (let i = 0; i < 9; i++) this.burst(t + i * 0.013 + rand(0, 0.006), 0.02, 'lowpass', 1900 * p, v * rand(0.5, 0.9));
         this.burst(t, 0.12, 'lowpass', 400, v * 0.4, { attack: 0.02 });
         break;
+      case 'ice': // a hollow knock through a dusting of snow, and now and then the ice complaining
+        this.thud(t, 95 * p, 48, 0.12, v * 0.7);
+        for (let i = 0; i < 4; i++) this.burst(t + i * 0.014 + rand(0, 0.006), 0.015, 'bandpass', 3000 * p, v * rand(0.2, 0.4), { Q: 1.5 });
+        if (Math.random() < 0.04) this.thud(t + rand(0.1, 0.5), 420 * p, 90, 0.35, v * 0.5);
+        break;
       case 'rock': // gritty scuff on bare rock
         this.thud(t, 110 * p, 60, 0.07, v * 0.5);
         this.burst(t, 0.06, 'bandpass', 2200 * p, v * 0.5, { Q: 1.2 });
@@ -282,7 +291,7 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || ground === 'wading') return;
     const t = ctx.currentTime + 0.005, v = rand(0.08, 0.12);
-    if (ground === 'stone' || ground === 'rock') {
+    if (ground === 'stone' || ground === 'rock' || ground === 'ice') {
       this.burst(t, 0.02, 'highpass', 3500, v * 1.4);
       this.thud(t, 260, 150, 0.04, v);
     } else if (ground === 'shallows' || ground === 'mud') {
@@ -322,6 +331,45 @@ export class Sound {
     this.burst(t, 0.35, 'bandpass', 1400, 0.14, { Q: 0.8, attack: 0.08, sweepTo: 800, pan: rand(-0.3, 0.3) });
     this.burst(t + 0.3, 0.25, 'bandpass', 1900, 0.1, { Q: 0.8, attack: 0.05, sweepTo: 1100, pan: rand(-0.3, 0.3) });
     this.burst(t + 0.62, 0.09, 'bandpass', 480, 0.22, { Q: 3, attack: 0.01 });
+  }
+
+  // The map's instruments (mapView.ts). take: one picked up from the case;
+  // stow: put back. prick: the dividers' point set into the paper. hinge: the
+  // dividers opened or closed a notch, wider a little lower. pin: the string
+  // pinned at a new point and drawn taut, a little higher the longer it is.
+  // unpin: the last pin drawn out and the string let slack. rub: a circle
+  // rubbed out, a few quick strokes of bread crumb over the paper.
+  instrument(what: 'take' | 'stow' | 'prick' | 'hinge' | 'pin' | 'unpin' | 'rub', amount = 0) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    if (what === 'take') {
+      this.burst(t, 0.03, 'bandpass', 2600, 0.1, { Q: 2 });
+      this.burst(t + 0.02, 0.18, 'bandpass', 1500, 0.05, { attack: 0.04, sweepTo: 2400 });
+    } else if (what === 'stow') {
+      this.burst(t, 0.16, 'bandpass', 1800, 0.05, { attack: 0.03, sweepTo: 1100 });
+      this.burst(t + 0.15, 0.03, 'bandpass', 1900, 0.12, { Q: 2 });
+      this.thud(t + 0.15, 340, 200, 0.04, 0.05);
+    } else if (what === 'prick') {
+      this.burst(t, 0.015, 'highpass', 4200, 0.12);
+      this.thud(t, 700, 420, 0.03, 0.04);
+    } else if (what === 'hinge') {
+      const open = Math.min(1, amount / 100);
+      this.burst(t, 0.02, 'bandpass', 3400 - open * 1400, 0.07, { Q: 4 });
+      this.burst(t + 0.01, 0.05, 'bandpass', 2200 - open * 900, 0.025, { Q: 6 });
+    } else if (what === 'pin') {
+      this.burst(t, 0.015, 'highpass', 4200, 0.1);
+      const pitch = 180 * 2 ** Math.min(1, amount / 30);
+      this.thud(t + 0.03, pitch * 1.02, pitch, 0.35, 0.05);
+      this.thud(t + 0.03, pitch * 2.04, pitch * 2, 0.18, 0.02);
+    } else if (what === 'rub') {
+      for (let i = 0; i < 4; i++) {
+        this.burst(t + i * 0.09, 0.08, 'bandpass', i % 2 ? 1500 : 1900, 0.06, { Q: 1.2, attack: 0.03, pan: i % 2 ? 0.15 : -0.15 });
+      }
+    } else {
+      this.thud(t, 160, 110, 0.12, 0.04);
+      this.burst(t + 0.02, 0.12, 'bandpass', 1600, 0.04, { attack: 0.02, sweepTo: 900 });
+    }
   }
 
   // Someone crying out, `delay` seconds off (sound takes time to come) and
@@ -462,6 +510,29 @@ export class Sound {
     this.burst(t, 0.03, 'bandpass', 1900, 0.4 * level, { attack: 0.001, pan });
   }
 
+  // A bear's blow landing on you: a heavy, deep thump, a tearing rasp, and you hitting the ground.
+  mauled() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.thud(t, 110, 38, 0.35, 1.4);
+    this.burst(t, 0.18, 'lowpass', 900, 1.1, { attack: 0.002, sweepTo: 160, buffer: this.brown });
+    this.burst(t + 0.02, 0.22, 'bandpass', 2600, 0.25, { Q: 1.2, attack: 0.01, sweepTo: 1200 });
+    this.thud(t + 0.55, 90, 40, 0.25, 0.9);
+    this.burst(t + 0.55, 0.3, 'lowpass', 600, 0.6, { attack: 0.004, sweepTo: 120, buffer: this.brown });
+  }
+
+  // A wolf's bite: the snap of its jaws, a tearing rasp, and a growl as it pulls away.
+  bitten() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.03, 'bandpass', 1700, 0.7, { Q: 2.5, attack: 0.001 });
+    this.thud(t, 260, 120, 0.06, 0.5);
+    this.burst(t + 0.03, 0.2, 'bandpass', 2200, 0.3, { Q: 1, attack: 0.01, sweepTo: 900 });
+    this.call('snarl', 0, 0.8);
+  }
+
   // A fish rising: a small hollow plop and a splash. pan -1 to 1, level 0 to 1.
   plop(pan: number, level: number) {
     const ctx = this.ctx;
@@ -530,10 +601,9 @@ export class Sound {
     this.burst(t, 0.05, 'lowpass', 1000 - 500 * heavy, 0.05 * level, { pan });
   }
 
-  // Wolves howling: each a long, nearly pure note sliding up, held and
-  // wavering, then falling away, one joining after another on its own pitch.
-  // `far`, 0 to 1, is how far off: the further, the more muffled, and the
-  // longer the echo off the hills.
+  // Wolves howling, one joining after another on its own pitch (howlOne),
+  // ringing off the hills. `far`, 0 to 1, is how far off: the further, the
+  // more muffled, and the more of it is what comes back off the hills.
   howl(wolves: number, pan: number, level: number, far = 0) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || level < 0.005) return;
@@ -542,39 +612,93 @@ export class Sound {
     panner.connect(this.master);
     const muffle = ctx.createBiquadFilter();
     muffle.type = 'lowpass';
-    muffle.frequency.value = 2600 - 1800 * far;
-    const echo = ctx.createDelay(2), again = ctx.createGain(), heard = ctx.createGain();
-    echo.delayTime.value = 0.3 + far * 0.7;
-    again.gain.value = 0.25 + far * 0.15;
-    heard.gain.value = 0.3 + far * 0.3;
-    muffle.connect(panner);
-    muffle.connect(echo).connect(again).connect(echo);
-    echo.connect(heard).connect(panner);
-    let end = t0;
+    muffle.frequency.value = 3600 - 2400 * far;
+    const straight = ctx.createGain(), hills = ctx.createConvolver(), back = ctx.createGain();
+    straight.gain.value = 1 - 0.55 * far;
+    back.gain.value = 0.14 + 1.3 * far; // (more, close by, and the note wavers)
+    hills.buffer = this.hills ??= this.ringing(1.6); // (longer, or a deeper fall in howlOne, and the note's own echo is left ringing above its end, like an uptick)
+    muffle.connect(straight).connect(panner);
+    muffle.connect(hills).connect(back).connect(panner);
+    let t = t0, end = t0;
     for (let i = 0; i < wolves; i++) {
-      const t = t0 + (i === 0 ? 0 : rand(0.5, 2.2) * i), len = rand(2.6, 4.6);
-      const low = rand(320, 470), high = low * rand(1.35, 1.75);
-      const osc = ctx.createOscillator(), env = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(low, t);
-      osc.frequency.exponentialRampToValueAtTime(high, t + rand(0.35, 0.7));
-      osc.frequency.linearRampToValueAtTime(high * rand(0.94, 1.06), t + len * 0.72);
-      osc.frequency.exponentialRampToValueAtTime(low * 0.75, t + len);
-      lfo.frequency.value = rand(4.5, 6);
-      depth.gain.value = high * 0.012;
-      lfo.connect(depth).connect(osc.frequency);
-      const loud = 0.05 * level / Math.sqrt(wolves);
-      env.gain.setValueAtTime(0, t);
-      env.gain.linearRampToValueAtTime(loud, t + 0.45);
-      env.gain.setValueAtTime(loud, t + len * 0.72);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      osc.connect(env).connect(muffle);
-      osc.start(t); osc.stop(t + len + 0.05);
-      lfo.start(t); lfo.stop(t + len + 0.05);
+      const len = rand(2.8, 5.2);
+      this.howlOne(t, len, HOWL_LEVEL * level / Math.sqrt(wolves), i > 0 && Math.random() < 0.35, muffle);
       end = Math.max(end, t + len);
+      t += rand(0.6, 1.9);
     }
-    // The echo goes round until it dies away; then let it all go.
-    setTimeout(() => { for (const n of [muffle, echo, again, heard, panner]) n.disconnect(); }, (end - ctx.currentTime + 4) * 1000);
+    // Once the hills have fallen quiet, let it all go.
+    setTimeout(() => { for (const n of [muffle, straight, hills, back, panner]) n.disconnect(); }, (end - ctx.currentTime + 4) * 1000);
+  }
+
+  // What comes back off hills and trees from a sound: a smooth wash, dying away
+  // over `seconds`, different in each ear. (Separate echoes sounded like a machine.)
+  private hills: AudioBuffer | null = null;
+  private ringing(seconds: number): AudioBuffer {
+    const ctx = this.ctx!, n = Math.floor(seconds * ctx.sampleRate), buffer = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buffer.getChannelData(c);
+      let low = 0;
+      for (let i = 0; i < n; i++) {
+        const s = i / ctx.sampleRate;
+        low += (rand(-1, 1) - low) * (0.12 + 0.3 * Math.exp(-s * 2)); // duller as it dies
+        d[i] = low * Math.min(1, s / 0.04) * Math.exp(-s * 6.9 / seconds);
+      }
+    }
+    return buffer;
+  }
+
+  // One wolf's howl, "arooooo", to measurements of a clip of a pack: it scoops up
+  // in a quarter of a second, a little over the note, then sags slowly along
+  // it, may slip a step down partway, and falls away at the end, fading as it
+  // goes. Its first few overtones are heard as it opens (the "a"), for a tenth
+  // of a second; after that only the first is, coming and going by itself, and
+  // outlasting the note a little. (Overtones that last through the scoop, or
+  // swell in the fall, mew like a kitten.) No hiss, flutter or vibrato: those
+  // sounded like a bad recording, or a theremin. `deep` is a lower voice.
+  private howlOne(t: number, len: number, loud: number, deep: boolean, into: AudioNode) {
+    const ctx = this.ctx!, note = deep ? rand(400, 480) : rand(590, 780), n = Math.ceil(len * 100);
+    const up = rand(0.2, 0.34), from = rand(0.52, 0.64), sag = rand(0.05, 0.1), drop = len - rand(0.9, 1.4), to = rand(0.8, 0.9);
+    const slips = Math.random() < 0.35 ? len * rand(0.3, 0.5) : len * 2, slip = rand(0.05, 0.08), full = rand(0.25, 0.45) * len;
+    const pitch = new Float32Array(n), parts = [1, 2, 3, 4].map(() => new Float32Array(n));
+    const HELD = [1, 0.18, 0.004, 0.002], OPENS = [0.9, 0.5, 0.18, 0.07]; // each overtone's loudness
+    const waver = parts.map(() => 0);
+    let drift = 0;
+    for (let i = 0; i < n; i++) {
+      const s = i / (n - 1) * len, ease = (a: number, b: number) => { const u = Math.min(1, Math.max(0, (s - a) / (b - a))); return u * u * (3 - 2 * u); };
+      drift += rand(-0.0014, 0.0014) - drift * 0.05;
+      pitch[i] = note * (from + (1.04 - from) * ease(-up * 0.4, up) - 0.04 * ease(up, up + 0.35)) * (1 - sag * Math.max(0, s - up) / len)
+        * (1 - slip * ease(slips, slips + 0.06)) * (1 - (1 - to) * ease(drop, len)) * (1 + drift);
+      const swell = ease(0, 0.12) * (0.65 + 0.35 * ease(up, full)) * Math.exp(-1.5 * Math.max(0, s - full) / (len - full));
+      const opening = 1 - ease(0.04, 0.17), fade = 1 - 0.85 * ease(drop - 0.2, len - 0.1), close = 1 - ease(len - 0.2, len);
+      parts.forEach((p, k) => {
+        waver[k] += rand(-0.06, 0.06) * (k ? 1.6 : 0.4) - waver[k] * 0.08;
+        p[i] = loud * swell * close * (k ? fade ** 0.7 : fade) * (HELD[k] + (OPENS[k] - HELD[k]) * opening) * Math.max(0.2, 1 + waver[k]);
+      });
+    }
+    parts.forEach((p, k) => {
+      p[n - 1] = 0;
+      const osc = ctx.createOscillator(), g = ctx.createGain(), course = pitch.map(f => f * (k + 1));
+      osc.frequency.value = course[0];
+      osc.frequency.setValueCurveAtTime(course, t, len);
+      g.gain.value = 0;
+      g.gain.setValueCurveAtTime(p, t, len);
+      osc.connect(g).connect(into);
+      osc.start(t); osc.stop(t + len + 0.05);
+    });
+  }
+
+  // A wolf's footfall close by, unseen: a soft pad and a swish of grass; now
+  // and then a twig snaps under it.
+  pad(pan: number, level: number, twig = false) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || level < 0.01) return;
+    const t = ctx.currentTime + 0.005 + Math.random() * 0.02;
+    this.burst(t, 0.07, 'lowpass', rand(260, 380), 0.3 * level, { attack: 0.008, pan });
+    this.burst(t + 0.02, rand(0.1, 0.2), 'bandpass', rand(2400, 3600), 0.1 * level, { attack: 0.03, Q: 0.7, pan });
+    if (twig) {
+      this.burst(t, 0.018, 'bandpass', rand(1500, 2200), 0.6 * level, { Q: 2, attack: 0.001, pan });
+      this.burst(t + rand(0.03, 0.06), 0.012, 'bandpass', rand(2200, 3000), 0.3 * level, { Q: 2, attack: 0.001, pan });
+    }
   }
 
   // An animal's call. Voices are a buzz (a sawtooth, as from the throat)
@@ -641,6 +765,32 @@ export class Sound {
         for (let i = 0, n = 1 + Math.floor(rand(0, 2)); i < n; i++)
           this.voice(t + i * rand(0.35, 0.5), 0.14, 230 * p, 170 * p, 0.12 * v, pan, { attack: 0.01, noise: 1.2, formants: [[420, 3], [900, 4]] });
         break;
+      case 'huff':   // a bear warning you: two or three explosive blows, and its jaws popping
+        for (let i = 0, n = 2 + Math.floor(rand(0, 2)); i < n; i++) {
+          const at = t + i * rand(0.42, 0.55);
+          this.burst(at, 0.26, 'bandpass', 380 * p, 0.42 * v, { Q: 0.8, attack: 0.006, sweepTo: 220, pan, buffer: this.brown });
+          this.voice(at, 0.2, 105 * p, 80 * p, 0.07 * v, pan, { attack: 0.01, noise: 1.5, formants: [[300, 2.5], [650, 3]] });
+        }
+        for (let i = 0, n = 2 + Math.floor(rand(0, 3)); i < n; i++) { // the clack of teeth
+          const at = t + 0.2 + i * rand(0.16, 0.26);
+          this.burst(at, 0.025, 'bandpass', rand(1400, 1900), 0.35 * v, { Q: 3, attack: 0.001, pan });
+          this.thud(at, 420, 220, 0.03, 0.12 * v);
+        }
+        break;
+      case 'roar':   // a bear charging: a deep, ragged, open-mouthed roar
+        this.voice(t, rand(1.1, 1.5), 140 * p, 75 * p, 0.16 * v, pan, { pulse: 0.7, beat: 17, wobble: 0.04, rate: 7, attack: 0.05, noise: 1.6, formants: [[340, 2], [780, 2.5], [1500, 3]] });
+        this.voice(t + 0.04, rand(1, 1.3), 72 * p, 50 * p, 0.12 * v, pan, { pulse: 0.8, beat: 23, attack: 0.08, formants: [[220, 2], [500, 2.5]] });
+        break;
+      case 'snarl':  // a wolf rushing in: a rough, rising snarl, through bared teeth
+        this.voice(t, rand(0.5, 0.7), 150 * p, 210 * p, 0.13 * v, pan, { pulse: 0.9, beat: 38, wobble: 0.05, rate: 9, attack: 0.03, noise: 1.4, formants: [[520, 2.5], [1300, 3], [2600, 4]] });
+        break;
+      case 'growl':  // a wolf stalking you: long, low and rattling, swelling and dying away
+        this.voice(t, rand(1.3, 2.2), 88 * p, 72 * p, 0.2 * v, pan, { pulse: 0.85, beat: rand(22, 29), wobble: 0.06, rate: rand(3, 5), attack: 0.4, noise: 0.8, formants: [[340, 2.5], [780, 3], [1500, 4]] });
+        break;
+      case 'whine':  // wolves to each other as they spread round you: one to three thin, falling whimpers
+        for (let i = 0, n = 1 + Math.floor(rand(0, 3)); i < n; i++)
+          this.voice(t + i * rand(0.28, 0.4), rand(0.16, 0.26), 880 * p, 620 * p, 0.1 * v * (1 - i * 0.2), pan, { wobble: 0.03, rate: 13, attack: 0.04, noise: 0.5, formants: [[950, 3], [1900, 4]] });
+        break;
       case 'whirr':  // ducks' wings beating hard as they rise off the water
         for (let i = 0; i < 12; i++) this.burst(t + i * 0.13 + rand(0, 0.02), 0.08, 'lowpass', 1100, 0.09 * v * (1 - i / 13), { attack: 0.02, pan });
         this.burst(t, 0.3, 'bandpass', 1500, 0.06 * v, { Q: 0.6, sweepTo: 700, pan }); // the splash of the take-off
@@ -703,13 +853,13 @@ export class Sound {
     this.fade('wind', Math.max(0, wind) * 0.22, 0.8);
     this.beds.get('wind')!.filter.frequency.setTargetAtTime(300 + 500 * Math.max(0, wind) + this.gust * 150, now, 0.5);
     // Water: a river's rush, a lake's lapping, the sea's surf rolling in.
-    this.fade('river', s.river * 0.25);
+    this.fade('river', s.river * 0.25 * RIVERS);
     // Rapids: a hissing roar, and water gulping and splashing over stones.
-    this.fade('rapids', s.rapids * 0.22, 0.6);
-    this.fade('roar', s.rapids * 0.3, 0.6);
+    this.fade('rapids', s.rapids * 0.22 * RIVERS, 0.6);
+    this.fade('roar', s.rapids * 0.3 * RIVERS, 0.6);
     for (let n = Math.floor(s.rapids * 30 * dt + Math.random()); n > 0; n--) {
       const at = now + Math.random() * dt, f = rand(250, 900);
-      this.burst(at, rand(0.03, 0.09), 'bandpass', f, rand(0.03, 0.08) * s.rapids, { Q: rand(5, 12), sweepTo: f * rand(1.3, 2), pan: rand(-0.8, 0.8) });
+      this.burst(at, rand(0.03, 0.09), 'bandpass', f, rand(0.03, 0.08) * s.rapids * RIVERS, { Q: rand(5, 12), sweepTo: f * rand(1.3, 2), pan: rand(-0.8, 0.8) });
     }
     const lap = 0.6 + 0.4 * Math.sin(now * 2.1) * Math.sin(now * 0.7);
     this.fade('still', s.still * 0.12 * lap, 0.15);
@@ -717,7 +867,7 @@ export class Sound {
     this.fade('surf', s.surf * (0.08 + 0.3 * swell), 0.3);
     // Rain. Past a steady fall (2/3) it's held back, down to 0.6 at its heaviest,
     // which is still louder than light rain.
-    const rainLevel = STORM * (1 - 0.4 * Math.max(0, s.rain * 3 - 2));
+    const rainLevel = RAIN * STORM * (1 - 0.4 * Math.max(0, s.rain * 3 - 2));
     this.fade('rain', s.rain * 0.5 * rainLevel, 1);
     this.fade('downpour', s.rain * s.rain * 0.4 * rainLevel, 1);
     // In a storm the wind moans, its pitch wandering with the gusts.

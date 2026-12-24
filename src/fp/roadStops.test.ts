@@ -10,7 +10,7 @@ import { waysOn } from './roadStops';
 import { METRES_PER_TILE, createTerrain, findStart } from './terrain';
 
 // Worlds whose directions between them use every kind of road stop.
-const worlds = ['expedition-1', 'world-6', 'world-7', 'world-11', 'world-14', 'world-17'].map(seed => {
+const worlds = ['expedition-1', 'world-6', 'world-7', 'world-11', 'world-14', 'world-17', 'world-20'].map(seed => {
   const terrain = createTerrain(seed), at = findStart(terrain);
   const journey = new Journey(terrain, createStats(), seed, { tileX: Math.round(at.x), tileY: Math.round(at.y) });
   const placed = journey.routes.flatMap(r => r?.landmarks ?? []);

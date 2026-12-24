@@ -6,8 +6,8 @@ const M = 6, LAKE: [number, number, number] = [200, 200, 60]; // tiles: middle a
 const inLake = (x: number, y: number) => Math.hypot(x - LAKE[0], y - LAKE[1]) < LAKE[2];
 const world: BirdTerrain = {
   sample: (x, y) => inLake(x, y)
-    ? { height: -2, waterLevel: 1, wet: 1, elev: 0.4, moist: 0.6 }
-    : { height: 2, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5 },
+    ? { height: -2, waterLevel: 1, wet: 1, elev: 0.4, moist: 0.6, lake: 1 }
+    : { height: 2, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 },
   biomeOf: s => s.wet > 0 ? 'shallow_water' : 'plains',
   flow: () => ({ x: 0, y: 0, fall: 0 }),
 };

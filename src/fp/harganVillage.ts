@@ -13,7 +13,7 @@ import { buildHome } from './homeShapes';
 import { buildHumbleHome } from './humbleHomes';
 import { Builder } from './modelBuilder';
 import type { Act } from './peopleMotion';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { Village, fromPath, type Who } from './village';
 import { front, within, type At, type Spot } from './villagePlan';
 
@@ -97,7 +97,7 @@ export class HarganVillage extends Village {
     if (!birches.length) return;
     const b = new Builder(`hargan-birches${this.seed}`);
     for (const { x, z, size } of birches) {
-      b.posed([x, -0.1, z], [0, x, 0.06], () => b.addColored(treeShape('birch').scale(size, size, size)));
+      b.posed([x, -0.1, z], [0, x, 0.06], () => drawTree(b, 'birch', size));
       b.solid.push({ x, z, w: 0.7, d: 0.7, y0: 0, y1: 4 });
     }
     this.put(b.build(), 0, 0, 0);

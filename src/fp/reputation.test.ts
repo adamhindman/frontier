@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './inventory';
 import { Relations } from './relations';
-import { GIFT_REGARD, GIFT_WORTH, OFFENCE, SHUNNED, aloof, bedOffered, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival } from './reputation';
+import { ELDER_GIFT, GIFT_REGARD, GIFT_WORTH, MILES_PER_DAY, OFFENCE, SHUNNED, aloof, bedOffered, daysOff, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival, tellsTheWay, theWay } from './reputation';
+import { MILES_PER_TILE } from '../playerStats';
+import { randomFrom } from './landmarks';
 import { WORTH, asking, payment } from './trade';
 
 const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
@@ -44,6 +46,26 @@ describe('a gift to a chief', () => {
     expect(giftRegard(0)).toBe(GIFT_REGARD);
     expect(giftRegard(1)).toBe(GIFT_REGARD / 2);
     expect(giftRegard(3)).toBeLessThan(giftRegard(2));
+    expect(giftRegard(0, true)).toBe(GIFT_REGARD * ELDER_GIFT);
+    expect(giftRegard(1, true)).toBe(giftRegard(0, true) / 2);
+  });
+
+  it('has an elder who likes you tell the way to their people’s nearest village, in days and by gesture', () => {
+    const rand = randomFrom('the way'), day = MILES_PER_DAY / MILES_PER_TILE, elder = { nation: 'hargan' as const, woman: true };
+    expect(tellsTheWay(true, 0.05)).toBe(true);
+    expect(tellsTheWay(true, 0)).toBe(false);
+    expect(tellsTheWay(false, 0.5)).toBe(false);
+    expect([0.3, 0.8, 1.4, 2.6, 5.4, 5.6].map(d => daysOff(d * day))).toEqual([0.5, 1, 1, 3, 5, null]);
+    // Two days north-west: the words, if you know the tongue, and the gestures, whether you do or not.
+    const knowing = theWay({ ...elder, fluency: 1 }, { dx: -1.41 * day, dy: -1.41 * day }, rand).lines[0];
+    expect(knowing).toMatch(/^She points northwest, holds up two fingers, then .*Hargan.*: “Two days northwest of here\. Many Hargan live there\.”$/);
+    const lost = theWay(elder, { dx: 3 * day, dy: 0 }, rand).lines[0];
+    expect(lost).toMatch(/^She points east, holds up three fingers, then .*Hargan.*: “_[^”]+_\.”$/);
+    expect(theWay(elder, { dx: 0, dy: 0.4 * day }, rand).lines[0]).toMatch(/points south, holds up one finger, bent halfway down/);
+    expect(theWay(elder, { dx: 0, dy: 5 * day }, rand).lines[0]).toMatch(/all five fingers/);
+    expect(theWay(elder, { dx: 0, dy: -day, nation: 'brennoi' }, rand).lines[0]).toMatch(/^She points north, .*Brennoi/);
+    expect(theWay(elder, { dx: 9 * day, dy: 0 }, rand).lines[0]).toMatch(/shakes her head/);
+    expect(theWay(elder, null, rand).lines[0]).toMatch(/shakes her head/);
   });
 
   it('makes you a guest there, unless their people distrust you', () => {

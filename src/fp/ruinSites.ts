@@ -36,7 +36,8 @@ export interface Layout { blocks: Block[]; mounds?: Mound[]; spots: Spot[]; entr
 // among the blocks: it's a rise in the ground, for walking on and growing grass.
 export interface Mound { x: number; z: number; r: number; h: number }
 // What the ground is drawn with, for mounds to match.
-export interface Earth { material: THREE.Material; color: (x: number, z: number) => THREE.Color }
+// snowless is how far a spot is from holding snow (snowfall.ts).
+export interface Earth { material: THREE.Material; color: (x: number, z: number) => THREE.Color; snowless?: (x: number, z: number) => number }
 
 export interface Spot { x: number; z: number; y: number; facing: number; flat?: boolean }
 
@@ -1087,14 +1088,15 @@ export function moundHeight(m: Mound, x: number, z: number): number {
 }
 
 // Mounds as one mesh, following the ground beneath and coloured like it.
-function earthMesh(mounds: Mound[], ground: Ground, { material, color }: Earth): THREE.Mesh {
+function earthMesh(mounds: Mound[], ground: Ground, { material, color, snowless }: Earth): THREE.Mesh {
   const RINGS = 9, AROUND = 28;
   const parts = mounds.map(m => {
-    const pos: number[] = [], col: number[] = [], index: number[] = [];
+    const pos: number[] = [], col: number[] = [], bare: number[] = [], index: number[] = [];
     for (let i = 0; i <= RINGS; i++) for (let k = 0; k <= AROUND; k++) {
       const a = k / AROUND * Math.PI * 2, r = m.r * i / RINGS, x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r, c = color(x, z);
       pos.push(x, ground(x, z) + moundHeight(m, x, z) - (i === RINGS ? 0.3 : 0), z);
       col.push(c.r, c.g, c.b);
+      bare.push(snowless?.(x, z) ?? 0);
       if (i < RINGS && k < AROUND) {
         const v = i * (AROUND + 1) + k, w = v + AROUND + 1;
         index.push(v, w, v + 1, v + 1, w, w + 1);
@@ -1103,6 +1105,7 @@ function earthMesh(mounds: Mound[], ground: Ground, { material, color }: Earth):
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('snowless', new THREE.Float32BufferAttribute(bare, 1));
     geo.setIndex(index);
     geo.computeVertexNormals();
     return geo;
@@ -1146,7 +1149,7 @@ export function chooseSpots(spots: Spot[], count: number, entrance: { x: number;
 }
 
 export function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): THREE.Mesh {
-  const stone = new THREE.Color('#a3977c'), moss = new THREE.Color('#6d7350'), c = new THREE.Color();
+  const stone = new THREE.Color('#86837d'), moss = new THREE.Color('#6d7350'), c = new THREE.Color();
   const parts = blocks.map(b => {
     const h = b.y1 - b.y0;
     const geo = b.round
@@ -1157,7 +1160,7 @@ export function meshOf(blocks: Block[], rand: () => number, material: THREE.Mate
       for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, b.top === 'point' ? 0 : p.getX(i), p.getY(i), 0);
     }
     geo.rotateY(b.rot).translate(b.x, b.y0 + h / 2, b.z);
-    const shade = 0.82 + rand() * 0.3, mossy = rand() * 0.45, n = geo.getAttribute('position').count;
+    const shade = 0.9 + rand() * 0.14, mossy = rand() * 0.45, n = geo.getAttribute('position').count;
     if (b.tint) c.set(b.tint).lerp(moss, mossy * 0.4).multiplyScalar(shade);
     else c.copy(stone).lerp(moss, mossy).multiplyScalar(shade);
     const colors = new Float32Array(n * 3);
@@ -1301,7 +1304,7 @@ function carvingMesh(spot: Spot, text: string): THREE.Mesh {
 function artifactModel(id: string): THREE.Group {
   const g = new THREE.Group();
   const lambert = (color: string, emissive = '#000000') => new THREE.MeshLambertMaterial({ color, emissive });
-  const stone = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.55), lambert('#9c917a'));
+  const stone = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.55), lambert('#7f7c77'));
   stone.position.y = 0.25;
   g.add(stone);
   const on = new THREE.Group();

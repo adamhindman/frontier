@@ -7,11 +7,11 @@ import * as THREE from 'three';
 import { beam, gable, jar, canoe, roof } from './homeShapes';
 import { hearth } from './humbleHomes';
 import { RAFT, STREET, type Trade } from './lethmariPlan';
-import { OLD_PALE, OLD_STONES, fallenStones, masonry, stack } from './masonry';
+import { OLD_BUFF, OLD_PALE, fallenStones, masonry, oldStone, stack } from './masonry';
 import { Builder, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { GLASS } from './peopleShapes';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { blanket, eels, net, peltRack, traps } from './villageProps';
 
 export const CORAL = '#d9694a', TEAL = '#2f8a8c', CREAM = '#eadfc0', OCHRE = '#d9a441', PLUM = '#8f4a5c', BLUE = '#4a6fa0';
@@ -22,7 +22,7 @@ export interface Plank { from: [number, number]; to: [number, number]; w: number
 export interface Drawn { planks: Plank[]; smoke: { at: Point; tall: number }[] }
 export interface Hand { role: string; x: number; z: number; facing: number; act: Act; woman?: boolean; dye?: number }
 const none = (): Drawn => ({ planks: [], smoke: [] });
-const stone = (b: Builder) => OLD_STONES[Math.floor(b.random(0, 6))];
+const stone = oldStone;
 
 // ── The raft ─────────────────────────────────────────────────────────────────
 
@@ -318,7 +318,7 @@ export const SHORES: Record<'bridge' | 'quay' | 'landing', Shore> = {
       b.wall(s * 3, 0.3, 0.45, d - 1.6, 1.8);
       const lamp = d / 2 - 0.4, drums = s > 0 ? 4 : 2;
       stack(b, { x: s * 3, z: lamp, w: 1.1, d: 1.1, y0: -0.2, y1: 1.5, stone: 1.1 });
-      for (let k = 0; k < drums; k++) b.drum(s * 3, 1.5 + k * 0.8, lamp, 0.4 - k * 0.01, 0.39 - k * 0.01, 0.78, k === 1 ? '#c9b59a' : OLD_PALE, 14);
+      for (let k = 0; k < drums; k++) b.drum(s * 3, 1.5 + k * 0.8, lamp, 0.4 - k * 0.01, 0.39 - k * 0.01, 0.78, k === 1 ? OLD_BUFF : OLD_PALE, 14);
       b.wall(s * 3, lamp, 1.1, 1.1, 3);
       if (s > 0) b.box(3, 4.7, lamp, 1.0, 0.3, 1.0, OLD_PALE, false);
     }
@@ -333,12 +333,12 @@ export const SHORES: Record<'bridge' | 'quay' | 'landing', Shore> = {
     for (let x = -long / 2 + 1.2; x < long / 2 - 0.8; x += b.random(2.8, 4.2)) {
       if (Math.abs(x) < 2.2) continue;
       if (b.random() < 0.2) { fallenStones(b, x, z0 + 0.8, 3, 0.5, 0.8); continue; }
-      b.drum(x, y, z0 + 0.6, 0.3, 0.26, 0.5, OLD_PALE, 10).drum(x, y + 0.5, z0 + 0.6, 0.36, 0.36, 0.12, '#c9b59a', 10);
+      b.drum(x, y, z0 + 0.6, 0.3, 0.26, 0.5, OLD_PALE, 10).drum(x, y + 0.5, z0 + 0.6, 0.36, 0.36, 0.12, OLD_BUFF, 10);
       b.wall(x, z0 + 0.6, 0.6, 0.6, y + 0.6);
     }
     // Steps down to the water at one end, and a column that fell across it long ago.
     for (let i = 0; i < 4; i++) b.box(long / 2 - 2, y - 0.32 * (i + 1), z0 - 0.5 - i * 0.45, 2.4, 0.32, 0.45, stone(b), false);
-    for (let k = 0; k < 4; k++) b.posed([-long / 2 + 3.5 + k * 0.84, y + 0.45, d / 2 - 2.6 - k * 0.15], [0, 0, Math.PI / 2], () => b.drum(0, -0.41, 0, 0.45, 0.45, 0.82, k === 2 ? '#c9b59a' : OLD_PALE, 14));
+    for (let k = 0; k < 4; k++) b.posed([-long / 2 + 3.5 + k * 0.84, y + 0.45, d / 2 - 2.6 - k * 0.15], [0, 0, Math.PI / 2], () => b.drum(0, -0.41, 0, 0.45, 0.45, 0.82, k === 2 ? OLD_BUFF : OLD_PALE, 14));
     b.wall(-long / 2 + 4.8, d / 2 - 2.8, 3.6, 1.2, y + 0.9);
     for (const [x, hex, turned] of [[-6.5, OCHRE, 0.05], [5.8, BLUE, -0.04]] as const) b.posed([x, 0, z0 - 1.2], [0, Math.PI / 2 + turned, 0], () => canoe(b, 0, 0, 4.8, hex, CREAM));
     fallenStones(b, long / 2 + 1.2, d / 2 - 2, 10, 1.4, 1.2);
@@ -379,12 +379,12 @@ export function arch(b: Builder) {
     for (let z = from; z > to; z -= 0.9) {
       const u = [near, far].map(p => z - (p - 5.5)).find(v => Math.abs(v) < r), low = u === undefined ? SPRING + 0.45 : SPRING + 0.45 + Math.sqrt(r * r - u * u);
       const high = TOP - Math.max(0, ragged - (z - to)) * b.random(0.7, 1.5), courses = Math.round((high - low) / 0.8);
-      for (let i = 0; i < courses; i++) for (const [x, w] of i % 2 ? [[-1.25, 2.5], [1.25, 2.5]] : [[-1.7, 1.6], [0, 1.8], [1.7, 1.6]]) b.box(x, low + i * (high - low) / courses, z, w - 0.015, (high - low) / courses - 0.015, 0.885 + b.random(0, 0.04), stone(b), false);
+      for (let i = 0; i < courses; i++) for (const [x, w] of i % 2 ? [[-1.25, 2.5], [1.25, 2.5]] : [[-1.7, 1.6], [0, 1.8], [1.7, 1.6]]) b.box(x, low + i * (high - low) / courses, z, w - 0.015, (high - low) / courses - 0.015, 0.885 + b.random(0, 0.04), stone(b, [x, low + i * (high - low) / courses, z]), false);
       if (high === TOP) for (const s of [1, -1]) if (b.random() < 0.8) b.box(s * (WIDE / 2 - 0.2), TOP, z, 0.4, 0.8 + b.random(-0.15, 0.1), 0.88, OLD_PALE, false);
     }
   };
   columns(near + 1.3, far - 1.6, 0); columns(far - 1.6, far - 4.2, 3); columns(last + 1.6, last - 1.6, 1.6);
-  b.posed([1, TOP - 0.1, near - 0.4], [0, 1, 0.05], () => b.addColored(treeShape('birch').scale(0.5, 0.5, 0.5)));
+  b.posed([1, TOP - 0.1, near - 0.4], [0, 1, 0.05], () => drawTree(b, 'birch', 0.5));
   for (let i = 0; i < 26; i++) b.blob(b.random(-2.6, 2.6), TOP + b.random(-0.1, 0.1), b.random(far - 1, near + 1), b.random(0.2, 0.5), 0.12, i % 2 ? '#5c6b3f' : '#6b7a48');
   for (const s of [1, -1]) for (let i = 0; i < 9; i++) { const z = b.random(far - 1, near + 1), drop = b.random(0.8, 2.6); b.limb([[s * 2.6, TOP, z], [s * 2.66, TOP - drop * 0.6, z + 0.1], [s * 2.62, TOP - drop, z]], [0.22, 0.16, 0.03], i % 2 ? '#5f7a3a' : '#4f6a34', 5, 0.4); }
 }

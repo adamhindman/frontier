@@ -1,0 +1,233 @@
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import type { Biome } from '../biomes';
+import { RUN_SPEED } from './expedition';
+import { HERDS, Herds, MAUL_REACH, type Herd, type HerdTerrain } from './herds';
+import type { Presence } from './stealth';
+
+const flat = (biome: Biome): HerdTerrain => ({
+  sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 }),
+  biomeOf: () => biome,
+});
+const M = 6;
+const WALK = 6; // walkSpeed in main.ts
+const UPRIGHT: Presence = { seen: 2, heard: 0.8 };                // walking in the open
+const RUNNING: Presence = { seen: 2.9, heard: 1.8, running: true };
+const B = HERDS.bear;
+
+// A bear on its own ground, you `away` metres south of it.
+function bearAt(away: number) {
+  const herds = new Herds(flat('mountains'), 'test');
+  for (let x = 0; x < 400; x++) {
+    herds.update(0, x * 400, 0, M, 1);
+    const herd = [...herds.live.values()].find(h => h.plan.kind === 'bear');
+    if (!herd) continue;
+    const a = herd.animals[0];
+    for (const other of [...herds.live.keys()]) if (herds.live.get(other) !== herd) herds.live.delete(other);
+    Object.assign(a, { x: herd.x, z: herd.z, heading: 0 });
+    let px = herd.x, pz = herd.z + away;
+    const step = (seconds: number, you = UPRIGHT, move = (_: number) => {}) => {
+      for (let t = 0; t < seconds; t += 0.05) { move(0.05); herds.update(0.05, px, pz, M, 1, 12, you); }
+    };
+    const you = { get x() { return px; }, get z() { return pz; }, set z(v: number) { pz = v; }, set x(v: number) { px = v; } };
+    return { herds, herd, a, step, you };
+  }
+  throw new Error('no bear');
+}
+const distance = (herd: Herd, x: number, z: number) => Math.hypot(herd.animals[0].x - x, herd.animals[0].z - z);
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('grizzlies', () => {
+  it('warn you when you come too near, then charge and knock you down if you stand there', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // no bluff
+    const { herds, herd, step, you } = bearAt(B.flight * 1.6);
+    const struck: number[] = [];
+    herds.strike = h => { struck.push(distance(h, you.x, you.z)); return true; };
+    step(0.1);
+    expect(herd.mode).toBe('wary');
+    step(20);
+    expect(['warn', 'charge', 'maul']).toContain(herd.mode);
+    step(B.bear!.warn + 6);
+    expect(herd.mode).toBe('maul');
+    expect(struck.length).toBe(1);
+    expect(struck[0]).toBeLessThan(MAUL_REACH);
+    // Knocked out, you come round to find it gone, and it leaves you be.
+    herds.sendOff(herd, you.x, you.z, M, 260);
+    expect(distance(herd, you.x, you.z)).toBeGreaterThan(200);
+    step(120);
+    expect(herd.mode).toBe('calm');
+    expect(struck.length).toBe(1);
+  });
+
+  it('come for you if you walk straight up to them, on the level or up a steep hillside', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // no bluff
+    for (const steep of [0, 5]) { // 5 m a tile: 0.8 m up each metre, too steep for most to graze
+      const herds = new Herds({ sample: (_x, y) => ({ height: 200 + y * steep, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 }), biomeOf: () => 'mountains' }, 'test');
+      let herd: Herd | undefined, x = 0;
+      for (; !herd && x < 400; x++) { herds.update(0, x * 400, 0, M, 1); herd = [...herds.live.values()].find(h => h.plan.kind === 'bear'); }
+      const px = herd!.x;
+      let pz = herd!.z - 120, struck = false;
+      herds.strike = () => (struck = true);
+      for (let t = 0; t < 40 && !struck; t += 0.05) {
+        if (distance(herd!, px, pz) > 3) pz += WALK * 0.05;
+        herds.update(0.05, px, pz, M, 1, 12, UPRIGHT);
+      }
+      expect(struck, `slope ${steep}`).toBe(true);
+    }
+  });
+
+  it('let you go if you back away while they warn you', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, step, you } = bearAt(B.flight * 0.9);
+    herds.strike = () => { throw new Error('struck'); };
+    step(1.5);
+    expect(herd.mode).toBe('warn');
+    step(8, UPRIGHT, dt => { you.z += 2.5 * dt * 4; });
+    expect(herd.mode).not.toBe('charge');
+    step(60);
+    expect(['calm', 'wary']).toContain(herd.mode);
+  });
+
+  it('sometimes only bluff, stopping short and turning away', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.1); // a bluff
+    const { herds, herd, step, you } = bearAt(B.flight * 0.4);
+    herds.strike = () => { throw new Error('struck'); };
+    let nearest = Infinity, charged = false;
+    for (let t = 0; t < 20; t += 0.05) {
+      step(0.05);
+      charged ||= herd.mode === 'charge';
+      nearest = Math.min(nearest, distance(herd, you.x, you.z));
+    }
+    expect(charged).toBe(true);
+    expect(nearest).toBeGreaterThan(MAUL_REACH + 1);
+    expect(herd.mode).toBe('calm');
+    expect(distance(herd, you.x, you.z)).toBeGreaterThan(nearest + 5); // ambling off
+  });
+
+  it('break off a charge that cannot reach you', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, step } = bearAt(B.flight * 0.4);
+    let tries = 0;
+    herds.strike = () => { tries++; return false; };
+    step(10);
+    expect(tries).toBe(1);
+    expect(herd.mode).toBe('calm');
+  });
+
+  it('outrun you, and may come after you if you run', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // always chases, and never bluffs... unless told to
+    const { herds, herd, step, you } = bearAt(B.wary * 0.9);
+    herds.strike = () => true;
+    step(1);
+    expect(herd.mode).toBe('wary');
+    const sprint = WALK * RUN_SPEED * 1.15; // a little downhill
+    step(0.2, RUNNING, dt => { you.z += sprint * dt; });
+    expect(herd.mode).toBe('charge');
+    herd.bluff = 0;
+    step(15, RUNNING, dt => { if (herd.mode === 'charge') you.z += sprint * dt; });
+    expect(herd.mode).toBe('maul');
+  });
+
+  it('charge or flee at a shot nearby', () => {
+    for (const [roll, mode] of [[0.1, 'charge'], [0.9, 'flee']] as const) {
+      vi.spyOn(Math, 'random').mockReturnValue(roll);
+      const { herds, herd, you } = bearAt(120);
+      herds.startle(you.x, you.z, 300);
+      expect(herd.mode).toBe(mode);
+      vi.restoreAllMocks();
+    }
+    // Too far off to tell where it came from, it only flees.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { herds, herd, you } = bearAt(B.bear!.provoke + 40);
+    herds.startle(you.x, you.z, 300);
+    expect(herd.mode).toBe('flee');
+  });
+
+  it('drop only to a ball through the head; through the heart they still have some seconds in them', () => {
+    const shot = bearAt(80);
+    shot.herds.wound(shot.herd, shot.a, 'head', 0, -1, shot.you.x, shot.you.z);
+    expect(shot.herd.fallen).toEqual([shot.a]);
+
+    vi.spyOn(Math, 'random').mockReturnValue(0.1); // it makes off
+    const heart = bearAt(80);
+    heart.herds.wound(heart.herd, heart.a, 'heart', 0, -1, heart.you.x, heart.you.z);
+    expect(heart.herd.animals).toEqual([heart.a]);
+    expect(heart.herd.mode).toBe('flee');
+    heart.step(2);
+    expect(heart.herd.fallen).toEqual([]);
+    heart.step(12);
+    expect(heart.herd.fallen).toEqual([heart.a]);
+  });
+
+  it('stand up on their hind legs as they first notice you', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herd, a, step } = bearAt(B.wary * 0.8);
+    let most = 0;
+    for (let t = 0; t < 2.5; t += 0.1) { step(0.1); most = Math.max(most, a.m.rear); }
+    expect(herd.mode).toBe('wary'); // it looks before it does anything
+    expect(most).toBeGreaterThan(0.9);
+    step(6);
+    expect(a.m.rear).toBeLessThan(0.1);
+  });
+
+  it('smell a carcass from far off, eat it, and leave only the bones', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(1000);
+    you.x = a.x - 600; you.z = a.z; // well away, but near enough to keep it alive
+    const eaten: unknown[] = [];
+    herds.eaten = c => eaten.push(c);
+    // A deer lying dead some way off.
+    const prey = { ...a, kind: 'doe', x: a.x + 250, z: a.z, m: { ...a.m, limp: 1 } };
+    herd.fallen.push(prey);
+    step(400);
+    expect(herd.meal).toBe(prey);
+    expect(Math.hypot(a.x - prey.x, a.z - prey.z)).toBeLessThan(5);
+    step(320);
+    expect(eaten).toEqual([prey]);
+    expect(herd.fallen).toEqual([]);
+  });
+
+  it('come at you sooner, and never bluff, over a kill', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.1); // would bluff anywhere else
+    const { herds, herd, a, step } = bearAt(B.flight * 1.8);
+    herd.meal = { ...a };
+    herd.fallen.push(herd.meal);
+    let struck = false;
+    herds.strike = () => (struck = true);
+    step(10);
+    expect(struck).toBe(true);
+  });
+
+  it('follow the smell of meat you carry, but not to a burning fire', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(200);
+    herds.scents = () => [{ x: you.x, z: you.z, reach: 250 }];
+    step(10);
+    expect(herd.scent).not.toBeNull();
+    const before = distance(herd, you.x, you.z);
+    step(30);
+    expect(distance(herd, you.x, you.z)).toBeLessThan(before - 15);
+    expect(a.m.speed).toBeGreaterThanOrEqual(0);
+  });
+
+  it('are asleep in their dens through the winter', () => {
+    const herds = new Herds(flat('mountains'), 'test');
+    herds.bearTime('denned');
+    for (let x = 0; x < 100; x++) herds.update(0, x * 400, 0, M, 1);
+    expect([...herds.live.values()].some(h => h.kind.bear)).toBe(false);
+    herds.bearTime('about');
+    for (let x = 0; x < 100; x++) herds.update(0, x * 400, 0, M, 1);
+    expect([...herds.live.values()].some(h => h.kind.bear)).toBe(true);
+  });
+
+  it('wounded elsewhere, make off or come on', () => {
+    for (const [roll, mode] of [[0.9, 'charge'], [0.1, 'flee']] as const) {
+      vi.spyOn(Math, 'random').mockReturnValue(roll);
+      const { herds, herd, a, you } = bearAt(80);
+      herds.wound(herd, a, 'body', 0, -1, you.x, you.z);
+      expect(herd.mode).toBe(mode);
+      expect(herd.animals).toEqual([a]);
+      vi.restoreAllMocks();
+    }
+  });
+});

@@ -8,7 +8,7 @@ import { GATE_HALF, WHOLE, outside, type AurenniPlan, type Podium, type Slab, ty
 import { beam, jar } from './homeShapes';
 import { hearth } from './humbleHomes';
 import { buildModel } from './landmarkShapes';
-import { OLD_PALE, OLD_STONES, fallenStones, masonry, stack } from './masonry';
+import { OLD_BUFF, OLD_PALE, fallenStones, masonry, oldStone, stack } from './masonry';
 import type { Builder, Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { turn } from './solids';
@@ -16,7 +16,7 @@ import type { Who } from './village';
 import { blanket, pen, peltRack, vines } from './villageProps';
 
 export const WOOD = '#6f563c', EARTH = '#5b4632', CLAY = '#b86b45', RED = '#a3302a', CREAM = '#d8c9a8', OCHRE = '#b98a54', GREEN = '#4d6b62', IRON = '#34302d';
-const stone = (b: Builder) => OLD_STONES[Math.floor(b.random(0, OLD_STONES.length))];
+const stone = oldStone;
 
 // A small clay lamp burning, its flame at (x, y, z).
 function flame(b: Builder, x: number, y: number, z: number, light = 0) {
@@ -46,7 +46,7 @@ export function podium(b: Builder, { w, d, h, half, long }: Podium) {
   const n = Math.ceil(h / 0.2), deep = long / n, m = Math.max(2, Math.round(half * 2 / 1.3)), each = half * 2 / m;
   for (let i = 0; i < n; i++) {
     const y = h * (i + 1) / n, z = d / 2 + long - deep * (i + 0.5);
-    for (let k = 0; k < m; k++) b.box(-half + each * (k + 0.5), y - 0.5, z, each - 0.03, 0.5 + b.random(-0.025, 0.01), deep + 0.06, stone(b), false);
+    for (let k = 0; k < m; k++) b.box(-half + each * (k + 0.5), y - 0.5, z, each - 0.03, 0.5 + b.random(-0.025, 0.01), deep + 0.06, stone(b, [-half + each * (k + 0.5), y, z]), false);
     // Out in the world you stand on what you bump into, not on the village's own ground (aurenniPlan.ts `groundOf`).
     b.solid.push({ x: 0, z, w: half * 2, d: deep, y0: -8, y1: y });
   }
@@ -67,7 +67,7 @@ export function paving(b: Builder, slabs: Slab[], under: (x: number, z: number) 
       const w = Math.min(b.random(0.9, 1.7), s.w / 2 - u), cu = u + w / 2, cv = v + 0.575, [ox, oz] = turn(cu, cv, s.facing), at = { x: s.x + ox, z: s.z + oz };
       const edge = Math.min(s.w / 2 - Math.abs(cu), s.d / 2 - Math.abs(cv)), gone = 0.1 + Math.max(0, 1 - edge / 2.2) * 0.5;
       if (b.random() > gone && !slabs.slice(0, i).some(o => outside(o, at) < 0) && !under(at.x, at.z))
-        b.add(new THREE.BoxGeometry(w - 0.05, 0.2, 1.1).translate(cu, -0.045 + b.random(-0.01, 0.01), cv), stone(b), 0.08);
+        b.add(new THREE.BoxGeometry(w - 0.05, 0.2, 1.1).translate(cu, -0.045 + b.random(-0.01, 0.01), cv), stone(b, [at.x, 0, at.z]), 0.08);
       u += w;
     }
   }));
@@ -76,7 +76,7 @@ export function paving(b: Builder, slabs: Slab[], under: (x: number, z: number) 
 // A column, or what's left of one, in the village's own frame, and the stones fallen from it.
 function column(b: Builder, x: number, z: number, h: number, whole: boolean) {
   stack(b, { x, z, w: 1.2, d: 1.2, y0: -0.3, y1: 0.35, stone: 1.2 });
-  for (let k = 0; k * 0.9 < h - 0.1; k++) b.drum(x + b.random(-0.03, 0.03), 0.35 + k * 0.9, z, 0.44 - k * 0.012, 0.43 - k * 0.012, Math.min(0.88, h - k * 0.9), k % 3 === 1 ? '#c9b59a' : OLD_PALE, 14);
+  for (let k = 0; k * 0.9 < h - 0.1; k++) b.drum(x + b.random(-0.03, 0.03), 0.35 + k * 0.9, z, 0.44 - k * 0.012, 0.43 - k * 0.012, Math.min(0.88, h - k * 0.9), k % 3 === 1 ? OLD_BUFF : OLD_PALE, 14);
   if (whole) b.box(x, h + 0.35, z, 1.15, 0.3, 1.15, OLD_PALE, false);
   else if (b.random() < 0.5) fallenStones(b, x + b.random(-1, 1), z + b.random(-1, 1), 3, 0.6, 0.8);
   b.solid.push({ x, z, w: 1.2, d: 1.2, rot: 0, y0: -8, y1: h + 0.35, round: true });
@@ -87,7 +87,7 @@ export function colonnades(b: Builder, { columns, lintels }: Pick<AurenniPlan, '
   // Where two still stand whole, the stone across them.
   for (const [i, k] of lintels) {
     const p = columns[i], q = columns[k], long = Math.hypot(q.x - p.x, q.z - p.z) + 1.1;
-    b.posed([(p.x + q.x) / 2, WHOLE + 0.65, (p.z + q.z) / 2], [0, Math.atan2(q.x - p.x, q.z - p.z), 0], () => b.box(0, 0, 0, 1.0, 0.7, long, OLD_PALE, false).box(0, 0.7, 0, 1.2, 0.2, long + 0.2, '#c9b59a', false));
+    b.posed([(p.x + q.x) / 2, WHOLE + 0.65, (p.z + q.z) / 2], [0, Math.atan2(q.x - p.x, q.z - p.z), 0], () => b.box(0, 0, 0, 1.0, 0.7, long, OLD_PALE, false).box(0, 0.7, 0, 1.2, 0.2, long + 0.2, OLD_BUFF, false));
   }
 }
 
@@ -103,7 +103,7 @@ export function commonFire(b: Builder, seats: number[]) {
   b.limb([[0, 0.58, 0], [0, 0.7, 0], [0, 0.95, 0]], [0.14, 0.27, 0.25], IRON, 10, 0, { cap: 0 });
   for (const a of seats) {
     const x = Math.sin(a) * FIRE_SEATS, z = Math.cos(a) * FIRE_SEATS;
-    b.drum(x, -0.1, z, 0.36, 0.37, 0.55, b.random() < 0.5 ? OLD_PALE : '#c9b59a', 12);
+    b.drum(x, -0.1, z, 0.36, 0.37, 0.55, b.random() < 0.5 ? OLD_PALE : OLD_BUFF, 12);
     b.solid.push({ x, z, w: 0.72, d: 0.72, rot: 0, y0: -8, y1: 0.45, round: true });
   }
   jar(b, -0.9, 0, -1.1, 0.6, CLAY);
@@ -144,7 +144,7 @@ export const HOLDERS: Record<AurenniPlan['holder'], { draw: (b: Builder) => void
   column: {
     draw(b) {
       stack(b, { w: 1.6, d: 1.6, y0: -0.3, y1: 0.6, stone: 0.8 });
-      for (let k = 0; k < 7; k++) b.drum(b.random(-0.03, 0.03), 0.6 + k * 0.86, 0, 0.42 - k * 0.012, 0.41 - k * 0.012, 0.84, k % 3 === 1 ? '#c9b59a' : OLD_PALE, 14);
+      for (let k = 0; k < 7; k++) b.drum(b.random(-0.03, 0.03), 0.6 + k * 0.86, 0, 0.42 - k * 0.012, 0.41 - k * 0.012, 0.84, k % 3 === 1 ? OLD_BUFF : OLD_PALE, 14);
       b.box(0, 6.62, 0, 1.15, 0.3, 1.15, OLD_PALE, false);
       b.drum(0, 6.92, 0, 0.25, 0.55, 0.3, '#8a6a3a', 12).drum(0, 7.18, 0, 0.5, 0.5, 0.04, '#3a2e22', 12);
       b.limb([[0, 7.1, 0], [0.05, 7.6, 0], [0, 7.85, 0]], [0.28, 0.16, 0.01], '#ffb347', 6, 0, { glow: 1 });
@@ -263,7 +263,7 @@ export const WORKPLACES: Record<Trade, Workplace> = {
     draw(b) {
       b.drum(0, 0, 0, 1.3, 1.35, 0.75, OLD_PALE, 18).drum(0, 0.75, 0, 1.1, 1.1, 0.02, '#4f5530', 18);
       b.drum(0, 0.75, 0, 0.16, 0.16, 0.6, WOOD, 8);
-      b.posed([0.55, 1.15, 0], [0, 0, Math.PI / 2], () => b.drum(0, -0.18, 0, 0.5, 0.5, 0.36, '#c9b59a', 14));
+      b.posed([0.55, 1.15, 0], [0, 0, Math.PI / 2], () => b.drum(0, -0.18, 0, 0.5, 0.5, 0.36, OLD_BUFF, 14));
       beam(b, [-0.2, 1.15, 0], [2.4, 1.0, 0], 0.05, WOOD, 6);
       for (let i = 0; i < 2; i++) { b.drum(-1.9 + i * 0.6, 0, 1.2, 0.3, 0.24, 0.4, '#a08450', 10); for (let k = 0; k < 6; k++) b.blob(-1.9 + i * 0.6 + b.random(-0.13, 0.13), 0.44, 1.2 + b.random(-0.13, 0.13), 0.06, 0.06, i ? '#3d3a2a' : '#5d6a32'); }
       jar(b, -1.6, 0, -1.2, 0.9, CLAY);

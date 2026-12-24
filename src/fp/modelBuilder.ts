@@ -22,6 +22,8 @@ export class Builder {
   paint = 0; // for animals, 1 if what's added next is coat, 2 if mane, tail or lower legs, recoloured per animal; 0 kept as is
   readonly solid: LocalBlock[] = [];
   private parts: THREE.BufferGeometry[] = [];
+  private season = 0;
+  private seasonal = new Map<number, number>(); // the SEASON of each part that has one
   private lights: Light[] = [];
   private pose = new THREE.Matrix4();
   private posing = 0; // how deep inside posed(): at 0, the pose is the identity and needn't be applied
@@ -45,6 +47,7 @@ export class Builder {
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(n).fill(this.part), 1));
     g.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(n).fill(this.paint), 1));
+    if (this.season) this.seasonal.set(this.parts.length, this.season);
     this.parts.push(this.posing ? g.applyMatrix4(this.pose) : g);
     return this;
   }
@@ -53,10 +56,19 @@ export class Builder {
   addColored(geo: THREE.BufferGeometry): this {
     const g = geo.index ? geo.toNonIndexed() : geo;
     if (g.getAttribute('uv')) g.deleteAttribute('uv');
+    if (this.season) this.seasonal.set(this.parts.length, this.season);
     g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count), 1));
     g.setAttribute('part', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.part), 1));
     g.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(this.paint), 1));
     this.parts.push(this.posing ? g.applyMatrix4(this.pose) : g);
+    return this;
+  }
+
+  // Gives everything drawn inside a SEASON.
+  during(season: number, draw: () => void): this {
+    const before = this.season;
+    this.season = season;
+    try { draw(); } finally { this.season = before; }
     return this;
   }
 
@@ -134,8 +146,23 @@ export class Builder {
 
   light(at: Point, size: number, color: string) { this.lights.push({ at, size, color }); return this; }
 
-  build(): Model { return { geometry: mergeGeometries(this.parts)!, solid: this.solid, lights: this.lights, plume: this.plume }; }
+  build(): Model {
+    const geometry = mergeGeometries(this.parts)!;
+    if (this.seasonal.size) {
+      const season = new Float32Array(geometry.getAttribute('position').count);
+      let at = 0;
+      this.parts.forEach((g, i) => { const n = g.getAttribute('position').count; season.fill(this.seasonal.get(i) ?? 0, at, at += n); });
+      geometry.setAttribute('season', new THREE.BufferAttribute(season, 1));
+    }
+    return { geometry, solid: this.solid, lights: this.lights, plume: this.plume };
+  }
 }
+
+// What winter makes of a part of a model, as an attribute `season` that only
+// materials that take snow heed (environment.ts). Trees show while no snow lies
+// (in leaf), while it does (bare), or always, and shelter nothing. Snow is kept
+// off what's swept.
+export const SEASON = { leafy: 1, bare: 2, always: 3, swept: 4 };
 
 // Each colour, worked out once. Not to be changed.
 const COLORS = new Map<string, THREE.Color>();

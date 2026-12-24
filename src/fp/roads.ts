@@ -119,7 +119,7 @@ export class Roads {
     return true;
   }
 
-  // The roads passing within `reach` tiles (2 at most) of a spot: how far along
+  // The roads passing within `reach` tiles (4 at most) of a spot: how far along
   // each it is, and how far off the middle. Often more than one, where roads
   // meet or share the easy ground.
   at(x: number, y: number, reach: number): { road: Road; along: number; off: number }[] {
@@ -325,7 +325,7 @@ export class Roads {
   }
 
   private addToIndex(road: Road) {
-    const REACH = 2; // tiles either side, the most at() looks
+    const REACH = 4; // tiles either side, the most at() looks: as far as anything beside a road reaches (roadside.ts)
     for (let i = 0; i + 1 < road.line.length; i++) {
       const a = road.line[i], b = road.line[i + 1], cell = (v: number) => Math.floor(v / INDEX_CELL);
       for (let cy = cell(Math.min(a.y, b.y) - REACH); cy <= cell(Math.max(a.y, b.y) + REACH); cy++) {

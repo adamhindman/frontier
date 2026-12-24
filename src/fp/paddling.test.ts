@@ -36,6 +36,21 @@ describe('paddling', () => {
     expect(far).toBeGreaterThan(10); // metres across the circle it turns in
   });
 
+  it('turns the further the longer you hold the turn, up to a whole stroke', () => {
+    const turnFor = (held: number) => {
+      const p = new Paddling();
+      run(p, held, 0, 1);
+      run(p, 4, 0, 0);
+      return p.heading;
+    };
+    const tap = turnFor(0.1), half = turnFor(0.35), whole = turnFor(0.65), longer = turnFor(0.9);
+    expect(tap).toBeGreaterThan(0);
+    expect(tap).toBeLessThan(whole * 0.2);
+    expect(half).toBeGreaterThan(tap * 2);
+    expect(half).toBeLessThan(whole * 0.8);
+    expect(longer).toBeCloseTo(whole, 2); // holding on past the pull doesn't add to it
+  });
+
   it('keeps the paddle on one side, and goes to the side away from a turn', () => {
     const p = new Paddling();
     run(p, 3, 1, 0);

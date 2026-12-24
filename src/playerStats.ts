@@ -27,7 +27,7 @@ export interface PlayerStats {
   artifacts: string[];   // ids of ruin artifacts found (see artifacts.ts); one per ruin, no duplicates
   worklightLantern: number; // 1 when owned; lets you survey at night
   worklightOn: boolean;     // the lantern is lit
-  wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard)
+  wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard, 100 from water in winter)
   wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
   hunger: number;           // hours since you were full (see hunger.ts)
 }
@@ -109,9 +109,15 @@ export function fireWarmth(feltF: number): number {
 const WET_WALK_EXPOSURE_HOURS = 2;
 const WET_PENALTY_DEFAULT  = 10; // °F, wet from rain
 export const WET_PENALTY_SOAKED  = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
-const WET_PENALTY_BLIZZARD = 20; // °F, pinned while a blizzard is active and you're wet
+// Winter water, over your boots, is another matter: it goes through any clothes,
+// furs too, and a couple of seconds in it leaves you freezing. You've a few
+// hours to get to a fire before it kills you.
+export const WET_PENALTY_ICY = 100; // °F
+const ICY_WATER_DRAIN_PER_HOUR = 1250; // warmth lost while in it, whatever you wear: all of it in 2 s of play, at 25 s to the hour
+const WET_FIRE_DRY_ICY_PER_HOUR_F = 60; // how fast a fire dries the worst of it off you
+const WET_PENALTY_BLIZZARD = 20; // °F, at least this while a blizzard is active and you're wet
 const WET_DRY_DECAY_PER_HOUR_F = 2.5; // dry weather: gradual, ~4 hours from 10, ~8 from 20
-const WET_FIRE_DRY_HOURS = 1; // campfire/shelter: full dry from the worst case (20) in ~1 hour, regardless of outside weather
+const WET_FIRE_DRY_HOURS = 1; // campfire/shelter: full dry from 20 in ~1 hour, regardless of outside weather
 
 export function updateStats(
   stats: PlayerStats,
@@ -123,7 +129,7 @@ export function updateStats(
   weatherEffects?: WeatherEffects,
   portaging = false,
   resolvedWeather?: WeatherEvent,
-  unprotectedInWater = false,
+  unprotectedInWater: boolean | 'icy' = false, // 'icy' in winter, over your boots
 ): void {
   // Paused (delta = 0) and standing still: nothing changes.
   if (delta <= 0 && tilesMoved <= MOVE_THRESHOLD) return;
@@ -169,18 +175,22 @@ export function updateStats(
         stats.wetHoursExposure = 0;
       }
       if (unprotectedInWater) {
-        stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_SOAKED);
+        stats.wetPenalty = Math.max(stats.wetPenalty, unprotectedInWater === 'icy' ? WET_PENALTY_ICY : WET_PENALTY_SOAKED);
       }
+      if (unprotectedInWater === 'icy') stats.warmth = Math.max(0, stats.warmth - gameDays * 24 * ICY_WATER_DRAIN_PER_HOUR);
       if (stats.wetPenalty > 0) {
         const isBlizzard = resolvedWeather?.type === 'blizzard';
         const isRaining =
           !!resolvedWeather && (resolvedWeather.type === 'rain' || resolvedWeather.type === 'thunderstorm');
         if (warming === 'campfire' || warming === 'shelter') {
           // Fire/shelter dries you out regardless of what's happening outside.
-          stats.wetPenalty = Math.max(0, stats.wetPenalty - gameDays * 24 * (WET_PENALTY_BLIZZARD / WET_FIRE_DRY_HOURS));
+          const hours = gameDays * 24;
+          stats.wetPenalty = stats.wetPenalty > WET_PENALTY_BLIZZARD
+            ? Math.max(WET_PENALTY_BLIZZARD - 0.01, stats.wetPenalty - hours * WET_FIRE_DRY_ICY_PER_HOUR_F)
+            : Math.max(0, stats.wetPenalty - hours * (WET_PENALTY_BLIZZARD / WET_FIRE_DRY_HOURS));
         } else if (isBlizzard) {
-          // Can't dry off in a blizzard — and it re-soaks you to the worst level.
-          stats.wetPenalty = WET_PENALTY_BLIZZARD;
+          // Can't dry off in a blizzard — and it re-soaks you, as wet as from a swim.
+          stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_BLIZZARD);
         } else if (isRaining) {
           // Can't dry off in the rain either — frozen at the current penalty.
         } else {

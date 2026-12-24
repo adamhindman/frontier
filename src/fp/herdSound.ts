@@ -3,7 +3,11 @@
 // an alarm as they bolt (a deer's blow, a horse's snort, a bison's bellow); a
 // warning stamp or snort while they watch you; and now and then a call from a
 // grazing herd. Wolves pad by silently; their howls carry for miles at night,
-// from packs far beyond sight as well as near ones. Sounds only: herds.ts
+// from packs far beyond sight as well as near ones. Stalking you, they give
+// themselves away, each from where it is: whimpers to each other while they
+// spread round you, then footfalls in the grass, growls and snarls, more often
+// the closer they are, and a louder snarl as one rushes in. A bear warning you huffs
+// and pops its jaws, over and over, and roars as it charges. Sounds only: herds.ts
 // decides what they do.
 
 import { isNight, type Animal, type Herd, type Herds } from './herds';
@@ -17,10 +21,18 @@ interface Voice {
   every: number;       // seconds between calls from a grazing herd, on average
   silent?: boolean;    // no footfalls
   near?: number;       // metres it's heard within, if not HEARD
+  threat?: AnimalCall; // over and over while it warns you (a bear)
+  charge?: AnimalCall; // as it charges, and over you once it has knocked you down
+  rush?: AnimalCall;   // as one of a pack hunting you rushes in
+  stalk?: { far: AnimalCall; close: AnimalCall[] }; // now and then while they stalk you (one of `close`, close in)
 }
 const HOWLS_HEARD = 3200; // metres
+const STALK_HEARD = 150;  // metres: their growls and whimpers as they stalk you
+const PADS_HEARD = 60;    // and their footfalls
+const CLOSE_IN = 50;      // metres within which they growl and snarl rather than whimper
+const TWIG = 0.04;        // chance that a footfall snaps a twig
 const VOICES: Record<string, Voice> = {
-  wolf:  { heavy: 0, alarm: 'woof', every: Infinity, silent: true },
+  wolf:  { heavy: 0, alarm: 'woof', every: Infinity, silent: true, rush: 'snarl', stalk: { far: 'whine', close: ['growl', 'snarl'] } },
   deer:  { heavy: 0.3, alarm: 'blow', warn: 'stamp', every: Infinity }, // deer keep quiet
   moose: { heavy: 0.9, alarm: 'grunt', warn: 'grunt', calm: 'grunt', every: 90 },
   bison: { heavy: 1, alarm: 'bellow', calm: 'bellow', every: 22 },
@@ -28,6 +40,7 @@ const VOICES: Record<string, Voice> = {
   sheep: { heavy: 0.12, alarm: 'bleat', calm: 'bleat', every: 9 },
   goat:  { heavy: 0.08, alarm: 'goat', calm: 'goat', every: 16 },
   rabbit: { heavy: 0, alarm: 'thump', every: Infinity, silent: true, near: 60 }, // heard only close by
+  bear:  { heavy: 0.85, every: Infinity, threat: 'huff', charge: 'roar' },
 };
 
 const HEARD = 320;     // metres: hoofbeats and calls fade out by here
@@ -35,7 +48,7 @@ const MOST_HOOVES = 6; // the nearest few in a herd sound for all of them
 const PER_FRAME = 10;  // hoofbeats at most in one frame
 
 export class HerdSound {
-  private last = new Map<Herd, { mode: string; next: number; howling: boolean }>();
+  private last = new Map<Herd, { mode: string; next: number; howling: boolean; rusher: Animal | null; prowl: number }>();
   private strides = new WeakMap<Animal, number>(); // which quarter of its stride each was in
   private distant = 20; // seconds until a far pack howls, at night
 
@@ -67,17 +80,41 @@ export class HerdSound {
       const voice = VOICES[herd.plan.kind];
       if (!voice || !herd.animals.length) continue; // none left alive
       let was = this.last.get(herd);
-      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false });
+      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false, rusher: null, prowl: 2 });
       const middle = heard(herd.x, herd.z, voice.near);
       if (herd.howling >= 0 && !was.howling) howl(herd.animals.length, herd.x, herd.z);
       was.howling = herd.howling >= 0;
+      // A wolf snarls as it rushes in at you.
+      if (herd.rusher && herd.rusher !== was.rusher && voice.rush) {
+        const h = heard(herd.rusher.x, herd.rusher.z);
+        this.sound.call(voice.rush, h.pan, Math.max(0.4, h.level));
+      }
+      was.rusher = herd.rusher;
+      if (herd.mode === 'stalk' && voice.stalk) {
+        was.prowl -= dt;
+        if (was.prowl < 0) {
+          const a = herd.animals[Math.floor(Math.random() * herd.animals.length)], h = heard(a.x, a.z, STALK_HEARD);
+          const { far, close } = voice.stalk;
+          if (a !== herd.rusher) this.sound.call(h.d < CLOSE_IN ? close[Math.floor(Math.random() * close.length)] : far, h.pan, h.level);
+          was.prowl = (2.5 + Math.min(1, h.d / 80) * 5) * (0.6 + Math.random() * 0.8);
+        }
+        for (const a of herd.animals) {
+          if (a.m.speed < 0.3) continue;
+          const quarter = Math.floor(a.m.phase * 4), before = this.strides.get(a);
+          this.strides.set(a, quarter);
+          const h = heard(a.x, a.z, PADS_HEARD);
+          if (before !== undefined && before !== quarter && h.level > 0) this.sound.pad(h.pan, h.level, Math.random() < TWIG);
+        }
+      } else was.prowl = 2 + Math.random() * 2;
 
       // An alarm as they bolt; a warning now and then as they watch you.
       if (herd.mode !== was.mode) {
         if (herd.mode === 'flee' && voice.alarm) this.sound.call(voice.alarm, middle.pan, middle.level);
         if (herd.mode === 'wary' && voice.warn && Math.random() < 0.6) this.sound.call(voice.warn, middle.pan, middle.level);
+        if (herd.mode === 'warn' && voice.threat) this.sound.call(voice.threat, middle.pan, Math.max(0.3, middle.level));
+        if ((herd.mode === 'charge' || herd.mode === 'maul') && voice.charge) this.sound.call(voice.charge, middle.pan, Math.max(0.4, middle.level));
         was.mode = herd.mode;
-        was.next = herd.mode === 'wary' ? 4 + Math.random() * 6 : Math.random() * voice.every;
+        was.next = herd.mode === 'warn' ? 1.3 + Math.random() * 0.6 : herd.mode === 'wary' ? 4 + Math.random() * 6 : Math.random() * voice.every;
       }
       was.next -= dt;
       if (was.next < 0) {
@@ -87,6 +124,9 @@ export class HerdSound {
           const h = heard(a.x, a.z);
           this.sound.call(voice.calm, h.pan, h.level);
           was.next = voice.every * (0.4 + Math.random() * 1.2) / Math.sqrt(herd.animals.length / 4);
+        } else if (herd.mode === 'warn' && voice.threat) {
+          this.sound.call(voice.threat, middle.pan, Math.max(0.3, middle.level));
+          was.next = 1.3 + Math.random() * 0.6;
         } else if (herd.mode === 'wary' && voice.warn) {
           this.sound.call(voice.warn, middle.pan, middle.level * 0.8);
           was.next = 6 + Math.random() * 10;

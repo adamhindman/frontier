@@ -14,7 +14,7 @@ import { everything, planBrennoi, within, type At, type BrennoiPlan, type Spot }
 import { FIRE_SEATS, FRAMES, GATES, LOFT, RAM_AT, RAM_LONG, TABLE_SEATS, WORKPLACES, bellString, commonFire, greatBell, lampPost, longTable, oak, ramLog } from './brennoiProps';
 import { beam, buildHome } from './homeShapes';
 import { buildHumbleHome, hearth } from './humbleHomes';
-import { Builder, type Point } from './modelBuilder';
+import { Builder, SEASON, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { fromPath, type Who } from './village';
 import { blanket, peltRack } from './villageProps';
@@ -111,7 +111,7 @@ export class BrennoiVillage extends Woodland {
     const { fire, table, trades, yards, lamps, strings } = this.plan;
     this.draw('fire', fire, b => commonFire(b, this.seats));
     this.smokeAt(fire.x, 1.4, fire.z, 18);
-    if (table) this.draw('table', table, longTable);
+    if (table) this.draw('table', table, b => b.during(SEASON.swept, () => longTable(b)));
     this.draw('blanket', this.plan.blanket, b => blanket(b, 0, 0, ['#4c5a34', '#c9b98f']));
     this.spread(this.plan.blanket);
     this.draw('rack', this.plan.rack, b => peltRack(b, 0, -0.8));

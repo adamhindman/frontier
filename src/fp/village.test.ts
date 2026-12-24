@@ -10,6 +10,7 @@ import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead 
 import { TRADES as LETHMARI_TRADES, RIVER, fromBox, gap, planLethmari, type LethmariPlan } from './lethmariPlan';
 import { LethmariVillage } from './lethmariVillage';
 import { fromPath, type Village } from './village';
+import { HAIRS } from './peoples';
 import type { Waterside } from './waterside';
 
 // Smoke's puffs are painted on a canvas, which there isn't one of here.
@@ -428,5 +429,19 @@ describe('a village’s chief', () => {
     ['Brennoi', () => new BrennoiVillage(material, '3')], ['Lethmari', () => new LethmariVillage(material, '3')],
   ] as [string, () => Village][])('is found in an %s village', (_, make) => {
     expect(make().chief?.person.who.role).toBe('chief');
+  });
+});
+
+describe('a homestead’s elder', () => {
+  it.each([
+    ['Aurenni', AurenniHomestead], ['Hargan', HarganHomestead], ['Brennoi', BrennoiHomestead], ['Lethmari', LethmariHomestead],
+  ] as const)('heads an %s homestead of one family or two, grey-haired, and no chief with them', (_, Home) => {
+    for (const families of [1, 2] as const) {
+      const home = new Home(material, families), elders = home.people.filter(v => v.person.who.role === 'elder');
+      expect(elders).toHaveLength(1);
+      expect(home.head).toBe(elders[0]);
+      expect(home.chief).toBeUndefined();
+      expect(elders[0].person.who.hair).toBe(HAIRS[5]);
+    }
   });
 });

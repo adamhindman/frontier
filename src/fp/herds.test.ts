@@ -5,7 +5,7 @@ import { HERDS, Herds, herdIn, packAwake, warrenIn, type HerdTerrain } from './h
 
 // Level, dry ground, all of one country.
 const flat = (biome: Biome): HerdTerrain => ({
-  sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5 }),
+  sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 }),
   biomeOf: () => biome,
 });
 const M = 6; // metres a tile

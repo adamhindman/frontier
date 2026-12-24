@@ -46,7 +46,7 @@ describe('how plainly you show', () => {
 
 describe('stalking', () => {
   const M = 6, flat = (biome: Biome): HerdTerrain => ({
-    sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5 }), biomeOf: () => biome,
+    sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 }), biomeOf: () => biome,
   });
   const HOME: Record<string, Biome> = { deer: 'forest', moose: 'swamp', bison: 'plains', horse: 'plains', sheep: 'hills', goat: 'mountains', wolf: 'snow' };
   const herdOf = (kind: string) => {

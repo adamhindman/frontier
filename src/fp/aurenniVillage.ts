@@ -11,9 +11,9 @@ import { CHIEF_AT, RUINS, groundOf, paved, planAurenni, ruinAt, stepsFoot, type 
 import { COOK, FIRE_SEATS, GATES, HOLDERS, TABLE_SEATS, TOMB, TRADER_AT, WORKPLACES, colonnades, commonFire, longTable, paving, peltRack, podium, tomb, traderPlace } from './aurenniProps';
 import { buildHome } from './homeShapes';
 import { buildHumbleHome } from './humbleHomes';
-import { Builder } from './modelBuilder';
+import { Builder, SEASON } from './modelBuilder';
 import type { Act } from './peopleMotion';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { turn } from './solids';
 import { Village, fromPath, type Who } from './village';
 import { within, type At, type Spot } from './villagePlan';
@@ -96,7 +96,7 @@ export class AurenniVillage extends Village {
 
     this.draw('fire', fire, b => commonFire(b, this.seats));
     this.smokeAt(fire.x, 1.1, fire.z, 15);
-    this.draw('table', table, longTable);
+    this.draw('table', table, b => b.during(SEASON.swept, () => longTable(b)));
     this.draw('lamp', lamp, HOLDERS[holder].draw);
     this.draw('gate', gate, GATES[way]);
     tombs.forEach((t, i) => this.draw(`tomb ${i}`, t, b => { tomb(b); b.wall(0, 0, TOMB.w, TOMB.w, TOMB.h); }));
@@ -108,7 +108,7 @@ export class AurenniVillage extends Village {
     if (!trees.length) return;
     const b = new Builder(`aurenni-trees${this.seed}`);
     for (const { x, z, size, oak } of trees) {
-      b.posed([x, -0.1, z], [0, x, 0], () => b.addColored(treeShape(oak ? 'oak' : 'birch').scale(size, size, size)));
+      b.posed([x, -0.1, z], [0, x, 0], () => drawTree(b, oak ? 'oak' : 'birch', size));
       b.solid.push({ x, z, w: 0.9 * size, d: 0.9 * size, y0: -8, y1: 4 });
     }
     this.put(b.build(), 0, 0, 0, false, 0);

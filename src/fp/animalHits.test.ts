@@ -6,7 +6,7 @@ import { HERDS, Herds, WOUNDS, type Animal, type Herd, type HerdTerrain } from '
 import { Solids } from './solids';
 
 const flat = (biome: Biome): HerdTerrain => ({
-  sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5 }),
+  sample: () => ({ height: 10, waterLevel: 0, wet: -1, elev: 0.5, moist: 0.5, lake: -1 }),
   biomeOf: () => biome,
 });
 const M = 6;
@@ -91,8 +91,8 @@ describe('animals that are shot at', () => {
     expect(Math.hypot(herd.x - x, herd.z - z)).toBeGreaterThan(110);
   });
 
-  it('drop where they stand from a ball through the head or heart, and lie on their side on the ground', () => {
-    for (const kind of Object.keys(HERDS)) for (const zone of ['head', 'heart'] as const) {
+  it('drop where they stand from a ball through the head or heart (a bear only the head), and lie on their side on the ground', () => {
+    for (const kind of Object.keys(HERDS)) for (const zone of HERDS[kind].bear ? ['head'] as const : ['head', 'heart'] as const) {
       const { herds, herd, a, x, z } = herdOf(kind), alive = herd.animals.length;
       herds.wound(herd, a, zone, 0, -1, x, z);
       expect([herd.animals.length, herd.fallen]).toEqual([alive - 1, [a]]);

@@ -17,7 +17,6 @@ export interface LandmarkKind {
   water?: boolean;                   // stands in water, never on land
   road?: boolean;                    // stands only where the directions need it, by an old road
   summit?: boolean;                  // stands only on a peak the directions use (features.ts), never scattered
-  forest?: boolean;                  // tall enough to stand in a wood
   radius?: number;                   // tiles of ground it covers, if more than a couple
   maxSlope?: number;
   maxElev?: number;
@@ -28,8 +27,11 @@ export interface LandmarkKind {
 // Heights are checked against the models in landmarkShapes.test.ts.
 export const LIBRARY = {
   // ── Far ──
-  spire: { reach: 'far', height: 95, forest: true, maxElev: 0.78, variants: {
+  spire: { reach: 'far', height: 95, maxElev: 0.78, variants: {
     leaning: 'a leaning spire of rock',
+  } },
+  terraces: { reach: 'far', height: 30, radius: 5, maxSlope: 0.12, variants: {
+    ruined: 'a stepped hill of ruined stone terraces',
   } },
 
   // ── Mid ──
@@ -58,7 +60,7 @@ export const LIBRARY = {
     tower: 'a stone tower, half sunk in the water',
     dome:  'the dome of a drowned building',
   } },
-  tree_tower: { reach: 'mid', height: 38, forest: true, maxElev: 0.66, variants: {
+  tree_tower: { reach: 'mid', height: 38, maxElev: 0.66, variants: {
     split: 'a tower split in half by the tree growing through it',
   } },
   mound: { reach: 'mid', height: 11, radius: 3, maxSlope: 0.15, variants: {
@@ -70,6 +72,18 @@ export const LIBRARY = {
   } },
   fallen_head: { reach: 'mid', height: 7.5, radius: 2, maxSlope: 0.18, variants: {
     side: 'a giant stone head lying on its side, half buried',
+  } },
+  feet: { reach: 'mid', height: 24, radius: 3, maxSlope: 0.14, variants: {
+    standing: 'two giant stone feet, the statue long gone',
+  } },
+  sundial: { reach: 'mid', height: 12.5, radius: 3, maxSlope: 0.12, variants: {
+    great: 'a great stone sundial',
+  } },
+  bronze_ring: { reach: 'mid', height: 11.5, radius: 2, maxSlope: 0.18, variants: {
+    sunk: 'a great bronze ring, green with age, half sunk in the earth',
+  } },
+  stone_hand: { reach: 'mid', height: 10.5, radius: 2, maxSlope: 0.2, variants: {
+    reaching: 'a giant stone hand reaching out of the ground',
   } },
 
   // ── Near ──
@@ -107,6 +121,12 @@ export const LIBRARY = {
   } },
   dodecahedron: { reach: 'near', height: 5.2, variants: {
     plain: 'a huge stone dodecahedron',
+  } },
+  dolmen: { reach: 'near', height: 4, radius: 2, maxSlope: 0.18, variants: {
+    raised: 'a great flat stone raised on three others',
+  } },
+  stone_bowl: { reach: 'near', height: 5.2, radius: 2, maxSlope: 0.15, variants: {
+    cracked: 'a stone bowl as wide as a house',
   } },
 
   // ── On peaks: the Ancients marked the highest for miles around. Tall and
@@ -162,18 +182,24 @@ export function randomFrom(text: string): () => number {
 
 export const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
+// Trees are 6 to 11 m: anything lower than this, standing in a wood, is hidden
+// by them from anyone further off than they can see through it.
+const CANOPY = 15;
+export const FOREST_SIGHT = 20; // tiles
+export const clearsTrees = (l: Look) => heightOf(l) > CANOPY;
+export const inTrees = (terrain: Terrain, l: Look & { x: number; y: number }) =>
+  !clearsTrees(l) && terrain.biomeOf(terrain.sample(l.x, l.y)) === 'forest';
+
 // Whether the ground, or the water, suits a kind of feature.
 export function fits(terrain: Terrain, kind: KindId, x: number, y: number): boolean {
   const s = terrain.sample(x, y);
-  const { reach, water, forest, radius = 2, maxSlope = reach === 'far' ? 0.5 : 0.22, maxElev = 0.7 } = kindOf(kind);
+  const { reach, water, radius = 2, maxSlope = reach === 'far' ? 0.5 : 0.22, maxElev = 0.7 } = kindOf(kind);
   if (water) {
     // Off a shore, so it can be seen from dry land, in water shallow enough to stand in.
     const ring = (r: number) => Array.from({ length: 8 }, (_, i) => terrain.sample(x + Math.cos(i * Math.PI / 4) * r, y + Math.sin(i * Math.PI / 4) * r).wet);
     return s.wet > 0.5 && s.elev > 0.26 && ring(radius).every(w => w > 0.2) && [...ring(12), ...ring(30)].some(w => w < -0.1);
   }
   if (s.wet > -0.5 || s.elev < 0.425 || s.elev > maxElev) return false;
-  // Anything lower than the treetops would be lost in a wood.
-  if (!forest && terrain.biomeOf(s) === 'forest') return false;
 
   const r = radius;
   const [e, w, n, so] = [[r, 0], [-r, 0], [0, -r], [0, r]].map(([dx, dy]) => terrain.sample(x + dx, y + dy));
@@ -184,12 +210,12 @@ export function fits(terrain: Terrain, kind: KindId, x: number, y: number): bool
 }
 
 // Picks a feature to stand at a spot, or null to leave it empty. Where few kinds
-// can stand, as in water and woods, it's left empty more often to avoid repeats.
+// can stand, as in water, it's left empty more often to avoid repeats.
 export function choose(
   terrain: Terrain, rand: () => number, x: number, y: number, kinds: KindId[], isFree: (kind: KindId, variant: string) => boolean, luck = rand(),
 ): Look | null {
-  const s = terrain.sample(x, y), inWater = s.wet > 0, inForest = !inWater && terrain.biomeOf(s) === 'forest';
-  const able = kinds.filter(k => !kindOf(k).road && !kindOf(k).summit && !!kindOf(k).water === inWater && (!inForest || kindOf(k).forest));
+  const inWater = terrain.sample(x, y).wet > 0;
+  const able = kinds.filter(k => !kindOf(k).road && !kindOf(k).summit && !!kindOf(k).water === inWater);
   if (luck > able.length / 7) return null;
   const options = able.flatMap(kind => {
     const { variants, chance = 1 } = kindOf(kind), ids = Object.keys(variants);

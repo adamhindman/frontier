@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { BirdMesh } from './birdModels';
-import { createGroundMaterial, createWaterMaterial } from './environment';
+import { createGroundMaterial, createWaterMaterial, snowUniform } from './environment';
 import { CANOE_FLOOR, CANOE_SEAT, beam, floatLamp, canoe, type Home } from './homeShapes';
 import { createModelObject } from './landmarkModels';
 import { Builder, type Point } from './modelBuilder';
@@ -12,7 +12,7 @@ import type { Act } from './peopleMotion';
 import type { Person } from './peopleModels';
 import type { NationId } from './peoples';
 import { turn } from './solids';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { TURF, Village, type Who } from './village';
 import { ashore, landAt, type Lake } from './villagePlan';
 
@@ -24,8 +24,8 @@ const SEAT = 0.5; // how far a grown sitter's feet are below what they sit on
 // Something to walk on, sloping from y0 at its -z end to y1 at its +z end.
 interface Deck { x: number; z: number; rot: number; w: number; d: number; y0: number; y1: number }
 
-interface Boat { group: THREE.Group; crew: Person[]; course: THREE.CatmullRomCurve3 | null; long: number; at: number; speed: number; phase: number }
-interface Ducks { drakes: BirdMesh; hens: BirdMesh; course: THREE.CatmullRomCurve3; long: number; many: number }
+interface Boat { group: THREE.Group; crew: Person[]; course: THREE.CatmullRomCurve3 | null; long: number; at: number; speed: number; phase: number; freezes: boolean }
+interface Ducks { drakes: BirdMesh; hens: BirdMesh; course: THREE.CatmullRomCurve3; long: number; many: number; freezes: boolean }
 
 // Someone aboard, at (x, z) from the boat's middle, facing the bow unless told otherwise.
 export interface Aboard extends Omit<Who, 'route'> { x?: number; z: number; facing?: number; act: Act }
@@ -84,11 +84,12 @@ export abstract class Waterside extends Village {
     this.group.add(new THREE.Mesh(g, createGroundMaterial()));
 
     const lake = this.lake, b = new Builder('far shore'), tree = (i: number, x: number, z: number, s: number) =>
-      b.posed([x, this.land(x, z) - 0.2, z], [0, i, 0], () => b.addColored(treeShape((['willow', 'oak', 'birch', 'willow'] as const)[i % 4]).scale(s, s, s)));
+      b.posed([x, this.land(x, z) - 0.2, z], [0, i, 0], () => drawTree(b, (['willow', 'oak', 'birch', 'willow'] as const)[i % 4], s));
     const water = lake.kind === 'river'
       ? new THREE.PlaneGeometry(3000, lake.width + 30).rotateX(-Math.PI / 2).translate(0, 0, lake.bank - lake.width / 2)
       : new THREE.PlaneGeometry(lake.rx * 2 + 30, lake.rz * 2 + 30).rotateX(-Math.PI / 2).translate(0, 0, lake.z);
     water.setAttribute('flow', new THREE.BufferAttribute(new Float32Array(water.getAttribute('position').count * 3), 3));
+    water.setAttribute('ice', new THREE.BufferAttribute(new Float32Array(water.getAttribute('position').count).fill(lake.kind === 'river' ? -1 : 1), 1));
     this.group.add(new THREE.Mesh(water, createWaterMaterial()));
 
     // Trees along the far bank, or round the far side.
@@ -186,26 +187,34 @@ export abstract class Waterside extends Village {
     });
     this.group.add(group);
     const path = course ? loop(course) : null, all = path?.getLength() ?? 1;
-    this.boats.push({ group, crew: people, course: path, long: all, at: start * all, speed, phase: this.rand() * 9 });
+    this.boats.push({ group, crew: people, course: path, long: all, at: start * all, speed, phase: this.rand() * 9, freezes: this.freezes(course ?? [[x, z]]) });
+  }
+
+  // Whether the water freezes in winter anywhere on a course.
+  private freezes(points: [number, number][]): boolean {
+    return points.some(([x, z]) => this.lay ? this.lay.freezes(x, z) : this.lake.kind !== 'river');
   }
 
   // Ducks paddling round a course, in ones and twos.
   protected flock(points: [number, number][], many: number) {
     const drakes = new BirdMesh('drake', many), hens = new BirdMesh('hen', many), course = loop(points);
     this.group.add(drakes, hens);
-    this.ducks.push({ drakes, hens, course, long: course.getLength(), many });
+    this.ducks.push({ drakes, hens, course, long: course.getLength(), many, freezes: this.freezes(points) });
   }
 
   override update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
     super.update(dt, time, daylight, eye);
+    const winter = snowUniform.value > 0.5; // boats on a frozen lake lie where they are, with nobody aboard
     for (const o of this.boats) {
-      const { group, phase } = o;
+      const { group, phase } = o, stuck = winter && o.freezes;
+      for (const p of o.crew) p.visible = !stuck;
       if (o.course) {
-        o.at += o.speed * (1 + Math.sin(time * 1.85 + phase) * 0.25) * dt; // a little surge with each push
+        if (!stuck) o.at +=o.speed * (1 + Math.sin(time * 1.85 + phase) * 0.25) * dt; // a little surge with each push
         const u = ((o.at / o.long) % 1 + 1) % 1, p = o.course.getPointAt(u), t = o.course.getTangentAt(u);
         group.position.set(p.x, 0, p.z);
         group.rotation.y = Math.atan2(t.x, t.z);
       }
+      if (stuck) { group.position.y = 0; group.rotation.z = 0; continue; }
       group.position.y = Math.sin(time * 1.1 + phase) * 0.025;
       group.rotation.z = Math.sin(time * 0.9 + phase * 2) * 0.018;
       for (const p of o.crew) {
@@ -214,7 +223,9 @@ export abstract class Waterside extends Village {
         p.update(dt);
       }
     }
-    for (const { drakes, hens, course, long, many } of this.ducks) {
+    for (const { drakes, hens, course, long, many, freezes } of this.ducks) {
+      drakes.visible = hens.visible = !(winter && freezes); // gone to find open water
+      if (!drakes.visible) continue;
       let d = 0, h = 0;
       for (let i = 0; i < many; i++) {
         const u = ((time * 0.22 + i * 1.1 + Math.sin(time * 0.13 + i * 2.1) * 0.8) / long + Math.floor(i / 2) * 0.29) % 1;

@@ -1,12 +1,17 @@
 // What stays with you of the peoples as you move on, and is saved: how each
 // nation regards you, which follows you from village to village (reputation.ts
 // says what wins and loses it); how much of each nation's tongue you know;
-// and the gifts and errands chiefs have had from you, by village. Nothing else
-// about a village is kept: you seldom go back, and what's on a trader's
-// blanket or who you've spoken to is forgotten once it's out of sight. No DOM
-// or Three.js.
+// the gifts and errands chiefs have had from you, by village; and the villages
+// you know of, for the map. Nothing else about a village is kept: you seldom
+// go back, and what's on a trader's blanket or who you've spoken to is
+// forgotten once it's out of sight. No DOM or Three.js.
 
 import type { NationId } from './peoples';
+
+// A village you've picked out through the spyglass (`surveyed`, days traveled),
+// and perhaps walked into since (`visited`). Where it is, in tiles: about where
+// you judged it lay, till you've been there.
+export interface KnownVillage { id: string; nation: NationId; x: number; y: number; surveyed?: number; visited?: number }
 
 // An errand from a village's chief, by the village's id (settlements.ts `Site`),
 // with the days traveled when it was given and when it was done.
@@ -17,6 +22,7 @@ export interface RelationsSave {
   fluency?: Partial<Record<NationId, number>>;
   errands: Errand[];
   gifts?: Record<string, number>;
+  villages?: KnownVillage[];
 }
 
 export class Relations {
@@ -24,15 +30,35 @@ export class Relations {
   private readonly fluencies: Partial<Record<NationId, number>>;
   private readonly given: Record<string, number>;
   readonly errands: Errand[];
+  readonly villages: KnownVillage[];
 
   constructor(save?: RelationsSave) {
     this.regards = { ...save?.regard };
     this.fluencies = { ...save?.fluency };
     this.given = { ...save?.gifts };
     this.errands = save?.errands?.map(e => ({ ...e })) ?? [];
+    this.villages = save?.villages?.map(v => ({ ...v })) ?? [];
   }
 
-  toSave(): RelationsSave { return { regard: { ...this.regards }, fluency: { ...this.fluencies }, errands: this.errands.map(e => ({ ...e })), gifts: { ...this.given } }; }
+  toSave(): RelationsSave {
+    return { regard: { ...this.regards }, fluency: { ...this.fluencies }, errands: this.errands.map(e => ({ ...e })), gifts: { ...this.given }, villages: this.villages.map(v => ({ ...v })) };
+  }
+
+  village(id: string): KnownVillage | undefined { return this.villages.find(v => v.id === id); }
+  // Picked out from afar, about at (x, y): whether it's new to you.
+  surveyVillage(id: string, nation: NationId, x: number, y: number, day: number): boolean {
+    if (this.village(id)) return false;
+    this.villages.push({ id, nation, x, y, surveyed: day });
+    return true;
+  }
+  // Walked into, at (x, y): whether you hadn't been before. Where it is is known for sure now.
+  visitVillage(id: string, nation: NationId, x: number, y: number, day: number): boolean {
+    const known = this.village(id);
+    if (known?.visited !== undefined) return false;
+    if (known) Object.assign(known, { x, y, visited: day });
+    else this.villages.push({ id, nation, x, y, visited: day });
+    return true;
+  }
 
   // Gifts you've given the chief of a village, by its id. Until you have, the chief won't speak to you.
   gifts(site: string): number { return this.given[site] ?? 0; }

@@ -95,6 +95,7 @@ describe('a greeting', () => {
     expect(titleOf({ role: 'someone going about', nation: 'brennoi', woman: true, child: false })).toBe('A Brennoi woman');
     expect(titleOf({ role: 'a child', nation: 'lethmari', woman: false, child: true })).toBe('A Lethmari boy');
     expect(titleOf({ role: 'the chief', nation: 'hargan', woman: false, child: false, as: 'chief' })).toBe('A Hargan chief');
+    expect(titleOf({ role: 'the elder', nation: 'aurenni', woman: true, child: false, as: 'elder' })).toBe('An Aurenni elder');
   });
 });
 
@@ -125,7 +126,7 @@ describe('relations', () => {
     expect(back.toSave()).toEqual(r.toSave());
     back.finishErrand('village:0,0', 2);
     expect(r.errand('village:0,0')!.done).toBeUndefined();
-    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {} });
+    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {}, villages: [] });
     expect(new Relations({ regard: {}, errands: [] }).fluency('hargan')).toBe(0); // saved before you could learn a tongue
     r.learn('lethmari', 2);
     expect(r.fluency('lethmari')).toBe(1);

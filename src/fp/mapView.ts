@@ -1,17 +1,30 @@
 // Draws the sketch map in the journal: the country you've seen, near your
 // path and around wherever you surveyed, inked on parchment; your path, an x
-// wherever you surveyed, the places you know, and your finds. North is up.
+// wherever you surveyed, the places you know, your finds, and the villages
+// you've seen or been to. North is up.
 // Drag to pan, scroll to zoom.
+//
+// Two instruments, taken from the icons in its corner (#map-tools): a drawing
+// compass, set at a point with a click and opened or closed a mile at a time
+// with the arrow keys, which draws a faint circle with its radius written on it,
+// kept in the sketch (so saved) once drawn; and a measuring string, pinned at
+// each click, drawn in red only while it's out, which tells its length (#map-reading);
+// Delete or Backspace draws out the last pin. With the compass in hand, a click
+// on a circle's centre rubs it out. Esc puts either away (and rubs out the
+// circle being sized), and so does closing the map. The string is forgotten.
 
 import { BIOMES, type Biome } from '../biomes';
 import { MILES_PER_TILE } from '../playerStats';
 import { type Terrain } from './terrain';
 import { type Place } from './journey';
 import { type Find } from './renown';
-import { Sketch, SEEN_RADIUS, SURVEY_RADIUS } from './sketch';
+import { type KnownVillage } from './relations';
+import { NATIONS } from './peoples';
+import { Sketch, type Circle, SEEN_RADIUS, SURVEY_RADIUS } from './sketch';
 
 const PAPER = '#e9dcc0';
 const INK = '#3a2c1c';
+const STRING = '#b3261a'; // the measuring string, red to stand out
 const WATER = [120, 152, 176];
 const CELL = 5;             // CSS pixels per sampled square of ground
 const CONTOUR = 25;         // metres between contour lines
@@ -32,6 +45,24 @@ const PAPER_RGB = hex(PAPER);
 const UNSEEN = [217, 203, 169]; // the paper where you haven't been, a shade darker
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 
+// The compass opens from 1 to 100 miles between its points (the circle's radius), a mile a press.
+export const COMPASS_MILES = { min: 1, max: 100 };
+const CENTRE_PICK = 7; // pixels from a circle's centre a click rubs it out
+const CLICK_SLOP = 4; // pixels a press may wander and still be a click, not a drag
+
+export type InstrumentSound = 'take' | 'stow' | 'prick' | 'hinge' | 'pin' | 'unpin' | 'rub';
+type Instrument =
+  | { kind: 'compass'; circle: Circle | null } // the circle it's sizing, already in the sketch
+  | { kind: 'string'; points: { x: number; y: number }[] };
+
+// The length of a string pinned at these points, in miles.
+export function stringMiles(points: { x: number; y: number }[]): number {
+  let tiles = 0;
+  for (let i = 1; i < points.length; i++) tiles += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return tiles * MILES_PER_TILE;
+}
+const milesText = (miles: number) => `${miles} mile${miles === 1 ? '' : 's'}`;
+
 export class SketchMap {
   private ctx: CanvasRenderingContext2D;
   private view = { x: 0, y: 0, scale: 4 };
@@ -40,25 +71,69 @@ export class SketchMap {
   private indexed = -1;   // sketch version the buckets were built from
   private drawn = '';     // what the canvas shows, to skip needless redraws
   private scratch = document.createElement('canvas');
+  private instrument: Instrument | null = null;
+  // Played as the instruments are used: main.ts passes them to sound.instrument().
+  hear: (what: InstrumentSound, amount?: number) => void = () => {};
+  // Where you are, in tiles, marked on the map: main.ts gives the player's position.
+  here: () => { x: number; y: number } | null = () => null;
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
-    private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => []) {
+    private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => [],
+    private villages: () => KnownVillage[] = () => []) {
     this.ctx = canvas.getContext('2d')!;
-    let drag: { x: number; y: number } | null = null;
+    let drag: { x: number; y: number } | null = null, press: { x: number; y: number; moved: number } | null = null;
     canvas.addEventListener('pointerdown', e => {
       canvas.setPointerCapture(e.pointerId);
       drag = { x: e.clientX, y: e.clientY };
+      press = { x: e.clientX, y: e.clientY, moved: 0 };
     });
     canvas.addEventListener('pointermove', e => {
       if (!drag) return;
+      if (press) press.moved = Math.max(press.moved, Math.hypot(e.clientX - press.x, e.clientY - press.y));
       this.view.x -= (e.clientX - drag.x) / this.view.scale;
       this.view.y -= (e.clientY - drag.y) / this.view.scale;
       drag = { x: e.clientX, y: e.clientY };
       this.draw();
     });
-    const stop = () => { drag = null; };
-    canvas.addEventListener('pointerup', stop);
+    const stop = () => { drag = null; press = null; };
+    canvas.addEventListener('pointerup', e => {
+      if (press && press.moved <= CLICK_SLOP && e.button === 0) this.place(e);
+      stop();
+    });
     canvas.addEventListener('pointercancel', stop);
+
+    // The icons in the corner take an instrument up, or put it away if it's in hand.
+    for (const kind of ['compass', 'string'] as const) {
+      document.getElementById(`tool-${kind}`)?.addEventListener('click', e => {
+        (e.currentTarget as HTMLElement).blur(); // so keys aren't taken by the button
+        if (this.instrument?.kind === kind) { this.putAway(); return; }
+        this.instrument = kind === 'compass' ? { kind, circle: null } : { kind, points: [] };
+        this.hear('take');
+        this.showInstrument();
+      });
+    }
+    // While one's in hand and the map is open, its keys are for it, not for walking or pausing.
+    addEventListener('keydown', e => {
+      const tool = this.instrument;
+      if (!tool || !canvas.offsetParent || e.metaKey || e.ctrlKey) return;
+      let used = false;
+      if (e.code === 'Escape') {
+        if (!e.repeat) {
+          if (tool.kind === 'compass' && tool.circle) this.sketch.rubOut(tool.circle);
+          this.putAway();
+        }
+        used = true;
+      } else if (tool.kind === 'compass' && e.code.startsWith('Arrow')) {
+        used = true;
+        const c = tool.circle, wider = e.code === 'ArrowUp' || e.code === 'ArrowRight' ? 1 : -1;
+        const miles = c && Math.min(COMPASS_MILES.max, Math.max(COMPASS_MILES.min, c.miles + wider));
+        if (c && miles && miles !== c.miles) { this.sketch.resize(c, miles); this.hear('hinge', miles); this.draw(); }
+      } else if (tool.kind === 'string' && (e.code === 'Backspace' || e.code === 'Delete')) {
+        used = true;
+        if (tool.points.length) { tool.points.pop(); this.hear('unpin'); this.showInstrument(); }
+      }
+      if (used) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
     canvas.addEventListener('wheel', e => {
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
@@ -73,10 +148,62 @@ export class SketchMap {
     }, { passive: false });
   }
 
-  // Centre on the newest part of your path.
+  // Centre on the newest part of your path. Called as the map opens, so
+  // whatever instrument was left out when it closed has been put away.
   centre() {
-    const at = this.sketch.latest;
+    const at = this.here() ?? this.sketch.latest;
     if (at) { this.view.x = at.x; this.view.y = at.y; }
+    this.instrument = null;
+    this.showInstrument();
+  }
+
+  putAway() {
+    if (!this.instrument) return;
+    this.instrument = null;
+    this.hear('stow');
+    this.showInstrument();
+  }
+
+  // A click on the map with an instrument in hand: the compass's point set there, or the string pinned.
+  private place(e: PointerEvent) {
+    const tool = this.instrument;
+    if (!tool) return;
+    const r = this.canvas.getBoundingClientRect();
+    const at = {
+      x: this.view.x + (e.clientX - r.left - r.width / 2) / this.view.scale,
+      y: this.view.y + (e.clientY - r.top - r.height / 2) / this.view.scale,
+    };
+    if (tool.kind === 'compass') {
+      // On a circle's centre, it's rubbed out (the nearest, if they crowd together).
+      const near = (c: Circle) => Math.hypot(c.x - at.x, c.y - at.y) * this.view.scale;
+      const hit = this.sketch.circles.filter(c => near(c) <= CENTRE_PICK).sort((a, b) => near(a) - near(b))[0];
+      if (hit) {
+        this.sketch.rubOut(hit);
+        if (tool.circle === hit) tool.circle = null;
+        this.hear('rub');
+      } else {
+        // A new circle each time: the last one stays as it was left.
+        tool.circle = this.sketch.circle(at.x, at.y, COMPASS_MILES.min);
+        this.hear('prick');
+      }
+    }
+    else { tool.points.push(at); this.hear('pin', stringMiles(tool.points)); }
+    this.showInstrument();
+  }
+
+  // The icons, the cursor and the string's reading, then the map.
+  private showInstrument() {
+    const tool = this.instrument;
+    for (const kind of ['compass', 'string']) document.getElementById(`tool-${kind}`)?.classList.toggle('active', tool?.kind === kind);
+    this.canvas.style.cursor = tool ? 'crosshair' : '';
+    const reading = document.getElementById('map-reading');
+    if (reading) {
+      reading.hidden = tool?.kind !== 'string';
+      if (tool?.kind === 'string') {
+        const miles = stringMiles(tool.points);
+        reading.textContent = tool.points.length ? `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} miles` : 'Click to pin the string';
+      }
+    }
     this.draw();
   }
 
@@ -86,8 +213,10 @@ export class SketchMap {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const places = this.places(), marks = this.marks(), finds = this.finds().filter(f => !marks.some(m => m.id === f.id));
+    const here = this.here(), villages = this.villages();
     const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color]), marks,
-      finds.map(f => [f.id, f.name])]);
+      finds.map(f => [f.id, f.name]), villages.map(v => [v.id, v.visited]), here && [Math.round(here.x * 4), Math.round(here.y * 4)],
+      this.instrument?.kind === 'string' ? this.instrument.points : null]);
     if (key === this.drawn) return;
     this.drawn = key;
 
@@ -210,7 +339,101 @@ export class SketchMap {
       if (discovered) this.label(f.name!, sx, sy, HAND);
     }
 
+    // Villages: three little houses, faint where you only surveyed them, about
+    // where you judged they lay, inked and named by their people once you've been.
+    for (const v of villages) {
+      const [sx, sy] = toScreen(v.x, v.y);
+      if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;
+      const visited = v.visited !== undefined;
+      ctx.globalAlpha = visited ? 1 : 0.45;
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = INK;
+      ctx.fillStyle = visited ? INK : PAPER;
+      for (const [dx, dy, s] of [[-4.5, 2, 1], [4.5, 2, 1], [0, -2.5, 1.15]]) {
+        const x = sx + dx, y = sy + dy, w = 3 * s, h = 2.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(x - w, y + h); ctx.lineTo(x - w, y - h * 0.2); ctx.lineTo(x, y - h * 1.3); ctx.lineTo(x + w, y - h * 0.2); ctx.lineTo(x + w, y + h); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      if (visited) this.label(`${NATIONS[v.nation].name} village`, sx + 4, sy, 'italic 14px Alegreya, Georgia, serif');
+    }
+
+    // You: a dot in the colour of your path, ringed in ink.
+    if (here) {
+      const [sx, sy] = toScreen(here.x, here.y);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#8a4b22';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = PAPER;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    }
+
+    for (const c of this.sketch.circles) this.drawCircle(c, toScreen, width, height);
+    if (this.instrument?.kind === 'string') this.drawString(this.instrument.points, toScreen);
     this.drawFurniture(width, height);
+  }
+
+  // The measuring string while it's out: bright red thread on a wash of paper so
+  // it stands out over anything, with a bead at every pin.
+  private drawString(points: { x: number; y: number }[], toScreen: (x: number, y: number) => number[]) {
+    if (!points.length) return;
+    const ctx = this.ctx, at = points.map(p => toScreen(p.x, p.y));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const [style, w] of [[PAPER, 5], [STRING, 2.2]] as const) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      at.forEach(([sx, sy], i) => (i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy)));
+      ctx.stroke();
+    }
+    for (const [sx, sy] of at) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = STRING;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = PAPER;
+      ctx.stroke();
+    }
+  }
+
+  // A circle drawn with the compass, faintly as if in pencil, with its radius written on it at the top.
+  private drawCircle(c: Circle, toScreen: (x: number, y: number) => number[], width: number, height: number) {
+    const ctx = this.ctx, [sx, sy] = toScreen(c.x, c.y);
+    const r = c.miles / MILES_PER_TILE * this.view.scale;
+    if (sx + r < -60 || sy + r < -20 || sx - r > width + 60 || sy - r > height + 20) return;
+    ctx.strokeStyle = 'rgba(58, 44, 28, 0.25)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    // The point's prick.
+    ctx.fillStyle = 'rgba(58, 44, 28, 0.7)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    const text = milesText(c.miles);
+    ctx.font = HAND;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width;
+    ctx.fillStyle = PAPER;
+    ctx.globalAlpha = 0.7;
+    ctx.fillRect(sx - w / 2 - 3, sy - r - 9, w + 6, 17);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(58, 44, 28, 0.8)';
+    ctx.fillText(text, sx, sy - r);
+    ctx.textAlign = 'left';
   }
 
   // Country you've seen, sampled at the corners of a grid fixed to the world

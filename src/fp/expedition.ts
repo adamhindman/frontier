@@ -5,19 +5,20 @@
 import { BIOMES, type Biome } from '../biomes';
 import { afterSteak, hungerStage, Stomach, type StomachNoise } from '../hunger';
 import {
-  createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
+  createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_ICY, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
   CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, isBedtime, restUntilDawnDays,
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
-import { createWeatherSystem, getWeatherEffects, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
+import { createWeatherSystem, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
 import { PROJECTS, type ProjectId, type Workshop } from './crafting';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
-import type { Terrain } from './terrain';
+import { freezes, frozenOver, SnowCover, type SnowSave } from './snowfall';
+import type { Terrain, TerrainSample } from './terrain';
 
 // Real seconds per game day. playerStats.ts counts 120; on foot that would put
 // several sunsets into one short walk.
@@ -44,6 +45,11 @@ export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell fo
 
 // What being swept under costs you. By itself it never takes you below `least`.
 const SWEPT = { health: { loss: 25, least: 25 }, warmth: { loss: 25, least: 45 }, hours: 1.5 };
+const OVER_BOOTS = 0.35; // metres of water that soaks you in winter; less only wets your feet
+// And being mauled by a bear and left lying: it never kills you outright, but
+// you come round badly hurt.
+export const MAULED = { health: { loss: 85, least: 10 }, warmth: { loss: 15, least: 50 }, hours: 1 };
+export const WOLF_BITE = 12; // health one wolf's bite takes
 const SHELTER_HEAT = 40; // °F a roof and your hosts' bedding are worth, as well as their hearth, to a guest asleep in a village
 const lose = (value: number, { loss, least }: { loss: number; least: number }) => Math.max(Math.min(value, least), value - loss);
 
@@ -66,7 +72,7 @@ export interface Campfire {
 
 // What's left of a campfire put out or burned out: cold, charred wood. In tiles.
 export interface Ashes { x: number; y: number; turned?: number }
-const MOST_ASHES = 100;      // the oldest are forgotten after this many
+const MOST_ASHES = 5;        // the oldest are forgotten after this many
 const RELIGHT = 0.5;         // tiles, 3 m: a new fire this near where an old one burned is built in its place
 
 // Where your bedroll, pack and seat are laid out, in tiles. heading is the way
@@ -98,6 +104,7 @@ export interface ExpeditionSave {
   ashes?: Ashes[];           // absent in saves from before fires could be put out
   canoes?: Canoe[];
   camp?: Camp | null;        // absent in saves from before there were camps
+  snow?: SnowSave;           // absent in saves from before snow lay in winter
 }
 
 // What the canoe key would do here.
@@ -106,6 +113,7 @@ export type CanoeOption = 'build' | 'resume' | 'carry' | 'set_down' | 'paddling'
 export class Expedition {
   readonly stats: PlayerStats;
   readonly weatherSeed: number;
+  readonly snow: SnowCover;
   fires: Campfire[];
   ashes: Ashes[];
   camp: Camp | null;         // one at a time: you have one pack
@@ -148,10 +156,11 @@ export class Expedition {
     this.stats = { ...fresh, activeAction: null };
     this.stomach = new Stomach(this.stats.hunger);
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
-    this.ashes = save?.ashes ?? [];
+    this.ashes = (save?.ashes ?? []).slice(-MOST_ASHES);
     this.camp = save?.camp ?? null;
     this.canoes = save?.canoes ?? [];
     this.stats.canoes = Math.min(1, this.stats.canoes);
+    this.snow = new SnowCover(save?.snow);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
     this.weatherSystem = createWeatherSystem(this.weatherSeed);
   }
@@ -164,6 +173,7 @@ export class Expedition {
       ashes: this.ashes,
       canoes: this.canoes,
       camp: this.camp?.made ? this.camp : null,
+      snow: this.snow.toSave(),
     };
   }
 
@@ -173,11 +183,22 @@ export class Expedition {
   get action() { return this.stats.activeAction; }
   get hasCanoe() { return this.stats.canoes > 0; }
 
+  // The ground as it is now: while the lakes are frozen, their ice is dry ground at the water's level.
+  ground(x: number, y: number): TerrainSample {
+    const s = this.terrain.sample(x, y);
+    return this.snow.lying ? frozenOver(this.terrain, s) : s;
+  }
+
+  // Whether there's ice at a spot, over what's a lake the rest of the year.
+  isIce(x: number, y: number): boolean {
+    return this.snow.lying && freezes(this.terrain, this.terrain.sample(x, y));
+  }
+
   conditions(x: number, y: number) {
-    let sample = this.terrain.sample(x, y);
+    let sample = this.ground(x, y);
     // On stones over water, you go as on the land around.
     if (sample.wet > 0 && this.dryFooting?.(x, y)) sample = { ...sample, wet: -0.01, elev: Math.max(sample.elev, 0.28) };
-    const biome = this.terrain.biomeOf(sample);
+    const biome = this.isIce(x, y) ? 'plains' : this.terrain.biomeOf(sample); // open going, whatever the shore's like
     const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1) + seasonTemp(this.stats.daysTraveled);
     const event = this.weatherOverride ?? this.weatherSystem.getCurrentEvent(this.stats.daysTraveled);
     const weather = resolveWeatherForTemp(event, tempF);
@@ -283,7 +304,7 @@ export class Expedition {
     const fireDays = campfireBuildDays(biome, weather);
     const on = fireDays === null ? null : this.ashesNear(fx, fy);
     if (on) ({ x: fx, y: fy } = on);
-    if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return 'You can’t build a fire in the water.';
+    if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return `You can’t build a fire ${this.isIce(fx, fy) ? 'on the ice' : 'in the water'}.`;
     this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
     this.camp = { ...layout, fire: fireDays === null ? null : { x: fx, y: fy }, made: false };
     if (fireDays === null) return null;
@@ -388,13 +409,31 @@ export class Expedition {
   sweepUnder() {
     this.cancelAction();
     for (const f of this.fires) this.clearStone(f);
-    const { stats } = this, days = SWEPT.hours / 24;
+    const { stats } = this, days = SWEPT.hours / 24, icy = isWinter(stats.daysTraveled);
     stats.health = lose(stats.health, SWEPT.health);
-    stats.warmth = lose(stats.warmth, SWEPT.warmth);
-    stats.wetPenalty = WET_PENALTY_SOAKED;
+    stats.warmth = icy ? 0 : lose(stats.warmth, SWEPT.warmth);
+    stats.wetPenalty = icy ? WET_PENALTY_ICY : WET_PENALTY_SOAKED;
     stats.daysTraveled += days;
     stats.hunger += SWEPT.hours;
     this.burn(days);
+  }
+
+  // A bear knocked you down and mauled you, and you come round some time later.
+  maul() {
+    this.cancelAction();
+    for (const f of this.fires) this.clearStone(f);
+    const { stats } = this, days = MAULED.hours / 24;
+    stats.health = lose(stats.health, MAULED.health);
+    stats.warmth = lose(stats.warmth, MAULED.warmth);
+    stats.daysTraveled += days;
+    stats.hunger += MAULED.hours;
+    this.burn(days);
+  }
+
+  // A wolf bit you. Unlike a bear's mauling, enough of these will kill you.
+  bitten() {
+    this.cancelAction();
+    this.stats.health = Math.max(0, this.stats.health - WOLF_BITE);
   }
 
   // Surveying stops the clock.
@@ -422,7 +461,7 @@ export class Expedition {
   }
 
   canoeOption(x: number, y: number): CanoeOption {
-    if (this.hasCanoe) return this.terrain.sample(x, y).wet > 0 ? 'paddling' : 'set_down';
+    if (this.hasCanoe) return this.ground(x, y).wet > 0 ? 'paddling' : 'set_down';
     const near = this.canoeNear(x, y);
     return !near ? 'build' : near.built < 1 ? 'resume' : 'carry';
   }
@@ -542,6 +581,13 @@ export class Expedition {
     if (!this.camp?.made) this.camp = null;
   }
 
+  // Carried along in the canoe, by the current or its own way: you haven't
+  // walked off, so what you're doing goes along with you.
+  carried(dx: number, dy: number) {
+    this.actionOrigin.x += dx;
+    this.actionOrigin.y += dy;
+  }
+
   private begin(x: number, y: number, action: NonNullable<PlayerStats['activeAction']>) {
     this.cancelAction();
     this.stats.activeAction = action;
@@ -551,6 +597,7 @@ export class Expedition {
   private campBlocked(x: number, y: number, verb: string): string | null {
     const { sample } = this.conditions(x, y);
     if (sample.wet > 0) return `You can’t ${verb} in the water.`;
+    if (this.isIce(x, y)) return `You can’t ${verb} on the ice.`; // it may thaw while you sleep
     if (sample.elev >= TREELINE_ELEV) return `You can’t ${verb} above the treeline.`;
     return null;
   }
@@ -599,6 +646,7 @@ export class Expedition {
     }
 
     const here = this.conditions(x, y);
+    this.snow.feel(stats.daysTraveled, here.weather);
     const { inWater, usingCanoe, effectiveBiome } = this.travel(x, y, rise, false);
     const biome = running
       ? { ...effectiveBiome, energyDrainPerTile: effectiveBiome.energyDrainPerTile * RUN_ENERGY }
@@ -618,7 +666,7 @@ export class Expedition {
     const felt = here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
     updateStats(
       stats, ruleDelta, tilesMoved, biome, felt, here.byFire || sheltered ? 'campfire' : false, here.effects, false, here.weather,
-      inWater && !usingCanoe,
+      inWater && !usingCanoe && (isWinter(stats.daysTraveled) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
     );
 
     const days = stats.daysTraveled - startDays;

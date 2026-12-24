@@ -162,10 +162,10 @@ export class Settlements {
   }
 
   // Works out the cells within radius tiles of (x, y) not yet worked out, nearest first, until
-  // budgetMs has gone, stopping partway through one if need be; how many it finished.
-  settleNear(x: number, y: number, radius: number, budgetMs: number): number {
+  // budgetMs has gone, stopping partway through one if need be; how many it finished. Only of `sizes`, if given.
+  settleNear(x: number, y: number, radius: number, budgetMs: number, sizes: Size[] = ['village', 'homestead']): number {
     const deadline = performance.now() + budgetMs, todo: { size: Size; cx: number; cy: number; d: number }[] = [];
-    for (const size of ['village', 'homestead'] as Size[]) {
+    for (const size of sizes) {
       const { cell } = GRIDS[size];
       for (let cy = Math.floor((y - radius) / cell); cy <= Math.floor((y + radius) / cell); cy++) {
         for (let cx = Math.floor((x - radius) / cell); cx <= Math.floor((x + radius) / cell); cx++) {

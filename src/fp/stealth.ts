@@ -8,7 +8,10 @@ import type { WeatherEvent } from '../weather';
 import type { PlantId } from './grass';
 import type { Ground } from './sound';
 
-export interface Presence { seen: number; heard: number }
+// `running`: you're running, which may set a bear after you. `facing`: which
+// way you're looking, as a heading in herds.ts (0 towards +z, + towards +x),
+// which wolves stalking you go by.
+export interface Presence { seen: number; heard: number; running?: boolean; facing?: number }
 
 export interface Bearing {
   speed: number;    // metres a second
@@ -35,7 +38,7 @@ const SEEN = { upright: 1.3, walking: 0.7, running: 0.9, crouched: 0.45, creepin
 const HEARD = { walking: 0.8, running: 1.8, creeping: 0.3 };
 const LAMPLIT = 2.4; // seen by your lantern on a dark night, however you hold yourself
 const TREAD: Record<Ground, number> = {
-  grass: 0.85, sand: 0.7, mud: 0.9, snow: 1.1, rock: 1.1, stone: 1.2, leaves: 1.3, shallows: 1.4, wading: 1.4,
+  grass: 0.85, sand: 0.7, mud: 0.9, snow: 1.1, ice: 1.1, rock: 1.1, stone: 1.2, leaves: 1.3, shallows: 1.4, wading: 1.4,
 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -53,6 +56,7 @@ export function presence(b: Bearing): Presence {
   return {
     seen: b.lamp ? Math.max(seen, LAMPLIT * b.dark * (1 - haze)) : seen,
     heard: step * TREAD[b.ground] * (1 - 0.6 * Math.min(1, din)),
+    running: b.running && b.speed > b.walk * 0.5,
   };
 }
 

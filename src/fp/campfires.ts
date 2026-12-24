@@ -1,6 +1,6 @@
 // Campfire models: a ring of stones, one of them flat-topped for cooking on,
-// stacked logs and shader flames; and, once put out, charred ends of logs
-// fallen in on a bed of ash. Also the steaks on the flat stone. One shared
+// logs laid in on a heap of embers, and shader flames; and, once put out,
+// charred ends of logs fallen in on a bed of ash. Also the steaks on the flat stone. One shared
 // point light follows the nearest lit fire, because adding a light per fire
 // would force every material to recompile.
 
@@ -10,9 +10,41 @@ import type { Steak } from './cooking';
 import type { Ashes, Campfire } from './expedition';
 import { FLAT_STONE, placeNearest, SteakModel, STONE_BOX } from './steakModel';
 
-const LOGS = mergeGeometries(Array.from({ length: 6 }, (_, i) =>
-  new THREE.CylinderGeometry(0.045, 0.06, 0.75, 6)
-    .translate(0, 0.3, 0).rotateZ(0.75).translate(0.36, 0, 0).rotateY(i * Math.PI / 3 + 0.2)))!;
+// The wood of a fire that's been burning a while: logs laid in low from about
+// the ring, outer ends on the ground and inner ends on the embers or on one
+// another, none passing through another. Each log is its outer end (x, y, z),
+// its inner end, and its radius at each, in metres; y is up, and the flat
+// stone is towards +x. Each fire has one of these, at random.
+const ARRANGEMENTS = [
+  [[0.319, 0.018, 0.202, 0.062, 0.079, -0.035, 0.035, 0.034], [0.145, 0.027, 0.344, -0.023, 0.093, 0.047, 0.054, 0.049], [-0.138, 0.026, 0.314, 0.008, 0.209, 0.075, 0.051, 0.043], [-0.374, 0.026, 0.042, -0.002, 0.094, -0.074, 0.051, 0.047], [-0.271, 0.021, -0.261, -0.107, 0.167, -0.047, 0.042, 0.034], [0.026, 0.021, -0.376, 0.013, 0.148, -0.104, 0.043, 0.034], [0.307, 0.027, -0.201, 0.017, 0.24, -0.078, 0.054, 0.05]],
+  [[-0.328, 0.021, -0.106, 0.01, 0.093, -0.043, 0.042, 0.037], [-0.2, 0.02, -0.288, 0.037, 0.182, -0.031, 0.039, 0.032], [0.111, 0.026, -0.323, 0.064, 0.075, -0.067, 0.053, 0.04], [0.305, 0.027, -0.186, 0.031, 0.244, -0.091, 0.055, 0.049], [0.305, 0.018, 0.22, -0.015, 0.13, 0.004, 0.036, 0.032], [0.069, 0.025, 0.332, 0.051, 0.173, 0.085, 0.051, 0.043], [-0.314, 0.027, 0.192, -0.091, 0.081, 0.013, 0.054, 0.049]],
+  [[0.251, 0.026, -0.232, -0.005, 0.084, -0.081, 0.053, 0.049], [0.339, 0.022, 0.17, -0.005, 0.095, 0.01, 0.044, 0.034], [0.066, 0.024, 0.36, 0.056, 0.144, 0.082, 0.049, 0.046], [-0.327, 0.027, 0.16, 0.004, 0.185, 0.048, 0.054, 0.05], [-0.18, 0.026, -0.294, 0.013, 0.198, -0.057, 0.051, 0.042]],
+];
+
+// The wood as one geometry. Bark of a few browns, blackened where the flames
+// reach, towards the middle and up.
+const woodGeometry = (logs: number[][]) => mergeGeometries(logs.map(([fx, fy, fz, tx, ty, tz, rFoot, rTip], i) => {
+  const foot = new THREE.Vector3(fx, fy, fz), way = new THREE.Vector3(tx, ty, tz).sub(foot), length = way.length();
+  const g = new THREE.CylinderGeometry(rTip, rFoot, length, 8, 5)
+    .translate(0, length / 2, 0)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()))
+    .translate(foot.x, foot.y, foot.z);
+  const bark = new THREE.Color(['#4a3524', '#57402b', '#3f2f22', '#5e4a36'][i % 4]), char = new THREE.Color('#16110d');
+  const pos = g.getAttribute('position'), colors = new Float32Array(pos.count * 3), c = new THREE.Color();
+  for (let v = 0; v < pos.count; v++) {
+    const heat = THREE.MathUtils.clamp(1.15 - Math.hypot(pos.getX(v), pos.getZ(v)) / 0.3, 0, 1) * THREE.MathUtils.clamp(0.4 + pos.getY(v) * 2, 0, 1);
+    c.copy(bark).lerp(char, heat * 0.85).toArray(colors, v * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
+}))!;
+const LOGS = ARRANGEMENTS.map(woodGeometry);
+const arrangementAt = (x: number, y: number) => Math.abs(Math.floor(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453)) % LOGS.length;
+// The heap of embers the logs rest on, low in the middle.
+const EMBERS = new THREE.LatheGeometry(Array.from({ length: 13 }, (_, i) => {
+  const out = 0.26 * (1 - i / 12);
+  return new THREE.Vector2(out, 0.07 * (0.5 + 0.5 * Math.cos(Math.PI * out / 0.26)));
+}), 24);
 // The flat stone is towards +x, and the rest run round from one side of it to the other.
 const STONES = mergeGeometries([FLAT_STONE, ...Array.from({ length: 10 }, (_, i) => {
   const s = 0.1 + ((i * 7) % 5) * 0.012;
@@ -85,8 +117,9 @@ export class CampfireSprites {
   private models = new Map<Campfire, THREE.Group>();
   private steaks = new Map<Steak, { fire: Campfire; model: SteakModel }>();
   private time = { value: 0 };
-  private logMat   = new THREE.MeshLambertMaterial({ color: '#4a3524' });
+  private logMat   = new THREE.MeshLambertMaterial({ vertexColors: true });
   private stoneMat = new THREE.MeshLambertMaterial({ color: '#7b7770', flatShading: true });
+  private emberMat = new THREE.MeshLambertMaterial({ color: '#3a2a22', emissive: '#7a2306' });
   private flameMat = new THREE.ShaderMaterial({
     uniforms: { uTime: this.time }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -190,7 +223,8 @@ export class CampfireSprites {
       let model = this.models.get(fire);
       if (!model) {
         model = new THREE.Group();
-        model.add(new THREE.Mesh(STONES, this.stoneMat), new THREE.Mesh(LOGS, this.logMat), new THREE.Mesh(FLAMES, this.flameMat));
+        model.add(new THREE.Mesh(STONES, this.stoneMat), new THREE.Mesh(LOGS[arrangementAt(fire.x, fire.y)], this.logMat),
+          new THREE.Mesh(FLAMES, this.flameMat), new THREE.Mesh(EMBERS, this.emberMat));
         this.group.add(model);
         this.models.set(fire, model);
       }
@@ -198,7 +232,7 @@ export class CampfireSprites {
       model.rotation.y = -(fire.turned ?? 0);
       // Dies down over its last tenth.
       const strength = fire.litDays === null ? 0 : Math.min(1, 0.35 + (1 - fire.litDays / fire.burnDays) * 6.5);
-      model.children[2].visible = strength > 0;
+      model.children[2].visible = model.children[3].visible = strength > 0;
       model.children[2].scale.setScalar(strength);
       const d = model.position.distanceTo(eye);
       if (strength > 0 && d < nearest) {

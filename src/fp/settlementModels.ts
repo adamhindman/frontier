@@ -27,8 +27,9 @@ const INSIDE = 2.5;     // times its reach, in metres, within which one is built
 const PLUME = { village: 0.8, homestead: 0.5 }; // how high its smoke rises beside a landmark's, which is all that's seen of its fires from afar
 const SHORE = 8.1;      // metres from a Lethmari homestead's middle to its shore (homesteads.ts)
 
-// The height of the ground as drawn, in metres, and its colour, at (x, z) in metres.
-export interface Land { height(x: number, z: number): number; color(x: number, z: number, into: THREE.Color): THREE.Color }
+// The height of the ground as drawn, in metres, its colour, how far it is from holding snow, and whether
+// water freezes there in winter or it's too warm for either (snowfall.ts), at (x, z) in metres.
+export interface Land { height(x: number, z: number): number; snowless(x: number, z: number): number; freezes(x: number, z: number): boolean; warm(x: number, z: number): boolean; color(x: number, z: number, into: THREE.Color): THREE.Color }
 
 // Where a village's own frame is in the world: its middle and floor in metres, and how it's turned.
 interface Frame { x: number; y: number; z: number; rot: number }
@@ -146,11 +147,11 @@ export class SettlementModels {
     return best;
   }
 
-  // For testing: where to stand to speak to the nearest shown chief, `away` metres in front of them, and the way to them.
-  chiefStand(x: number, z: number, away = 1.8): { x: number; z: number; towards: [number, number] } | null {
+  // For testing: where to stand to speak to the nearest shown chief or elder, `away` metres in front of them, and the way to them.
+  headStand(x: number, z: number, away = 1.8): { x: number; z: number; towards: [number, number] } | null {
     let best: { x: number; z: number; towards: [number, number] } | null = null, bestD = Infinity;
     for (const { village, frame } of this.shown.values()) {
-      const chief = village.chief;
+      const chief = village.head;
       if (!chief) continue;
       const p = chief.person.position, r = chief.person.rotation.y;
       const [sx, sz] = worldOf(frame, p.x + Math.sin(r) * away, p.z + Math.cos(r) * away), [tx, tz] = worldOf(frame, p.x, p.z);
@@ -180,6 +181,9 @@ export class SettlementModels {
       Village.laying = {
         groundAt: (x, z) => land.height(...world(x, z)) - frame.y,
         colorAt: (x, z, into) => land.color(...world(x, z), into),
+        snowless: (x, z) => land.snowless(...world(x, z)),
+        freezes: (x, z) => land.freezes(...world(x, z)),
+        warm: land.warm(site.x * m, site.y * m),
       };
       Village.deferring = true;
       try { this.building = { site, village: this.make(site), frame }; } finally { Village.laying = null; Village.deferring = false; }

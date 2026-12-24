@@ -3,7 +3,7 @@
 // +z; the Lethmari's stands in water, with its origin at the surface.
 
 import * as THREE from 'three';
-import { OLD_PALE, OLD_STONES, fallenStones, masonry } from './masonry';
+import { OLD_BASE, OLD_BUFF, OLD_PALE, OLD_STONES, fallenStones, masonry } from './masonry';
 import { Builder, type Model, type Point } from './modelBuilder';
 import type { NationId } from './peoples';
 
@@ -114,7 +114,7 @@ export function canoe(b: Builder, x: number, z: number, long: number, hex: strin
 // ── Aurenni ───────────────────────────────────────────────────────────────────
 // A whole house of the ancients, the best kept in the village and mended with thatch.
 function aurenni(b: Builder): Omit<Home, 'model'> {
-  const STONES = OLD_STONES, WALL = '#c3b699', PALE = OLD_PALE, CUT = '#6b665c';
+  const STONES = OLD_STONES, WALL = OLD_BASE, PALE = OLD_PALE, CUT = '#6b665c';
   const TILES = ['#b0553a', '#a24a33', '#bd6443', '#98452f', '#b85c3a'];
   b.box(0, -1, 0, 8, 4, 6, WALL);
   b.box(-1.6, 3, -0.3, 4.8, 2.7, 5.2, WALL);
@@ -147,10 +147,10 @@ function aurenni(b: Builder): Omit<Home, 'model'> {
   doorway(b, 0.9, 0, 3.05, 1.15, 2.25, PALE, '#4d6b62');
   for (const [x, h, r] of [[-0.35, 2.6, 0.24], [2.15, 2.6, 0.3]]) {
     b.box(x, -0.5, 3.95, r * 3, 0.66, r * 3, PALE, false);
-    for (let i = 0; i < 3; i++) b.drum(x + b.random(-0.02, 0.02), 0.16 + i * (h - 0.3) / 3, 3.95, r * (1 - i * 0.04), r * (0.96 - i * 0.04), (h - 0.3) / 3 - 0.015, i === 1 ? '#c9b59a' : PALE, 12);
+    for (let i = 0; i < 3; i++) b.drum(x + b.random(-0.02, 0.02), 0.16 + i * (h - 0.3) / 3, 3.95, r * (1 - i * 0.04), r * (0.96 - i * 0.04), (h - 0.3) / 3 - 0.015, i === 1 ? OLD_BUFF : PALE, 12);
     b.box(x, h - 0.14, 3.95, r * 3, 0.2, r * 3, PALE, false);
   }
-  b.box(0.9, 2.66, 3.6, 3.6, 0.28, 1.3, '#b9ab8c', false);
+  b.box(0.9, 2.66, 3.6, 3.6, 0.28, 1.3, OLD_STONES[1], false);
   b.posed([0.9, 2.94, 3.6], [0.2, 0, 0], () => { for (let i = 0; i < 9; i++) b.box(-1.6 + i * 0.4, 0, 0, 0.38, 0.1, 1.5, TILES[i % 5], false); });
   // A statue's face and half an inscription, built into the wall.
   b.posed([-2.6, 1.55, 3.1], [0, 0, 0.12], () => {
@@ -164,12 +164,12 @@ function aurenni(b: Builder): Omit<Home, 'model'> {
   pane(b, -2.7, 3.9, 2.42, 0.7, 1.0, PALE);
   pane(b, -0.6, 3.9, 2.42, 0.7, 1.0, PALE);
   pane(b, 4.06, 1.3, 0.6, 0.8, 0.9, PALE, Math.PI / 2);
-  b.box(-3.1, 5.4, -1.6, 0.8, 2.6, 0.8, '#b59a86', false).box(-3.1, 8, -1.6, 1.0, 0.18, 1.0, PALE, false);
+  b.box(-3.1, 5.4, -1.6, 0.8, 2.6, 0.8, OLD_STONES[3], false).box(-3.1, 8, -1.6, 1.0, 0.18, 1.0, PALE, false);
   // A bench, and jars of wine and oil by the door.
-  b.box(-2.5, 0.3, 4.1, 2.2, 0.15, 0.55, PALE).box(-3.3, 0, 4.1, 0.3, 0.3, 0.5, '#b9ab8c', false).box(-1.7, 0, 4.1, 0.3, 0.3, 0.5, '#b9ab8c', false);
+  b.box(-2.5, 0.3, 4.1, 2.2, 0.15, 0.55, PALE).box(-3.3, 0, 4.1, 0.3, 0.3, 0.5, OLD_STONES[1], false).box(-1.7, 0, 4.1, 0.3, 0.3, 0.5, OLD_STONES[1], false);
   jar(b, 3.0, 0, 3.8, 1.1, '#b86b45'); jar(b, 3.65, 0, 3.6, 1.3, '#a55b3c'); jar(b, 3.5, 0, 4.3, 0.8, '#c98a5c');
   // Their tops clear of a village's turf, and of each other where they overlap.
-  for (let i = 0; i < 9; i++) b.box(b.random(-3.4, 4.4), -0.2, 4.2 + b.random(0, 2.6), b.random(0.7, 1.3), 0.26 + i * 0.008, b.random(0.6, 1.1), STONES[i % 6], false);
+  for (let i = 0; i < 9; i++) b.box(b.random(-3.4, 4.4), -0.2, 4.2 + b.random(0, 2.6), b.random(0.7, 1.3), 0.26 + i * 0.008, b.random(0.6, 1.1), STONES[i % STONES.length], false);
   return { chimneys: [[-3.1, 8.2, -1.6]], size: { width: 9, height: 8 }, stand: [{ at: [0.5, 0.04, 5.9], facing: 0.35 }, { at: [1.75, 0.04, 6.1], facing: -0.5 }], seat: { at: [-2.6, 0, 4.35], facing: 0.15 } };
 }
 

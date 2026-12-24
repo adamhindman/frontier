@@ -398,6 +398,12 @@ const MARKS: Record<Role, (b: Builder, look: Look) => void> = {
       b.add(new THREE.TorusGeometry(0.075, 0.014, 5, 14).translate(0, 1.1, 0), GOLD, 0.05).rock(0, 1.1, 0, 0.03, 0.03, 0.03, GOLD, 0, 0);
     });
   },
+  // A plain shawl round the shoulders, open at the front, and a string of bone beads.
+  elder(b) {
+    b.part = JOINT.spine;
+    cloth(b, [[1.47, 0.1, 0.085], [1.42, 0.2, 0.13], [1.3, 0.235, 0.16], [1.16, 0.245, 0.175]], '#6e5c49', { a0: Math.PI * 0.64, a1: Math.PI * 2.36, sides: 18, pleat: 0.01 });
+    for (let i = 0; i < 11; i++) { const a = (0.15 + i / 10 * 0.7) * Math.PI; b.rock(Math.cos(a) * 0.12, 1.43 - Math.sin(a) * 0.11, 0.03 + Math.sin(a) * 0.115, 0.017, 0.022, 0.017, '#e6dcc4', 0.1, 0); }
+  },
   // A big satchel slung across.
   trader(b) {
     b.part = JOINT.spine;

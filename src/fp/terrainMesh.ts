@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { BIOMES } from '../biomes';
+import { iceAt, snowless } from './snowfall';
 import { smoothstep, type Terrain, type TerrainSample } from './terrain';
 
 // Offsets in moisture and elevation whose biome colours are averaged for the ground.
@@ -164,10 +165,12 @@ export class TerrainMesh {
     const pos    = new Float32Array(total * 3);
     const normal = new Float32Array(total * 3);
     const color  = new Float32Array(total * 3);
+    const bare   = new Float32Array(total); // of snow, in winter
     const waterPos = new Float32Array(V * V * 3);
     // The river's way and strength, and its fall per tile, for the water to
     // run downstream. Far off, where you couldn't see it move, none.
     const waterFlow = new Float32Array(V * V * 3);
+    const waterIce = new Float32Array(V * V); // over 0 where it freezes in winter
     const flowing = cell <= FLOW_CELL;
     const near   = new Uint8Array(V * V);
 
@@ -182,12 +185,14 @@ export class TerrainMesh {
       normal[o] = nx / len; normal[o + 1] = 1 / len; normal[o + 2] = nz / len;
 
       this.groundColor(s).toArray(color, o);
+      bare[v] = snowless(this.terrain, s);
 
       near[v] = s.wet > -0.3 ? 1 : 0;
       // Away from the channel, tuck the surface under the ground so coarse
       // cells that straddle a bank don't show floating water.
       const y = near[v] ? s.waterLevel : Math.min(s.waterLevel, s.height - 2);
       waterPos[o] = i * cell; waterPos[o + 1] = y; waterPos[o + 2] = j * cell;
+      waterIce[v] = Math.max(-1, Math.min(1, iceAt(this.terrain, s)));
       if (flowing && s.wet > -0.3) {
         const f = this.terrain.flow(p.x + i * cell, p.y + j * cell);
         waterFlow[o] = f.x; waterFlow[o + 1] = f.y; waterFlow[o + 2] = f.fall;
@@ -201,6 +206,7 @@ export class TerrainMesh {
         normal[o + c] = normal[v * 3 + c];
         color[o + c] = color[v * 3 + c];
       }
+      bare[V * V + k] = bare[v];
       pos[o + 1] -= 2 + cell * 4;
     });
 
@@ -208,6 +214,7 @@ export class TerrainMesh {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    geo.setAttribute('snowless', new THREE.BufferAttribute(bare, 1));
     geo.setIndex(GROUND_INDEX);
 
     const group = new THREE.Group();
@@ -226,6 +233,7 @@ export class TerrainMesh {
       const wgeo = new THREE.BufferGeometry();
       wgeo.setAttribute('position', new THREE.BufferAttribute(waterPos, 3));
       wgeo.setAttribute('flow', new THREE.BufferAttribute(waterFlow, 3));
+      wgeo.setAttribute('ice', new THREE.BufferAttribute(waterIce, 1));
       wgeo.setIndex(waterIdx);
       wgeo.computeVertexNormals();
       group.add(new THREE.Mesh(wgeo, this.waterMat));

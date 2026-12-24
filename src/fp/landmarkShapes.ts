@@ -4,22 +4,77 @@
 
 import * as THREE from 'three';
 import type { KindId } from './landmarks';
-import { OLD_PALE, OLD_STONES, domeCourses, fallenStones, masonry, ringCourse, roundWall, stack } from './masonry';
+import { OLD_BASE, OLD_DEEP, OLD_PALE, domeCourses, fallenStones, masonry, oldStone, ringCourse, roundWall, stack } from './masonry';
 import { Builder, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
 import { treeShape } from './trees';
 
-const ROCK = '#8d7f6c', STONE = '#a3977c', PALE = '#cfc8b8', DARK = '#6d6250', SHADOW = '#1b1814';
-const PALES = ['#cfc8b8', '#d8d1c2', '#c4bcaa', '#cbbfab', '#ddd6c6']; // for domes
+// The ancients' stone, the greys of masonry.ts. ROCK is the land's own.
+const ROCK = '#8d7f6c', STONE = '#85827c', PALE = OLD_PALE, DARK = '#55534f', SHADOW = '#1b1814';
 // Carvings are the stone's own grey, only darker, cut almost flush.
 const CUT = '#5f5f5a';
 const WOOD = '#6b5238', PLANK = '#7d6244', BONE = '#ddd5c0', DEADWOOD = '#d9d3c6', MOSS = '#5c6b3f';
+// Undressed stone for megaliths, bare earth, lichen, rainwater, and bronze long out in the weather.
+const MEGALITH = '#8b8b86', EARTH = '#6e624c', LICHEN = '#a9a57e', RAIN = '#3b4743';
+const VERDIGRIS = '#5f9583', VERDIGRIS_DARK = '#466f61', BRONZE = '#8a6b3c';
 
 const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   spire: {
     leaning(b) {
       b.limb([[0, -12, 0], [2, 12, 0], [9, 36, 0], [20, 62, 0], [34, 84, 0], [42, 94, 0]], [19, 15, 11.5, 9, 5, 1.2], ROCK, 10, 0.28);
       b.wall(0, 0, 27, 27, 30);
+    },
+  },
+  terraces: {
+    ruined(b) {
+      // Five terraces of earth held up by walls, stepping up to what's left of a
+      // shrine. The walls have slumped and spilt the earth behind them, and the
+      // grass has taken the rest, so from afar it's as much a hill as a building.
+      const TIERS = 5, H = 5.2, STEP = 4.6, W = 46;
+      b.box(0, -8, 0, W + 1, 8.2, W + 1, OLD_DEEP, false);
+      for (let t = 0; t < TIERS; t++) {
+        const w = W - t * 2 * STEP, half = w / 2, y0 = t * H;
+        b.box(0, y0 - 0.3, 0, w - 1.6, H + 0.1, w - 1.6, EARTH, false);
+        b.box(0, y0 + H - 0.2, 0, w - 1.8, 0.3, w - 1.8, MOSS, false);
+        b.wall(0, 0, w, w, y0 + H);
+        for (let side = 0; side < 4; side++) {
+          const rot = side * Math.PI / 2, front = side === 0;
+          // Where this wall has slumped most, and how badly; the corners are worn down too.
+          const at = b.random(-0.35, 0.35) * w, wide = b.random(2.5, 2.5 + w * 0.12), deep = b.random(0.45, 0.95), phase = b.random(0, 6);
+          const top = (u: number) => {
+            const slump = Math.max(0, 1 - ((u - at) / wide) ** 2) * deep, corner = Math.max(0, 1 - (half - Math.abs(u)) / 4) * 0.45;
+            return Math.max(0.4, H * (1 - Math.max(slump, corner)) - 0.7 * Math.abs(Math.sin(u * 0.9 + phase)));
+          };
+          b.posed([Math.sin(rot) * half, y0, Math.cos(rot) * half], [0, rot, 0], () => {
+            masonry(b, { long: w, thick: 1.2, top, holes: front ? [[-3.6, 3.6, -1, H + 1]] : [], mossy: 0.6, course: [0.8, 1.2], stone: [1.8, 3.2] });
+            if (front && Math.abs(at) < 7) return;
+            b.rock(at, 0.2, 1.6, wide * 0.7, H * deep * 0.5, 2.4, EARTH, 0.25);
+            fallenStones(b, at, 3.2, 7, wide * 0.8, 1.8);
+          });
+        }
+        // The great stair up the front, some of its treads gone.
+        for (let i = 0; i < 10; i++) {
+          const z = half + STEP - (i + 0.5) * 0.46, y = y0 + (i + 1) * H / 10;
+          if (b.random() < 0.15) b.rock(b.random(-2.5, 2.5), y - 0.6, z, 1.2, 0.6, 0.8, OLD_DEEP);
+          else b.box(0, y0 - 0.3, z, 7 - b.random(0, 0.8), y - y0 + 0.3, 0.48, oldStone(b, [0, y, z]));
+        }
+      }
+      // On top, two columns of a shrine and a piece of its wall.
+      const crown = TIERS * H;
+      for (const [x, z, h] of [[-2.6, -2, 4], [2.6, -2, 2.4], [-2.6, 2, 1.2]]) { b.drum(x, crown - 0.3, z, 0.75, 0.68, h + 0.3, PALE, 10); b.wall(x, z, 1.4, 1.4, crown + h); }
+      b.posed([0, crown, -2.9], [0, 0, 0], () => masonry(b, { long: 6.4, thick: 0.9, base: -0.3, top: u => 3.6 - Math.max(0, u + 1) * 0.9, mossy: 0.5 }));
+      fallenStones(b, 1.5, 1.5, 8, 2.2, 1.2);
+      // Two corners slumped right down, and grassed over.
+      b.posed([W / 2 - 4, -3.5, W / 2 - 4], [0, Math.PI / 4, 0], () => b.rock(0, 0, 0, 8, 8.5, 11, '#66704a', 0.22));
+      b.posed([-W / 2 + 4, -3, -W / 2 + 4], [0, Math.PI / 4, 0], () => b.rock(0, 0, 0, 6, 6.5, 9, '#66704a', 0.22));
+      b.wall(W / 2 - 5, W / 2 - 5, 15, 15, 6).wall(-W / 2 + 4, -W / 2 + 4, 10, 10, 4);
+      // Scrub on the terraces.
+      for (let i = 0; i < 40; i++) {
+        const t = Math.floor(b.random(0, TIERS)), side = Math.floor(b.random(0, 4)), half = W / 2 - t * STEP;
+        const u = b.random(-half, half), out = half + b.random(0.8, STEP - 0.6), rot = side * Math.PI / 2;
+        if (side === 0 && Math.abs(u) < 4.2) continue;
+        b.blob(Math.cos(rot) * u + Math.sin(rot) * out, t * H + 0.1, -Math.sin(rot) * u + Math.cos(rot) * out, b.random(0.6, 1.6), b.random(0.4, 0.9), i % 3 ? MOSS : '#4f5d36');
+      }
     },
   },
   tower: {
@@ -45,7 +100,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.drum(0, -6, 0, 8.5, 8.1, 9.4, STONE, 20);
       roundWall(b, { r0: 8.8, r1: 8.55, y0: -0.8, y1: 3.5, thick: 0.7, stone: [1.2, 2.2] });
       b.add(new THREE.SphereGeometry(7.6, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 3, 0), DARK);
-      domeCourses(b, { r: 8, y: 3, thick: 0.5, hexes: PALES });
+      domeCourses(b, { r: 8, y: 3, thick: 0.5 });
       b.add(new THREE.ConeGeometry(0.7, 2.6, 6).translate(0, 12, 0), STONE);
       for (const s of [-1, 1]) stack(b, { x: s * 1.25, z: 8.5, w: 0.8, d: 1.5, y0: -0.8, y1: 2.3, stone: 1.5 });
       b.box(0, 2.3, 8.5, 3.7, 0.7, 1.7, OLD_PALE, false).box(0, -1, 8.75, 1.75, 3.35, 0.4, SHADOW, false);
@@ -57,7 +112,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       // A cracked eggshell: every side has lost a different amount, so it looks
       // broken from all round.
       const lost = [0.95, 1.25, 1.35, 1.15, 0.6, 0.25, 0.1, 0.3, 0.2, 0.7, 1.1, 0.75];
-      domeCourses(b, { r: 8, y: 1.5, thick: 0.75, bands: 10, stone: 1.4, hexes: PALES, open: (a, up) => Math.PI / 2 - up < lost[Math.floor(((a / (Math.PI * 2) + 1.25) % 1) * lost.length)] });
+      domeCourses(b, { r: 8, y: 1.5, thick: 0.75, bands: 10, stone: 1.4, open: (a, up) => Math.PI / 2 - up < lost[Math.floor(((a / (Math.PI * 2) + 1.25) % 1) * lost.length)] });
       for (const [x, z, s] of [[2, -4, 2.2], [-3, -5, 1.7], [0, -10.5, 2], [5, -9.5, 1.4], [-5, -10, 1.2]]) b.posed([x, Math.hypot(x, z) < 8 ? 1.6 : 0.2, z], [0.2, s, -0.15], () => b.box(0, -s * 0.5, 0, s, s * 1.2, s * 1.3, PALE, false));
       fallenStones(b, -1, -10.5, 14, 3.4, 1.8);
       b.wall(0, 0, 15, 15, 6);
@@ -76,7 +131,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   obelisk: {
     whole(b) {
       obeliskBase(b);
-      b.drum(0, 1, 0, 2.5, 1.7, 18, STONE, 4).drum(0, 19, 0, 1.7, 0.05, 3, '#c9ae62', 4);
+      b.drum(0, 1, 0, 2.5, 1.7, 18, STONE, 4).drum(0, 19, 0, 1.7, 0.05, 3, STONE, 4);
       for (let i = 0; i < 6; i++) b.box(0, 3.4 + i * 2.5, 1.76 - i * 0.075, 1.2, 1.1, 0.14, DARK, false);
       b.wall(0, 0, 3.4, 3.4, 19);
     },
@@ -84,14 +139,14 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       obeliskBase(b);
       b.drum(0, 1, 0, 2.5, 2.15, 7.4, STONE, 4);
       b.rock(0.3, 8.4, 0, 1.4, 1.5, 1.3, STONE, 0.3);
-      b.posed([7.4, 1.1, 3], [0, 0.5, -1.5], () => { b.drum(0, -5, 0, 2, 1.5, 9, STONE, 4).drum(0, 4, 0, 1.5, 0.05, 2.7, '#c9ae62', 4); });
+      b.posed([7.4, 1.1, 3], [0, 0.5, -1.5], () => { b.drum(0, -5, 0, 2, 1.5, 9, STONE, 4).drum(0, 4, 0, 1.5, 0.05, 2.7, STONE, 4); });
       b.wall(0, 0, 3.6, 3.6, 8.5);
     },
     fallen(b) {
       obeliskBase(b);
       b.rock(0, 1.4, 0, 1.8, 1, 1.8, STONE, 0.3);
       for (const [x, r0, r1, h, y, tip] of [[4.6, 2.4, 2.1, 5.4, 0.1, 0], [11, 2.05, 1.85, 5, -0.25, 0], [17, 1.8, 1.6, 4.4, 0.2, 1]]) {
-        b.posed([x, 1.2, 0.4], [0.2, y, -1.53], () => { b.drum(0, -h / 2, 0, r0, r1, h, STONE, 4); if (tip) b.drum(0, h / 2, 0, r1, 0.05, 2.6, '#c9ae62', 4); });
+        b.posed([x, 1.2, 0.4], [0.2, y, -1.53], () => { b.drum(0, -h / 2, 0, r0, r1, h, STONE, 4); if (tip) b.drum(0, h / 2, 0, r1, 0.05, 2.6, STONE, 4); });
         b.wall(x, 0.4, h, 2.6, 2.4);
       }
     },
@@ -117,7 +172,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     },
     dome(b) {
       b.add(new THREE.SphereGeometry(9.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, -2.5, 0), DARK);
-      domeCourses(b, { r: 10, y: -2.5, thick: 0.6, bands: 10, stone: 1.9, hexes: PALES });
+      domeCourses(b, { r: 10, y: -2.5, thick: 0.6, bands: 10, stone: 1.9 });
       b.drum(0, -22, 0, 10.6, 10.6, 19.8, STONE, 18);
       for (let i = 0; i < 9; i++) b.add(new THREE.TorusGeometry(10.05, 0.28, 4, 10, Math.PI / 2).rotateY(i / 9 * Math.PI * 2).translate(0, -2.5, 0), STONE);
       b.drum(0, 7, 0, 1.6, 1.4, 1.9, STONE, 8).drum(0, 8.9, 0, 1.8, 0.1, 2, '#6f8f7c', 8);
@@ -238,6 +293,101 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 12, 12, 7);
     },
   },
+  feet: {
+    standing(b) {
+      // A colossus, broken off at the shins: a statue some hundred metres high,
+      // and all that's left of it the feet on their plinth.
+      stack(b, { w: 25, d: 27, y0: -0.8, y1: 1.6, deep: -6, course: [0.7, 0.9], stone: 2.4 });
+      stack(b, { w: 22, d: 24, y0: 1.6, y1: 2.4, course: [0.8, 0.8], stone: 2.2 });
+      b.wall(0, 0, 25, 27, 1.6).wall(0, 0, 22, 24, 2.4);
+      for (const [s, ahead, shin] of [[-1, 1.5, 21.5], [1, -1.2, 12.5]]) {
+        b.posed([s * 4.6, 2.4, ahead], [0, s * 0.1, 0], () => foot(b, s, shin));
+        b.wall(s * 4.6, ahead + 1, 8, 18, 7.4).wall(s * 4.8, ahead - 3.6, 6, 6, 2.4 + shin);
+      }
+      // A piece of a calf, fallen off the plinth.
+      b.posed([15.8, 3, -6], [0.2, 0.5, Math.PI / 2 - 0.15], () => { b.drum(0, -2.6, 0, 3.1, 3.3, 5.2, PALE, 12); });
+      b.wall(15.8, -6, 6, 7, 5.5);
+      fallenStones(b, 13.5, 8, 10, 4, 2.4);
+      fallenStones(b, -13.5, -9, 7, 3, 2);
+    },
+  },
+  sundial: {
+    great(b) {
+      // A round floor of paving, hour lines fanned across it from the foot of a
+      // slanting blade of stone, and a stone standing at the end of each line.
+      b.drum(0, -1.6, 0, 12.6, 12.6, 1.75, EARTH, 32);
+      b.drum(0, -0.2, 0, 1.3, 1.3, 0.4, PALE, 12);
+      for (let r = 1.2; r < 10; r += 2) ringCourse(b, { r: r + 1, y: 0.05, h: 0.14, thick: 2, stone: [1.3, 2.2], open: () => b.random() < 0.06 });
+      ringCourse(b, { r: 11.8, y: -0.3, h: 0.65, thick: 1.2, stone: [1.2, 2], open: () => b.random() < 0.08 });
+      b.wall(0, 0, 24, 24, 0.2);
+      for (let i = 0; i <= 12; i++) {
+        const a = Math.PI * (0.5 + i / 12), x = Math.sin(a), z = Math.cos(a);
+        b.posed([x * 6.1, 0.18, z * 6.1], [0, a, 0], () => b.box(0, 0, 0, 0.16, 0.03, 8.8, CUT, false));
+        // The hour stones, marked with strokes; a few have fallen.
+        const down = b.random() < 0.25;
+        b.posed([x * 10.4, down ? 0.5 : 0.15, z * 10.4], [down ? 1.45 : 0, a + (down ? 0.5 : 0), 0], () => {
+          b.box(0, 0, 0, 1, 1.5, 0.6, PALE, false);
+          for (let k = 0; k <= i % 4; k++) b.box((k - (i % 4) / 2) * 0.2, 0.55, -0.31, 0.07, 0.6, 0.03, CUT, false);
+        });
+        if (!down) b.wall(x * 10.4, z * 10.4, 0.9, 0.9, 1.65);
+      }
+      // The blade, its edge rising from the dial's centre, and the dressed stone
+      // along that edge broken through near the middle.
+      const LOW = 0.8, HIGH = 12, FOOT = 0.6, BACK = -9.6, len = FOOT - BACK, BREAK = 0.59;
+      const edge = (t: number) => LOW + t * (HIGH - LOW) - 1.4 * Math.max(0, 1 - ((t - BREAK) / 0.09) ** 2);
+      b.posed([0, 0.2, (FOOT + BACK) / 2], [0, Math.PI / 2, 0], () =>
+        masonry(b, { long: len, thick: 1.3, base: -0.6, top: u => edge(u / len + 0.5), course: [0.55, 0.75], stone: [1, 1.8] }));
+      const dz = BACK - FOOT, dy = HIGH - LOW, L = Math.hypot(dz, dy), slant = Math.atan2(dz, dy);
+      for (const [t0, t1] of [[0, BREAK - 0.08], [BREAK + 0.07, 1]]) b.posed([0, 0.2 + LOW, FOOT], [slant, 0, 0], () => b.box(0, t0 * L, 0, 1.6, (t1 - t0) * L, 0.7, OLD_PALE, false));
+      for (let k = 0; k < 5; k++) b.wall(0, FOOT - (k + 0.5) * len / 5, 1.4, len / 5, 0.2 + edge((k + 0.5) / 5));
+      b.posed([2.6, 0.55, -4.6], [Math.PI / 2, 0.3, 0.1], () => b.box(0, -1, 0, 1.6, 2.1, 0.7, OLD_PALE, false));
+      fallenStones(b, 2.4, -4.2, 6, 1.6, 1.1);
+      for (let i = 0; i < 14; i++) { const a = b.random(0, 6.3), r = b.random(2, 11); b.blob(Math.sin(a) * r, 0.18, Math.cos(a) * r, b.random(0.3, 0.8), b.random(0.08, 0.2), MOSS); }
+    },
+  },
+  bronze_ring: {
+    sunk(b) {
+      // Not stone but cast metal, ribbed, riveted and gone green, standing on
+      // edge with its lower half in the ground. Nobody knows what it was for.
+      const R = 10, LEAN = 0.15, LIFT = 0.5;
+      b.posed([0, LIFT, 0], [LEAN, 0, 0], () => {
+        b.add(new THREE.TorusGeometry(R, 1.05, 10, 56), VERDIGRIS, 0.1);
+        b.add(new THREE.TorusGeometry(R - 1, 0.42, 6, 56), VERDIGRIS_DARK, 0.1); // a lip round the inside
+        for (let i = 0; i < 18; i++) b.add(new THREE.TorusGeometry(R, 1.25, 10, 2, 0.07).rotateZ(i / 18 * Math.PI * 2), i % 3 ? VERDIGRIS : VERDIGRIS_DARK, 0.1);
+        // Where something rubbed it bright, long ago.
+        for (const a of [1.2, 1.32, 2.1]) b.add(new THREE.TorusGeometry(R, 1.07, 10, 2, 0.05).rotateZ(a), BRONZE, 0.1);
+        for (const s of [-1, 1]) for (let i = 0; i < 64; i++) {
+          const a = i / 64 * Math.PI * 2;
+          if (i % 2) b.add(new THREE.SphereGeometry(0.16, 5, 4).translate(Math.cos(a) * R, Math.sin(a) * R, s * 1.02), VERDIGRIS_DARK, 0.1);
+          else b.add(new THREE.BoxGeometry(0.12, i % 8 ? 0.35 : 0.6, 0.08).translate(0, R + 0.55, s * 0.9).rotateZ(a), VERDIGRIS_DARK, 0.1);
+        }
+      });
+      // The earth heaped where it goes in, and rough with clods.
+      for (const s of [-1, 1]) {
+        b.rock(s * R, 0, 0, 3.4, 1.5, 2.8, EARTH, 0.3);
+        for (let i = 0; i < 5; i++) b.blob(s * R + b.random(-3, 3), b.random(0.3, 0.9), b.random(-2.4, 2.4), b.random(0.4, 0.9), b.random(0.2, 0.4), MOSS);
+      }
+      for (let i = 0; i < 24; i++) {
+        const a0 = i / 24 * Math.PI * 2, a1 = (i + 1) / 24 * Math.PI * 2;
+        const up = [Math.sin(a0), Math.sin(a1)].map(v => v * R), ys = up.map(v => LIFT + v * Math.cos(LEAN));
+        if (Math.max(...ys) < -0.5) continue;
+        const x0 = Math.cos(a0) * R, x1 = Math.cos(a1) * R;
+        b.solid.push({ x: (x0 + x1) / 2, z: (up[0] + up[1]) / 2 * Math.sin(LEAN), w: Math.abs(x1 - x0) + 2, d: 2.6, y0: Math.min(...ys) - 1.1, y1: Math.max(...ys) + 1.1 });
+      }
+    },
+  },
+  stone_hand: {
+    reaching(b) {
+      // Up to the forearm out of the ground, its fingers spread and a little
+      // curled, as if to catch something. One finger is broken off and lies by it.
+      b.posed([0, 0, 0], [-0.22, 0.4, 0.12], () => hand(b));
+      b.wall(0, 0, 3.6, 3.2, 6).wall(0.2, -1.2, 4.6, 3.6, 10);
+      b.posed([3.2, 0.36, 2], [Math.PI / 2 - 0.1, 0.8, 0], () => b.limb([[0, -0.8, 0], [0, 0.8, 0]], [0.38, 0.34], PALE, 8, 0.05, { cap: 0.4 }));
+      // The ground it broke out of.
+      for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(2, 2.8); b.rock(Math.sin(a) * r, 0.1, Math.cos(a) * r, b.random(0.6, 1.1), b.random(0.4, 0.7), b.random(0.5, 0.9), EARTH, 0.3); }
+      for (let i = 0; i < 8; i++) { const a = b.random(0, 6.3), r = b.random(2.2, 4.5); b.blob(Math.sin(a) * r, 0.15, Math.cos(a) * r, b.random(0.3, 0.7), b.random(0.15, 0.35), MOSS); }
+    },
+  },
   stele: {
     written(b) {
       b.box(0, -1, 0, 2.6, 1.4, 1.4, STONE);
@@ -282,7 +432,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     },
     obelisk(b) {
       stack(b, { w: 7.5, d: 7.5, y0: -0.8, y1: 1.2, deep: -6, stone: 1.8 }); stack(b, { w: 5.4, d: 5.4, y0: 1.2, y1: 2.1, stone: 1.4 });
-      b.drum(0, 2.1, 0, 2, 1.3, 24.9, PALE, 4).drum(0, 27, 0, 1.3, 0.05, 3, '#c9ae62', 4);
+      b.drum(0, 2.1, 0, 2, 1.3, 24.9, PALE, 4).drum(0, 27, 0, 1.3, 0.05, 3, PALE, 4);
       b.wall(0, 0, 7.5, 7.5, 1.2).wall(0, 0, 3.9, 3.9, 27);
     },
   },
@@ -383,7 +533,130 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 4.6, 4.6, 5);
     },
   },
+  dolmen: {
+    raised(b) {
+      // Three rough uprights and a great slab across them: a tomb, the earth
+      // once heaped over it long washed away, leaving a ring of kerb stones.
+      b.drum(0, -0.3, 0.1, 2.2, 2.1, 0.33, EARTH, 10);
+      for (const [x, z, top, rot] of [[-1.9, 1.2, 2.6, 0.4], [2, 0.9, 2.75, -0.5], [0.1, -1.8, 2.45, 0.05]]) {
+        b.posed([x, (top - 1) / 2, z], [b.random(-0.05, 0.05), rot, b.random(-0.06, 0.06)], () => b.rock(0, 0, 0, 0.95, (top + 1) / 2, 0.42, MEGALITH, 0.1));
+        b.wall(x, z, 1.5, 1.5, top);
+      }
+      b.posed([0.1, 3.15, 0.1], [0.05, 0.35, -0.07], () => b.rock(0, 0, 0, 3.5, 0.62, 2.5, MEGALITH, 0.14, 2));
+      b.solid.push({ x: 0.1, z: 0.1, w: 6.4, d: 4.4, rot: 0.35, y0: 2.5, y1: 3.8 });
+      for (let i = 0; i < 6; i++) b.blob(b.random(-2.2, 2.2), 3.72, b.random(-1.4, 1.4), b.random(0.25, 0.6), 0.06, LICHEN);
+      for (let i = 0; i < 11; i++) {
+        const a = i / 11 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(4.8, 6);
+        b.rock(Math.cos(a) * r, 0.1, Math.sin(a) * r, b.random(0.4, 0.8), b.random(0.25, 0.45), b.random(0.35, 0.7), MEGALITH, 0.25);
+      }
+    },
+  },
+  stone_bowl: {
+    cracked(b) {
+      // A bowl as wide as a house on a squat foot, a piece of its side broken
+      // out and lying beside it. Rain stands in the bottom.
+      stack(b, { w: 5.6, d: 5.6, y0: -0.5, y1: 0.5, deep: -2.5, course: [0.5, 0.5], stone: 1.4 });
+      b.drum(0, 0.5, 0, 1.9, 1.5, 1.1, PALE, 14);
+      b.wall(0, 0, 5.6, 5.6, 0.5).wall(0, 0, 3.4, 3.4, 2.4);
+      const FROM = 0.9, GAP = 0.55, LIFT = 1.6;
+      b.posed([0, LIFT, 0], [0, 0, 0], () => {
+        b.add(new THREE.LatheGeometry(BOWL_LOW, 36), PALE, 0.06);
+        bowlSide(b, FROM + GAP, Math.PI * 2 - GAP);
+        // A band carved round it, below the rim.
+        for (let i = 0; i < 60; i++) {
+          const a = i / 60 * Math.PI * 2;
+          if (((a - FROM) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) < GAP + 0.05) continue;
+          b.add(new THREE.BoxGeometry(0.32, i % 2 ? 0.14 : 0.42, 0.06).translate(0, 2.75, 4.6).rotateY(a), CUT, 0.04);
+        }
+        b.add(new THREE.CircleGeometry(2.75, 20).rotateX(-Math.PI / 2).translate(0, 1.15, 0), RAIN, 0.02);
+      });
+      for (let i = 0; i < 12; i++) {
+        const a = (i + 0.5) / 12 * Math.PI * 2;
+        if (((a - FROM) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) < GAP) continue;
+        const [x, z] = turn(0, 4.2, a);
+        b.solid.push({ x, z, w: 2.4, d: 1.1, rot: a, y0: LIFT, y1: LIFT + 3.55 });
+      }
+      // The piece that broke out, fallen outwards.
+      const mid = FROM + GAP / 2;
+      b.posed([Math.sin(mid) * 7.2, 0.7, Math.cos(mid) * 7.2], [1.25, mid + 0.4, 0.2], () =>
+        b.posed([-Math.sin(mid) * 4.2, -2.4, -Math.cos(mid) * 4.2], [0, 0, 0], () => bowlSide(b, FROM + 0.03, GAP * 0.85)));
+      b.wall(Math.sin(mid) * 7.2, Math.cos(mid) * 7.2, 2.4, 2.4, 1.4);
+      fallenStones(b, Math.sin(mid) * 5.6, Math.cos(mid) * 5.6, 6, 1.4, 0.8);
+    },
+  },
 };
+
+// The stone bowl's profile, as (radius, height): its foot and floor, whole,
+// and its side, which may be broken.
+const BOWL_LOW = [[0, 0], [1.5, 0], [2.9, 0.45], [3.9, 1.3], [3.25, 1.45], [2.4, 0.95], [1.2, 0.75], [0, 0.7]].map(([r, y]) => new THREE.Vector2(r, y));
+const BOWL_SIDE = [[3.9, 1.3], [4.45, 2.3], [4.65, 3.1], [4.6, 3.5], [4.25, 3.55], [4.05, 2.9], [3.6, 1.9], [3.25, 1.45]].map(([r, y]) => new THREE.Vector2(r, y));
+
+// The side of the bowl from angle `from` round through `turn`, with its
+// broken ends closed.
+function bowlSide(b: Builder, from: number, turn: number) {
+  b.add(new THREE.LatheGeometry(BOWL_SIDE, Math.max(2, Math.round(turn / (Math.PI * 2) * 36)), from, turn), PALE, 0.06);
+  for (const a of [from, from + turn]) b.add(new THREE.ShapeGeometry(new THREE.Shape(BOWL_SIDE)).rotateY(a - Math.PI / 2), PALE, 0.06);
+}
+
+// One of the colossus's feet, on the sole of its sandal, toes to +z, the big
+// toe on the inside (s is -1 for the left foot), and its shin broken off `shin`
+// above the sole.
+function foot(b: Builder, s: number, shin: number) {
+  b.loft([oval(3.9, 9, 0, 1.4), oval(3.9, 9, 0.55, 1.4), oval(0.2, 0.5, 0.56, 1.4)], PALE);
+  const section = (w: number, h: number, z: number): Point[] =>
+    Array.from({ length: 13 }, (_, k) => { const a = k / 12 * Math.PI * 2; return [Math.cos(a) * w, 0.5 + Math.max(0, Math.sin(a)) * h, z]; });
+  b.loft([[0.1, 0.2, -7.2], [1.2, 1.4, -7], [2.6, 3.4, -6.6], [3, 4.8, -5], [3.1, 4.6, -2], [3.3, 3.4, 1.5], [3.5, 2.2, 4.5], [3.4, 1.6, 6.8], [2.6, 1.1, 7.3], [0.4, 0.5, 7.5]]
+    .map(([w, h, z]) => section(w, h, z)), PALE, 0.08);
+  for (const [x, len, r] of [[-2.35, 2.2, 1.05], [-0.9, 1.9, 0.8], [0.35, 1.6, 0.72], [1.45, 1.35, 0.64], [2.45, 1.1, 0.56]]) {
+    b.rock(x * s, 0.5 + r * 0.9, 6.9 + len * 0.5, r, r * 0.9, len * 0.62, PALE, 0.06);
+  }
+  for (const side of [-1, 1]) b.rock(side * 1.75, 4.3, -3.3, 0.6, 0.8, 0.8, PALE, 0.1); // the ankle bones
+  // The leg in sections (height, radius, how far back): narrow at the ankle, the calf swelling behind.
+  const LEG = [[2.5, 2.4, -3.3], [5, 1.95, -3.3], [8, 2.3, -3.6], [12, 2.9, -4], [16, 3.1, -3.9], [20, 2.85, -3.7], [24, 2.6, -3.5]];
+  const at = (y: number) => {
+    const i = Math.max(0, LEG.findIndex(p => p[0] >= y) - 1), [y0, r0, z0] = LEG[i], [y1, r1, z1] = LEG[i + 1], t = (y - y0) / (y1 - y0);
+    return [r0 + (r1 - r0) * t, z0 + (z1 - z0) * t];
+  };
+  const ys = LEG.map(p => p[0]).filter(y => y < shin - 1).concat(shin);
+  b.limb(ys.map((y): Point => [0, y, at(y)[1]]), ys.map(y => at(y)[0]), PALE, 14, 0.04, { cap: 0.05 });
+  // The break: jagged, a shard still standing up from it.
+  const [top, back] = at(shin);
+  b.rock(0.3, shin, back, top * 0.97, 0.8, top * 0.97, PALE, 0.35);
+  b.rock(-1.2, shin + 0.7, back + 0.6, 1.1, 1.3, 0.9, PALE, 0.3);
+}
+
+// A right hand up out of the ground to the forearm, the palm towards +z.
+function hand(b: Builder) {
+  b.loft([oval(1.8, 1.3, -4), oval(1.65, 1.15, 0.5), oval(1.45, 0.95, 3.4), oval(1.45, 0.9, 4.9)], PALE);
+  b.loft([oval(1.45, 0.88, 4.6), oval(1.8, 0.92, 5.8), oval(1.92, 0.9, 7), oval(1.88, 0.85, 7.9), oval(1.55, 0.7, 8.35), oval(0.3, 0.2, 8.45)], PALE, 0.08);
+  // Fingers from the little to the forefinger: where each starts, how it
+  // spreads, the length of each joint, and how thick. The ring finger is broken.
+  const FINGERS: [number, number, number[], number][] = [
+    [-1.3, 0.16, [1.2, 0.85, 0.65], 0.5],
+    [-0.45, 0.05, [1.5], 0.58],
+    [0.45, -0.03, [1.65, 1.1, 0.8], 0.6],
+    [1.3, -0.12, [1.5, 1.05, 0.75], 0.56],
+  ];
+  for (const [x, splay, lengths, r] of FINGERS) finger(b, [x, 7.9, 0.1], splay, lengths, r, 0.55);
+  b.rock(-0.52, 9.35, 0.25, 0.52, 0.32, 0.52, PALE, 0.4); // the stump of the broken one
+  b.rock(1.3, 5.3, 0.3, 0.85, 1.2, 0.8, PALE, 0.05);
+  finger(b, [1.85, 5.9, 0.5], -0.6, [1.4, 1.05], 0.6, 0.45);
+  b.blob(-1.1, 8.1, -0.45, 0.4, 0.22, MOSS);
+}
+
+// A finger in joints from `base`, spread sideways by `splay` and each joint
+// bent a little further towards +z.
+function finger(b: Builder, base: Point, splay: number, lengths: number[], r: number, curl: number) {
+  let [x, y, z] = base, bend = 0;
+  lengths.forEach((len, i) => {
+    bend += curl * (i === 0 ? 0.6 : 1);
+    const t = r * (1 - i * 0.12), last = i === lengths.length - 1;
+    b.posed([x, y, z], [bend, 0, splay], () => b.limb([[0, 0, 0], [0, len, 0]], [t, t * 0.92], PALE, 8, 0.04, { cap: 0 }));
+    b.add(new THREE.SphereGeometry(t * 1.03, 8, 6).translate(x, y, z), PALE, 0.06); // the knuckle
+    x -= Math.sin(splay) * len; y += Math.cos(splay) * Math.cos(bend) * len; z += Math.cos(splay) * Math.sin(bend) * len;
+    if (last) b.add(new THREE.SphereGeometry(t * 0.92, 8, 6).translate(x, y, z), PALE, 0.06); // the fingertip
+  });
+}
 
 // A long grassy mound over a tomb.
 function barrow(b: Builder) {
@@ -409,7 +682,7 @@ function archway(b: Builder, cx: number, height: number, width: number) {
   }
   for (let i = 0; i < N; i++) {
     const a = (i + 0.5) / N * Math.PI, key = i === (N - 1) / 2;
-    b.add(new THREE.BoxGeometry(Math.PI * r / N * 1.16, t * (key ? 1.16 : 1), t * (key ? 1.6 : b.random(1.34, 1.44))).rotateZ(a + Math.PI / 2).translate(cx + Math.cos(a) * r, spring + Math.sin(a) * r, 0), key ? OLD_PALE : OLD_STONES[(i * 5) % 6], 0.08);
+    b.add(new THREE.BoxGeometry(Math.PI * r / N * 1.16, t * (key ? 1.16 : 1), t * (key ? 1.6 : b.random(1.34, 1.44))).rotateZ(a + Math.PI / 2).translate(cx + Math.cos(a) * r, spring + Math.sin(a) * r, 0), key ? OLD_PALE : OLD_BASE, 0.08);
   }
   fallenStones(b, cx + r + 1.5, 2, 7, 1.4, 1.5);
 }
@@ -450,7 +723,7 @@ function figure(b: Builder, height: number, raised = false) {
 
 // A stern stone face about 2r tall, centred on the origin.
 // The eyes and mouth are the same stone, only shadowed a little.
-const SOCKET = '#aaa291';
+const SOCKET = '#83807a';
 function face(b: Builder, r: number) {
   const box = (x: number, y: number, z: number, w: number, h: number, d: number, hex = PALE) =>
     b.add(new THREE.BoxGeometry(w * r, h * r, d * r).translate(x * r, y * r, z * r), hex, 0.08);
@@ -482,7 +755,7 @@ function aqueduct(b: Builder, piers: number[], spans: [number, number][]) {
       const centre = centres.find(c => Math.abs(x - c) < 5) ?? (x < piers[0] ? piers[0] - 5 : piers[piers.length - 1] + 5);
       const u = x - centre, y = Math.abs(u) < r ? SPRING + Math.sqrt(r * r - u * u) : SPRING;
       const courses = Math.max(1, Math.round((TOP - y) / 0.85)), h = (TOP - y) / courses;
-      for (let i = 0; i < courses; i++) b.box(x, y + i * h, 0, 0.91, h - 0.015, 3 + b.random(-0.04, 0.08), OLD_STONES[Math.floor(b.random(0, 6))], false);
+      for (let i = 0; i < courses; i++) b.box(x, y + i * h, 0, 0.91, h - 0.015, 3 + b.random(-0.04, 0.08), oldStone(b, [x, y + i * h, 0]), false);
       const isEnd = (length !== 5) && (x > to - 1 || x < from + 0.5);
       if (!isEnd) b.box(x, TOP, 1.35, 0.92, 2 + b.random(-0.15, 0.1), 0.6, PALE, false).box(x, TOP, -1.35, 0.92, 2 + b.random(-0.15, 0.1), 0.6, PALE, false);
     }

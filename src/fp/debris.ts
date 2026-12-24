@@ -9,6 +9,7 @@ import type { Biome } from '../biomes';
 import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Builder } from './modelBuilder';
+import { snowless } from './snowfall';
 import { turn, type Block, type Solids } from './solids';
 import { drawnHeight, smoothstep, type Terrain, type TerrainSample } from './terrain';
 
@@ -124,6 +125,8 @@ const COVER: Partial<Record<Biome, Partial<Record<DebrisId, number>>>> = {
   beach:     { stones: 0.06, driftwood: 0.035 },
   snow:      { boulder: 0.025, slab: 0.015 },
 };
+// The share still to be seen when snow lies. What you can bump into always is.
+const ABOVE_SNOW: Partial<Record<DebrisId, number>> = { stones: 0.25, scree: 0.5, limb: 0.5, brown_caps: 0, red_caps: 0 };
 const STONY = new Set<DebrisId>(['boulder', 'slab', 'stones', 'scree']);
 const noise = createNoise2D(randomFrom('debris'));
 
@@ -146,7 +149,9 @@ interface Cell { meshes: { mesh: THREE.InstancedMesh; far: boolean }[] }
 export class Debris {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
-  private material = createModelMaterial(2.2);
+  private material = createModelMaterial(2.2, false, false, 0, false, { from: 0.45, full: 0.8, most: 0.95 });
+  private desertMaterial = createModelMaterial(2.2); // where no snow lies
+  snowy = false; // whether snow lies: what's already laid out keeps as it was till cleared
 
   // isClear says whether a circle, in tiles, is free for something to lie in.
   constructor(
@@ -200,7 +205,7 @@ export class Debris {
 
   private scatter(cx: number, cy: number, m: number, vs: number): Cell {
     const rand = randomFrom(`debris:${cx}:${cy}`), x0 = cx * CELL, y0 = cy * CELL;
-    const placed = new Map<DebrisId, { matrices: THREE.Matrix4[]; tints: THREE.Color[] }>(), blocks: Block[] = [];
+    const placed = new Map<string, { id: DebrisId; bare: boolean; matrices: THREE.Matrix4[]; tints: THREE.Color[] }>(), blocks: Block[] = [];
     const drawn = drawnHeight(this.terrain), height = (x: number, y: number) => drawn(x, y) * vs;
     const up = new THREE.Vector3(0, 1, 0), normal = new THREE.Vector3(), tilt = new THREE.Quaternion(), spin = new THREE.Quaternion();
     for (let j = 0; j < CELL; j++) for (let i = 0; i < CELL; i++) {
@@ -215,6 +220,8 @@ export class Debris {
         if ((left -= n) < 0) { id = kind; break; }
       }
       if (!id || slope > 1.1) continue;
+      const bare = snowless(this.terrain, s) > 0.5;
+      if (this.snowy && !bare && light >= (ABOVE_SNOW[id] ?? 1)) continue; // buried
       const { size: [least, most], long = 0, solid, stone } = kindOf(id), scale = least + (most - least) * big;
       const half = long * scale / 2;
       if (!this.isClear(x, y, Math.max(half, 0.5 * scale) / m)) continue;
@@ -231,8 +238,9 @@ export class Debris {
         normal.set(-dx, 1 / 0.6, -dy).normalize();
         spin.setFromAxisAngle(up, rot).premultiply(tilt.setFromUnitVectors(up, normal));
       }
-      const { matrices, tints } = placed.get(id) ?? { matrices: [], tints: [] };
-      placed.set(id, { matrices, tints });
+      const key = `${id}:${bare}`;
+      if (!placed.has(key)) placed.set(key, { id, bare, matrices: [], tints: [] });
+      const { matrices, tints } = placed.get(key)!;
       matrices.push(new THREE.Matrix4().compose(new THREE.Vector3((x - x0) * m, at, (y - y0) * m), spin, new THREE.Vector3(scale, scale, scale)));
       const tint = new THREE.Color().setScalar(0.8 + light * 0.4);
       if (stone) {
@@ -254,8 +262,8 @@ export class Debris {
     }
     if (blocks.length) this.solids.add(`debris:${cx},${cy}`, (x0 + CELL / 2) * m, (y0 + CELL / 2) * m, blocks);
     return {
-      meshes: [...placed].map(([id, { matrices, tints }]) => {
-        const mesh = new THREE.InstancedMesh(kindOf(id).shape, this.material, matrices.length);
+      meshes: [...placed.values()].map(({ id, bare, matrices, tints }) => {
+        const mesh = new THREE.InstancedMesh(kindOf(id).shape, bare ? this.desertMaterial : this.material, matrices.length);
         matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tints[i]); });
         mesh.name = id;
         mesh.position.set(x0 * m, 0, y0 * m);

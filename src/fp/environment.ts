@@ -68,6 +68,15 @@ export const roadMapUniforms = {
   uRoadMap: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() as THREE.Texture },
   uRoadArea: { value: new THREE.Vector4(0, 0, 1, 1e9) },
 };
+// Snow lying in winter (snowfall.ts): 1 when it is, 0 when not. The ground
+// takes it all over, but for steep rock and wherever its `snowless` attribute
+// says; a geometry without one takes it everywhere.
+export const snowUniform = { value: 0 };
+const SNOW = 'vec3(0.70, 0.73, 0.77)';
+// How snow settles on a model: on faces whose upward tilt (1 for level) is
+// past `from`, fully by `full`, and hiding at most `most` of what's under it.
+export interface SnowCap { from: number; full: number; most: number }
+
 const glslColor = (hex: string) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
 // Passes world position and world normal to the fragment shader. The normal is
@@ -124,8 +133,10 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
 // lifted: for trees, whose instances carry a `lift`, metres of extra bare
 // trunk; everything above the model's base is raised by it, and the trunk
 // (vertices with `bark` 1) thickened by `thicken` for each metre.
-export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0): THREE.Material {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
+// rounded uses the shape's own normals instead of each facet's (trees.ts).
+// snow is how snow settles on it in winter; without it, it never does.
+export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0, rounded = false, snow: SnowCap | null = null): THREE.Material {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !rounded, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
     if (lifted) {
@@ -143,10 +154,30 @@ transformed.y += lift * step(0.0, position.y);`);
         .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uNight;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vGlow * mix(0.3, 0.75, uNight);');
     }
+    // Snow keeps off what's under a roof (shelter.ts) and what shines, and trees change with it (modelBuilder.ts `SEASON`).
+    if (snow && isLandmark) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uSnow; attribute float season, sheltered; varying float vOpen; varying vec2 vTree;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vOpen = (1.0 - sheltered) * step(glow, 0.01) * step(season, 3.5);
+vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in trees.ts, not by its facets
+if (abs(season - (uSnow > 0.5 ? 1.0 : 2.0)) < 0.5) transformed = vec3(0.0); // drawn to a point: not there`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOpen; varying vec2 vTree;');
+    }
+    if (snow) {
+      shader.uniforms.uSnow = snowUniform;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSnow;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          float snowed = uSnow * ${isLandmark ? 'vOpen * ' : ''}${snow.most.toFixed(3)} * smoothstep(${snow.from.toFixed(3)}, ${snow.full.toFixed(3)}, dot(normal, viewMatrix[1].xyz));
+          ${isLandmark ? 'snowed = mix(snowed, uSnow * 0.9 * smoothstep(0.25, 0.75, vTree.y), vTree.x);' : ''}
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);`);
+    }
+    // Snow is lit as the ground's is, or in shade it would shine out from it.
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
-      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${skylight.toFixed(2)};`);
+      `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${snow ? `mix(${skylight.toFixed(2)}, 1.0, snowed)` : skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}-${rounded}-${snow ? `${snow.from}-${snow.full}-${snow.most}` : ''}`;
   return mat;
 }
 
@@ -277,10 +308,13 @@ export function createGroundMaterial(): THREE.Material {
     addWorldVaryings(shader, TEXTURE_NOISE_GLSL);
     addHorizonFog(shader);
     shader.uniforms.uNoise = { value: noiseTexture };
-    Object.assign(shader.uniforms, roadMapUniforms);
+    Object.assign(shader.uniforms, roadMapUniforms, { uSnow: snowUniform });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float snowless; varying float vSnowless;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSnowless = snowless;');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `
-      uniform sampler2D uRoadMap; uniform vec4 uRoadArea;
+      uniform sampler2D uRoadMap; uniform vec4 uRoadArea; uniform float uSnow; varying float vSnowless;
       // Scattered pebbles, about one to a square of the grid at most: x is how
       // much of one is here, y its shade, z how near its edge.
       vec3 pebbles(vec2 p, float share) {
@@ -321,6 +355,11 @@ export function createGroundMaterial(): THREE.Material {
       float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
       float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
+      // Under a roof (4, from village.ts), what grass there was has died back.
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor('#75654c')}, uSnow * smoothstep(1.02, 1.3, vSnowless) * 0.8);
+      // Snow lying in winter, ragged where it gives out.
+      float snowed = uSnow * (1.0 - rock) * smoothstep(0.75, 0.45, vSnowless + (vnoise(vWPos.xz * 0.7) - 0.5) * 0.4 * step(0.001, vSnowless));
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);
       // The old roads, beyond where their own meshes are drawn, fading out
       // towards the edge of the circle painted.
       vec2 roadUV = (vWPos.xz - uRoadArea.xy) / uRoadArea.z;
@@ -328,16 +367,18 @@ export function createGroundMaterial(): THREE.Material {
       float roadShows = road.r * smoothstep(uRoadArea.w, uRoadArea.w * 1.1, distance(vWPos.xz, cameraPosition.xz))
         * smoothstep(1.0, 0.85, 2.0 * length(roadUV - 0.5));
       // Paler than the bed close to, as worn tracks look from afar.
-      diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslColor('#a69c84')}, ${glslColor('#99958a')}, road.g * 0.7), roadShows * 0.9);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslColor('#a69c84')}, ${glslColor('#99958a')}, road.g * 0.7), roadShows * mix(0.9, 0.35, snowed));
       // Brightness detail at several scales; the finest fade out before they shimmer.
       float detail = (vnoise(vWPos.xz * 0.02) - 0.5) * 0.30 + (grain(vWPos.xz * 0.2) - 0.5) * 0.35;
       detail += (grain(vWPos.xz * 1.7) - 0.5) * 0.45 * resolved(vWPos.xz * 3.6);
       detail += (grain(vWPos.xz * 11.0) - 0.5) * 0.6 * resolved(vWPos.xz * 24.0);
-      diffuseColor.rgb *= 1.0 + detail;`);
+      diffuseColor.rgb *= 1.0 + detail * mix(1.0, 0.4, snowed);`);
   };
   return mat;
 }
 
+// Water, and in winter the ice on it, where `ice` (snowfall.ts `iceAt`) is over 0;
+// without that, it never freezes.
 export function createWaterMaterial(): THREE.Material {
   const mat = new THREE.MeshPhongMaterial({
     color: '#1d4f6e', specular: '#8899aa', shininess: 120, transparent: true, opacity: 0.86,
@@ -345,11 +386,12 @@ export function createWaterMaterial(): THREE.Material {
   mat.onBeforeCompile = shader => {
     addWorldVaryings(shader);
     addHorizonFog(shader);
+    shader.uniforms.uSnow = snowUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvFlow = flow;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow; attribute float ice; varying float vIce;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFlow = flow; vIce = ice;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec4 uCurrent; varying vec3 vFlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uSnow; uniform vec4 uCurrent; varying vec3 vFlow; varying float vIce;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 q = vWPos.xz * 0.6; float e = 0.15;
         // A river carries its ripples downstream. Each of two layers drifts
@@ -375,12 +417,34 @@ export function createWaterMaterial(): THREE.Material {
         float foam = rough * smoothstep(0.72, 0.9, churn) * resolved(sa);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.86), foam * 0.6);
         diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);
+        // Ice, bare and dark in patches where the wind has swept it, with pale
+        // cracks across it, and snow drifted over the rest.
+        float frozen = uSnow * smoothstep(0.0, 0.015, vIce), drifted = 0.0;
+        if (frozen > 0.0) {
+          vec2 at = vWPos.xz;
+          float lie = vnoise(at * 0.035 + 11.0) * 0.6 + vnoise(at * vec2(0.09, 0.2) + 5.0) * 0.28 + vnoise(at * vec2(0.5, 1.1)) * 0.12;
+          drifted = smoothstep(0.42, 0.56, lie) * 0.92;
+          // It's cracked into plates some 9 m across: how near the edge between the two nearest middles.
+          vec2 bent = at / 9.0 + 0.12 * vec2(vnoise(at * 0.5), vnoise(at * 0.5 + 40.0)), first = vec2(9.0), second = vec2(9.0);
+          for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+            vec2 cell = floor(bent) + vec2(float(i), float(j)), to = cell + vec2(hash21(cell), hash21(cell + 57.3)) - bent;
+            if (dot(to, to) < dot(first, first)) { second = first; first = to; } else if (dot(to, to) < dot(second, second)) second = to;
+          }
+          float crack = 1.0 - smoothstep(0.002, 0.012, dot(0.5 * (first + second), normalize(second - first)));
+          crack *= smoothstep(0.3, 0.55, vnoise(at * 0.13 + 70.0)); // closed up here and there
+          vec3 sheet = mix(vec3(0.17, 0.27, 0.33), vec3(0.34, 0.45, 0.50), vnoise(at * 0.07 + 30.0));
+          sheet = mix(sheet, vec3(0.62, 0.70, 0.74), crack * 0.6 * resolved(at * 1.2));
+          sheet = mix(sheet, ${SNOW}, drifted) * (1.0 + (vnoise(at * 1.9) - 0.5) * 0.12 * resolved(at * 1.9));
+          diffuseColor = mix(diffuseColor, vec4(sheet, 1.0), frozen);
+          wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), frozen));
+        }
         normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
         vec3 toEye = normalize(cameraPosition - vWPos);
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, wN), 0.0), 5.0);
         vec3 refl = reflect(-toEye, wN);
         fresnel *= 0.75; // rough water never mirrors fully, even edge-on
+        fresnel *= mix(1.0, 0.45 * (1.0 - drifted), frozen); // nor does ice, and snow not at all
         outgoingLight = mix(outgoingLight, skyAt(normalize(vec3(refl.x, max(refl.y, 0.0), refl.z))), fresnel); // the sunset in the water
         diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel);
         #include <opaque_fragment>`);

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { createModelObject } from './landmarkModels';
 import { Builder, type Point } from './modelBuilder';
 import type { Person } from './peopleModels';
-import { treeShape, type SpeciesId } from './trees';
+import { drawTree, type SpeciesId } from './trees';
 import { Village, type Who } from './village';
 import { beam } from './homeShapes';
 
@@ -36,7 +36,7 @@ export abstract class Woodland extends Village {
   protected tree(b: Builder, kind: SpeciesId, x: number, z: number, s: number, lift = 0) {
     const [r, bark] = TRUNKS[kind];
     b.posed([x, 0, z], [0, x * 3 + z, 0], () => {
-      b.posed([0, lift - 0.1, 0], [0, 0, 0], () => b.addColored(treeShape(kind).scale(s, s, s)));
+      b.posed([0, lift - 0.1, 0], [0, 0, 0], () => drawTree(b, kind, s));
       if (lift) b.add(new THREE.CylinderGeometry(r * s, r * s * 1.25, lift + 0.6, 5).translate(0, lift / 2 - 0.3, 0), bark, 0.04);
     });
     b.solid.push({ x, z, w: 0.9 * s, d: 0.9 * s, y0: -1, y1: 5 });

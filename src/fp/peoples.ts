@@ -42,8 +42,11 @@ export const NATION_IDS = Object.keys(NATIONS) as NationId[];
 export const SKINS = ['#f0cfb0', '#dfb48e', '#c6946a', '#a87349', '#80532f', '#573823'];
 export const HAIRS = ['#1d1815', '#33241a', '#573820', '#8a5a2c', '#b98d4e', '#97928a'];
 
-// Those you'd go to see, told by what they wear or carry.
-export type Role = 'chief' | 'trader' | 'hunter' | 'keeper';
+// Those you'd go to see, told by what they wear or carry. An elder heads a
+// homestead, as a chief does a village.
+export type Role = 'chief' | 'elder' | 'trader' | 'hunter' | 'keeper';
+// Whether someone heads where they live: takes gifts, and offers a guest a bed.
+export const isHead = (role?: Role) => role === 'chief' || role === 'elder';
 
 // What one person looks like. dye picks among their nation's colours, and style
 // (0 to 1) among the ways it dresses its head and face, where it has more than

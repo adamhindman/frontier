@@ -7,6 +7,7 @@ import { type Biome } from '../biomes';
 import { createNoise2D } from 'simplex-noise';
 import { type Terrain, type TerrainSample, METRES_PER_TILE } from './terrain';
 import { createModelMaterial } from './environment';
+import { SEASON, type Builder } from './modelBuilder';
 
 const CELL = 16;         // tiles
 const RADIUS = 7;        // cells in each direction
@@ -26,22 +27,104 @@ function tinted(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   return geo;
 }
 
+// From 0 to 1, by a vertex's place and a key. By place, so that the copies of
+// one corner that toNonIndexed() makes, or that a shape already has, move as one.
+function wobble(x: number, y: number, z: number, key: number): number {
+  const s = Math.sin(Math.round(x * 1000) * 0.1271 + Math.round(y * 1000) * 0.3117 + Math.round(z * 1000) * 0.0747 + key * 19.31) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+// Each mass of foliage keeps its middle and half-sizes, so it can be shaded as
+// one rounded mass instead of facet by facet.
+function mass(geo: THREE.BufferGeometry, centre: THREE.Vector3, radii: THREE.Vector3): THREE.BufferGeometry {
+  geo.userData.centre = centre;
+  geo.userData.radii = radii;
+  return geo;
+}
+
+// How each tree is shaded. Normals are a blend of the facet's own, the mass's
+// as though it were round, and the whole crown's, so light rolls over a crown
+// and still shows its tiers. Foliage darkens towards the bottom of each mass,
+// into the crown and on its underside, so the masses read as layered leaves.
+const ROUNDING = { facet: 0.25, mass: 0.45, crown: 0.3 };
+const SHADE = { low: 0.68, up: 0.34, out: 0.16, high: 0.1, under: 0.55 };
+
 // The trunk comes first, and how many of the vertices are its is kept, so the
 // shader can thicken it.
 const merged = (...parts: THREE.BufferGeometry[]) => {
   const flat = parts.map(g => {
     const f = g.index ? g.toNonIndexed() : g;
+    f.userData = g.userData;
     f.deleteAttribute('uv');
+    f.deleteAttribute('normal');
+    f.computeVertexNormals(); // unindexed, so each facet's own
     return f;
   });
+  const crown = new THREE.Box3();
+  for (const f of flat) if (f.userData.centre) { f.computeBoundingBox(); crown.union(f.boundingBox!); }
+  const centre = crown.getCenter(new THREE.Vector3()), radii = crown.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), d = new THREE.Vector3(), whole = new THREE.Vector3();
+  for (const f of flat) {
+    const { centre: middle, radii: half } = f.userData as { centre?: THREE.Vector3; radii: THREE.Vector3 };
+    if (!middle) continue;
+    const pos = f.getAttribute('position'), nor = f.getAttribute('normal'), col = f.getAttribute('color');
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      n.fromBufferAttribute(nor, i);
+      d.copy(p).sub(middle).divide(half);
+      const under = n.y < -0.6; // the flat underside of a tier
+      const up = THREE.MathUtils.clamp((d.y + 1) / 2, 0, 1);
+      const out = Math.min(1, Math.hypot(p.x, p.z) / Math.max(radii.x, radii.z));
+      const high = THREE.MathUtils.clamp((p.y - crown.min.y) / (2 * radii.y), 0, 1);
+      const k = (SHADE.low + SHADE.up * up + SHADE.out * out + SHADE.high * high) * (under ? SHADE.under : 1);
+      col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k);
+      if (under) continue;
+      whole.copy(p).sub(centre).divide(radii).divide(radii).normalize();
+      d.divide(half).normalize();
+      n.multiplyScalar(ROUNDING.facet).addScaledVector(d, ROUNDING.mass).addScaledVector(whole, ROUNDING.crown).normalize();
+      nor.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
   const geo = mergeGeometries(flat)!;
   geo.userData.bark = flat[0].getAttribute('position').count;
   return geo;
 };
 const trunk = (h: number, r: number, hex: string) => tinted(new THREE.CylinderGeometry(r * 0.55, r, h + 0.6, 5).translate(0, h / 2 - 0.3, 0), hex);
-const cone = (y: number, r: number, h: number, hex: string) => tinted(new THREE.ConeGeometry(r, h, 7).translate(0, y, 0), hex);
-const clump = (x: number, y: number, z: number, r: number, h: number, hex: string, detail = 0) =>
-  tinted(new THREE.IcosahedronGeometry(1, detail).rotateY(x * 3 + y).scale(r, h, r).translate(x, y, z), hex);
+
+// A tier of a conifer. Its rim is ragged, some branch tips out further and
+// drooping lower than others, and each tier is turned, tilted and set a little
+// off the one below, as a tree grows.
+const RAGGED = 0.5, DROOP = 0.22, TILT = 0.08, OFFSET = 0.07;
+function cone(y: number, r: number, h: number, hex: string): THREE.BufferGeometry {
+  const key = y * 7.3 + r * 3.1;
+  const g = new THREE.ConeGeometry(r, h, 7), pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), py = pos.getY(i), z = pos.getZ(i);
+    const w = wobble(x, py, z, key);
+    if (py > 0) { // the tip, a little off true
+      pos.setXYZ(i, x + (w - 0.5) * 0.16 * r, py, z + (wobble(z, py, x, key) - 0.5) * 0.16 * r);
+    } else if (Math.hypot(x, z) > r * 0.5) { // the rim; its middle under the tier stays
+      const reach = 1 + (w - 0.5) * RAGGED;
+      pos.setXYZ(i, x * reach, py - r * DROOP * (0.3 + w), z * reach);
+    }
+  }
+  const turn = wobble(key, 1, 2, 3) * 6.283, tiltX = (wobble(key, 2, 3, 4) - 0.5) * 2 * TILT, tiltZ = (wobble(key, 3, 4, 5) - 0.5) * 2 * TILT;
+  const dx = (wobble(key, 4, 5, 6) - 0.5) * 2 * OFFSET * r, dz = (wobble(key, 5, 6, 7) - 0.5) * 2 * OFFSET * r;
+  g.rotateY(turn).rotateX(tiltX).rotateZ(tiltZ).translate(dx, y, dz);
+  return mass(tinted(g, hex), new THREE.Vector3(dx, y, dz), new THREE.Vector3(r, h / 2, r));
+}
+
+// A clump of leaves: a lumpy ball, never a true one.
+const LUMPY = 0.3;
+function clump(x: number, y: number, z: number, r: number, h: number, hex: string, detail = 0): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail), pos = g.getAttribute('position'), key = x * 5.7 + y * 2.3 + z;
+  for (let i = 0; i < pos.count; i++) {
+    const k = 1 + (wobble(pos.getX(i), pos.getY(i), pos.getZ(i), key) - 0.5) * LUMPY;
+    pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
+  }
+  g.rotateY(x * 3 + y).scale(r, h, r).translate(x, y, z);
+  return mass(tinted(g, hex), new THREE.Vector3(x, y, z), new THREE.Vector3(r, h, r));
+}
 
 // Trunk radius at the base, metres, before each tree's own size.
 const TRUNK: Record<string, number> = { pine: 0.28, spruce: 0.24, oak: 0.42, birch: 0.17, willow: 0.45 };
@@ -88,6 +171,77 @@ const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {
   willow: merged(trunk(2.6, 0.45, '#5a5040'), clump(0, 3.9, 0, 3, 2.2, '#7d8f4e')),
 };
 const SPECIES_IDS = Object.keys(SPECIES) as SpeciesId[];
+
+// ── Bare in winter: the broadleaved trees once snow lies. ──
+
+// A bare branch from one point to another, three-sided, tapering from radius r0 to r1.
+function stick(from: THREE.Vector3, to: THREE.Vector3, r0: number, r1: number, hex: string): THREE.BufferGeometry {
+  const way = to.clone().sub(from), long = way.length();
+  const g = r1 > 0 ? new THREE.CylinderGeometry(r1, r0, long, 3, 1, true) : new THREE.ConeGeometry(r0, long, 3, 1, true);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()));
+  return tinted(g.translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2), hex);
+}
+
+// A trunk that goes on up through its branches to a thin tip. It's as thick as `trunk` as far as `h`.
+function leader(h: number, top: number, r: number, hex: string): THREE.BufferGeometry {
+  const RINGS = 3, g = new THREE.CylinderGeometry(1, 1, 1, 5, RINGS, true), pos = g.getAttribute('position');
+  const rings = [[-0.6, r], [h, r * 0.55], [h + (top - h) * 0.55, r * 0.3], [top, r * 0.05]];
+  for (let i = 0; i < pos.count; i++) {
+    const [y, wide] = rings[Math.round((pos.getY(i) + 0.5) * RINGS)], bend = y > h ? (y - h) * 0.07 : 0;
+    pos.setXYZ(i, pos.getX(i) * wide + bend, y, pos.getZ(i) * wide - bend * 0.6);
+  }
+  return tinted(g, hex);
+}
+
+interface Boughs {
+  from: number; top: number;   // metres up the trunk that the lowest and the highest leave it
+  count: number; long: number; // how many, and how far each reaches out
+  rise: number;                // how far each climbs, for each metre out
+  r: number;                   // radius at the trunk
+  twigs: number;               // to each bough
+  hang: number;                // how far twigs climb, or hang if below 0, for each metre along
+  hex: string;
+}
+function boughs({ from, top, count, long, rise, r, twigs, hang, hex }: Boughs, seed: number): THREE.BufferGeometry[] {
+  const out: THREE.BufferGeometry[] = [];
+  let n = 0;
+  const luck = () => wobble(++n, seed, 3, 7);
+  for (let i = 0; i < count; i++) {
+    const up = count > 1 ? i / (count - 1) : 0, a = i * 2.4 + luck() * 0.7, reach = long * (1 - 0.45 * up) * (0.85 + luck() * 0.3);
+    const root = new THREE.Vector3(0, from + (top - from) * up, 0);
+    const way = new THREE.Vector3(Math.cos(a), rise * (0.8 + 0.7 * up), Math.sin(a)), end = root.clone().addScaledVector(way, reach);
+    out.push(stick(root, end, r * (1 - 0.35 * up), r * 0.3, hex));
+    for (let k = 0; k < twigs; k++) {
+      const start = root.clone().lerp(end, 0.35 + 0.65 * (k + 1) / twigs), side = a + (k % 2 ? 1 : -1) * (0.35 + luck() * 0.6), far = reach * (0.35 + luck() * 0.25);
+      const tip = start.clone().add(new THREE.Vector3(Math.cos(side) * far * (hang < 0 ? 0.35 : 0.8), far * hang * (0.7 + luck() * 0.6), Math.sin(side) * far * (hang < 0 ? 0.35 : 0.8)));
+      out.push(stick(start, tip, r * 0.4, 0, hex));
+    }
+  }
+  return out;
+}
+const OAK: Boughs = { from: 2.7, top: 5.6, count: 7, long: 2.4, rise: 0.55, r: 0.17, twigs: 3, hang: 0.6, hex: '#54432f' };
+const BIRCH: Boughs = { from: 2.8, top: 7.4, count: 8, long: 1.25, rise: 1.1, r: 0.06, twigs: 2, hang: 0.7, hex: '#8d8378' };
+const WILLOW: Boughs = { from: 2.2, top: 4, count: 7, long: 1.9, rise: 0.75, r: 0.15, twigs: 4, hang: -1.5, hex: '#5a5040' };
+// Fewer, stouter branches for far off, so that a wood still has some body.
+const afar = (b: Boughs): Boughs => ({ ...b, count: 4, r: b.r * 1.5, twigs: 1 });
+const BARE: Partial<Record<SpeciesId, THREE.BufferGeometry>> = {
+  oak: merged(leader(3.4, 7.4, 0.42, '#5f4a35'), ...boughs(OAK, 1)),
+  birch: merged(leader(4.6, 9, 0.17, '#d6d2c6'), ...boughs(BIRCH, 2)),
+  willow: merged(leader(2.6, 6, 0.45, '#5a5040'), ...boughs(WILLOW, 3)),
+};
+const FAR_BARE: typeof BARE = {
+  oak: merged(leader(3.4, 7.4, 0.42, '#5f4a35'), ...boughs(afar(OAK), 1)),
+  birch: merged(leader(4.6, 9, 0.17, '#d6d2c6'), ...boughs(afar(BIRCH), 2)),
+  willow: merged(leader(2.6, 6, 0.45, '#5a5040'), ...boughs(afar(WILLOW), 3)),
+};
+
+// Draws a tree `size` times its usual size into a model whose material takes
+// snow (village.ts), bare while snow lies if it's broadleaved.
+export function drawTree(b: Builder, species: SpeciesId, size: number) {
+  const bare = BARE[species], sized = (g: THREE.BufferGeometry) => g.clone().scale(size, size, size);
+  b.during(bare ? SEASON.leafy : SEASON.always, () => b.addColored(sized(SPECIES[species])));
+  if (bare) b.during(SEASON.bare, () => b.addColored(sized(bare)));
+}
 
 /** Adjustable in the tuning panel; trees must be rebuilt after a change. */
 export const treeTuning = {
@@ -202,7 +356,26 @@ interface Cell {
 export class Trees {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
-  private material = createModelMaterial(1, false, true, THICKEN);
+  private material = createModelMaterial(1, false, true, THICKEN, true, { from: 0.25, full: 0.75, most: 0.9 });
+  private bare = false;
+
+  // Whether the broadleaved trees are bare. Changes those already grown at once.
+  setBare(bare: boolean) {
+    if (bare === this.bare) return;
+    this.bare = bare;
+    for (const cell of this.cells.values()) for (const [meshes, far] of [[cell.near, false], [cell.far, true]] as const) for (const mesh of meshes) {
+      const species = mesh.name as SpeciesId;
+      if (!BARE[species]) continue;
+      const old = mesh.geometry;
+      mesh.geometry = lifted(this.shapeOf(species, far), [...old.getAttribute('lift').array]);
+      mesh.boundingSphere = null; // worked out again when next drawn
+      old.dispose();
+    }
+  }
+
+  private shapeOf(species: SpeciesId, far: boolean): THREE.BufferGeometry {
+    return (this.bare && (far ? FAR_BARE : BARE)[species]) || (far ? FAR_SPECIES : SPECIES)[species];
+  }
 
   // scale is the parent group's scale, undone per instance so trees keep their
   // real-world size whatever the terrain scale is.
@@ -332,13 +505,14 @@ export class Trees {
           .multiply(new THREE.Matrix4().makeScale(size, size * (0.85 + c * 0.3), size)),
       });
     }
-    const meshes = (shapes: Record<SpeciesId, THREE.BufferGeometry>) => [...stands].map(([species, trees]) => {
-      const mesh = new THREE.InstancedMesh(lifted(shapes[species], trees.map(t => t.lift)), this.material, trees.length);
+    const meshes = (far: boolean) => [...stands].map(([species, trees]) => {
+      const mesh = new THREE.InstancedMesh(lifted(this.shapeOf(species, far), trees.map(t => t.lift)), this.material, trees.length);
+      mesh.name = species;
       trees.forEach(({ matrix, shade }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, shade); });
       mesh.position.set(cx * CELL, 0, cy * CELL);
       this.group.add(mesh);
       return mesh;
     });
-    return { near: meshes(SPECIES), far: meshes(FAR_SPECIES), trunks };
+    return { near: meshes(false), far: meshes(true), trunks };
   }
 }

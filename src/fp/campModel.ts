@@ -1,11 +1,12 @@
 // Your camp: a bedroll spread on the ground, your pack set down by it, and
-// something to sit on. The fire is in campfires.ts. Visuals, and picking the
+// something to sit on. The fur bedroll is in furBedroll.ts, the fire in campfires.ts. Visuals, and picking the
 // bed and seat; campSite.ts chooses where they go.
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Builder } from './modelBuilder';
 import { spotOn } from './campSite';
+import { buildFurBedroll } from './furBedroll';
 import type { Camp } from './expedition';
 
 const soft = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 3, r);
@@ -21,6 +22,8 @@ const BEDROLL = (() => {
   b.add(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 14).rotateZ(Math.PI / 2).scale(1, 0.75, 1.15).translate(0, 0.16, -0.78), COAT, 0.05); // a rolled coat for a pillow
   return b.build().geometry;
 })();
+
+const FUR_BEDROLL = buildFurBedroll();
 
 // Standing, its front towards +z.
 const PACK = (() => {
@@ -93,10 +96,12 @@ export class CampModel {
     return distance > ray.far ? null : { what: onSeat < onBed ? 'seat' : 'bed', distance };
   }
 
-  // height is the ground's, in metres at a spot in metres.
-  update(camp: Camp | null, metresPerTile: number, height: (x: number, z: number) => number) {
+  // height is the ground's, in metres at a spot in metres. fur: your bedroll is
+  // the fur one.
+  update(camp: Camp | null, metresPerTile: number, height: (x: number, z: number) => number, fur: boolean) {
     this.group.visible = camp !== null;
     if (!camp) return;
+    this.bed.geometry = fur ? FUR_BEDROLL : BEDROLL;
     this.bed.visible = camp.made; // the pack goes down first; the bed is spread last
     const x = camp.x * metresPerTile, z = camp.y * metresPerTile;
     const lie = (across: number, along: number) => { const p = spotOn(x, z, camp.heading, across, along); return new THREE.Vector3(p.x, height(p.x, p.z), p.z); };

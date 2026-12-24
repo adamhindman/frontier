@@ -8,6 +8,7 @@ export const ITEMS = {
   meat: { name: 'Meat', note: 'Raw, from what you’ve hunted.' },
   cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire.' },
   pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up. Sit down in camp to make something of them.' },
+  grizzlyPelt: { name: 'Grizzly pelt', note: 'The whole hide of a grizzly, claws and all. Heavy, thick, and not easily come by.' },
   hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.', worn: true },
   boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.', worn: true },
   trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },
@@ -19,7 +20,7 @@ export type Item = keyof typeof ITEMS;
 const isWorn = (item: Item) => 'worn' in ITEMS[item];
 
 export type InventorySave = Partial<Record<Item, number>>;
-export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 999 /* plenty, for now */, cooked: 6 };
+export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 30, cooked: 6 };
 
 export class Inventory {
   private counts: InventorySave;

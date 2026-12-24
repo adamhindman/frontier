@@ -4,15 +4,17 @@
 import * as THREE from 'three';
 import { beam, jar } from './homeShapes';
 import type { Item } from './inventory';
-import type { Builder, Point } from './modelBuilder';
+import { SEASON, type Builder, type Point } from './modelBuilder';
 
 const WOOD = '#6f563c', CART = '#75583d', ROPE = '#d8cba6', HAY = ['#c2aa5e', '#b39a50', '#cdb86e'];
 
 // The trader's blanket. The trader sits behind it. What's on it to barter for
 // is drawn on its own (WARES, Village.spread), since it goes as it's bought.
 export function blanket(b: Builder, x: number, z: number, [edge, band]: [string, string]) {
-  for (const [w, d, hex, y] of [[2.6, 1.8, edge, 0.04], [2.2, 1.4, band, 0.055], [2.0, 1.2, edge, 0.07]] as const) b.box(x, y, z, w, 0.02, d, hex, false);
-  for (const [dx, dz, s] of [[-0.8, -0.35, 0.42], [-0.5, -0.4, 0.36]]) jar(b, x + dx, 0.08, z + dz, s, '#c98a5c');
+  b.during(SEASON.swept, () => {
+    for (const [w, d, hex, y] of [[2.6, 1.8, edge, 0.04], [2.2, 1.4, band, 0.055], [2.0, 1.2, edge, 0.07]] as const) b.box(x, y, z, w, 0.02, d, hex, false);
+    for (const [dx, dz, s] of [[-0.8, -0.35, 0.42], [-0.5, -0.4, 0.36]]) jar(b, x + dx, 0.08, z + dz, s, '#c98a5c');
+  });
 }
 
 // One lot on a trader's blanket: `count` of `item`, drawn on a blanket at the

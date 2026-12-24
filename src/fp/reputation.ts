@@ -3,7 +3,10 @@
 // whether you're welcome to eat and sleep among them. There's no meter: it
 // shows in prices, and in how you're treated. No DOM or Three.js.
 
-import type { NationId } from './peoples';
+import { MILES_PER_TILE } from '../playerStats';
+import { bearingOf } from '../ruins';
+import { NATIONS, type NationId } from './peoples';
+import { COMPASS } from './route';
 import { saying } from './tongues';
 import { listed, paying, some, type Part } from './trade';
 import type { Item } from './inventory';
@@ -18,6 +21,7 @@ export const EARSHOT = 300;   // metres from a settlement's edge within which a 
 export const NEAR_MISS = 1.5; // metres from someone a ball must pass within to frighten them
 export const GIFT_WORTH = 2;  // in pelts (trade.ts `WORTH`)
 export const GIFT_REGARD = 0.1; // the first gift to a village's chief; each after it there counts half the last
+export const ELDER_GIFT = 0.5;  // what a gift to a homestead's elder counts for, of one to a chief, as homesteads are many
 export const SHUNNED = -0.4;  // below this, traders won't deal with you
 
 // What a trader asks, over what a thing is worth: 1.25 to a stranger, less to a friend, up to twice to an enemy.
@@ -25,13 +29,13 @@ export function markup(regard: number): number {
   return regard >= 0 ? 1.25 - 0.25 * regard : 1.25 - 0.75 * regard;
 }
 
-// The regard a gift to a village's chief wins, when `before` gifts have been given there already.
-export const giftRegard = (before: number) => GIFT_REGARD / 2 ** before;
+// The regard a gift to a village's chief (or with `elder`, a homestead's) wins, when `before` gifts have been given there already.
+export const giftRegard = (before: number, elder = false) => GIFT_REGARD * (elder ? ELDER_GIFT : 1) / 2 ** before;
 
 // What you'd give as a gift from what you can spare, or null if you've nothing worth giving.
 export const gift = (spare: (item: Item) => number): Part[] | null => paying(GIFT_WORTH, spare);
 
-// Whether you're a guest in a village: you've given its chief a gift, and its people don't distrust you (`standing`).
+// Whether you're a guest in a village or homestead: you've given its chief or elder a gift, and its people don't distrust you (`standing`).
 export const isGuest = (gifted: boolean, regard: number) => gifted && regard >= GUESTS - 1e-9;
 const GUESTS = -0.1; // the least regard at which you're taken in: 'A stranger'
 
@@ -91,7 +95,7 @@ export function aloof(chief: Someone, rand: () => number): Done {
   return { lines: [line, 'G offers the chief a gift.'] };
 }
 
-// The chief takes your gift. `before` is how many you've given here already; `shunned`, if they think ill of you.
+// The chief (or a homestead's elder) takes your gift. `before` is how many you've given here already; `shunned`, if they think ill of you.
 export function presented(chief: Someone, give: Part[], before: number, shunned: boolean, rand: () => number): Done {
   const { He, his, him } = pronouns(chief), what = listed(give.map(p => some(p.item, p.count)));
   const them = give.length === 1 && give[0].count === 1 ? 'it' : 'them';
@@ -114,14 +118,51 @@ export function fed(host: Someone, rand: () => number): Done {
   return { lines: [line] };
 }
 
-// At nightfall the chief offers you a place to sleep.
+// At nightfall the chief (or a homestead's elder) offers you a place to sleep.
 export function bedOffered(chief: Someone, rand: () => number): Done {
   const { He, his } = pronouns(chief), said = says(chief, ['Night is coming. Sleep here with us tonight.', 'Stay. It is cold out there in the dark.', 'You will sleep here tonight, friend.'], rand);
   const line = pick([
     `${He} glances at the darkening sky, lays ${his} cheek on ${his} folded hands, and points at you: “${said}”`,
-    `${He} mimes pulling a blanket up to ${his} chin, then sweeps a hand about the village: “${said}”`,
+    `${He} mimes pulling a blanket up to ${his} chin, then sweeps a hand about the place: “${said}”`,
   ], rand);
   return { lines: [line, `Click ${pronouns(chief).him} again to stay the night.`] };
+}
+
+// ── The way to a village ─────────────────────────────────────────────────────
+
+// A homestead's elder who's had a gift from you, if their people think well of
+// you, tells you the way to the nearest village of their own (or, if there's
+// none they know of, of anyone's): in words, of
+// which you may follow little, and by pointing and counting days on their fingers.
+export const MILES_PER_DAY = 10;
+export const KNOWN_DAYS = 5; // the furthest an elder knows of a village, in days
+
+// How an elder puts `tiles`: half a day, or so many whole days, or null if it's past what they know.
+export function daysOff(tiles: number): number | null {
+  const days = tiles * MILES_PER_TILE / MILES_PER_DAY;
+  if (days >= KNOWN_DAYS + 0.5) return null;
+  return days < 0.75 ? 0.5 : Math.round(days);
+}
+
+// Whether an elder will tell you the way: you've given them a gift, and their people think well of you.
+export const tellsTheWay = (gifted: boolean, regard: number) => gifted && regard > 0;
+
+const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five'];
+const FINGERS = ['', 'one finger', 'two fingers', 'three fingers', 'four fingers', 'all five fingers of one hand'];
+
+// The way from a homestead to the nearest village, `dx` and `dy` tiles off, of `nation` (the elder's own, if not given), or none in reach.
+export function theWay(elder: Someone, to: { dx: number; dy: number; nation?: NationId } | null, rand: () => number): Done {
+  const { He, he, his } = pronouns(elder), { name } = NATIONS[to?.nation ?? elder.nation];
+  const days = to && daysOff(Math.hypot(to.dx, to.dy));
+  if (!to || days === null) {
+    const said = says(elder, ['There are no more of us near here.', 'Our people are far from here. Many days.'], rand);
+    return { lines: [`${He} shakes ${his} head slowly, and waves a hand at the far country all round: “${said}”`] };
+  }
+  const way = COMPASS[Math.round(bearingOf(to.dx, to.dy) / 45) % 8];
+  const spoken = `${days === 0.5 ? 'Half a day' : `${COUNT[days]} day${days > 1 ? 's' : ''}`} ${way} of here. Many ${name} live there.`;
+  const count = days === 0.5 ? 'one finger, bent halfway down' : FINGERS[days];
+  const many = pick([`sweeps ${his} hand wide, as if over a great crowd of ${name}`, `opens and closes both hands again and again, as if counting more ${name} than ${he} could`], rand);
+  return { lines: [`${He} points ${way}, holds up ${count}, then ${many}: “${says(elder, [spoken], rand)}”`] };
 }
 
 // The trader won't deal with someone their people think ill of.

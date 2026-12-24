@@ -3,13 +3,13 @@
 // hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
 // above centres on), t (seconds to let pass first), and
 // seed=1, 2, 3… for which village of the nation, where they differ, and
-// river (for the Lethmari) for one laid out along a river.
+// river (for the Lethmari) for one laid out along a river, and snow=1 for winter.
 
 import * as THREE from 'three';
 import { AurenniVillage } from './aurenniVillage';
 import { GATE_LONG, within } from './brennoiPlan';
 import { BrennoiVillage } from './brennoiVillage';
-import { Environment, createGroundMaterial, createModelMaterial } from './environment';
+import { Environment, createGroundMaterial, createModelMaterial, snowUniform } from './environment';
 import { HarganVillage } from './harganVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead, type Families } from './homesteads';
 import { LethmariVillage } from './lethmariVillage';
@@ -34,6 +34,7 @@ const meadow = new THREE.Mesh(land, createGroundMaterial()); // places on the wa
 scene.add(meadow);
 // Each is built the first time you go there. `start` is where you come in.
 const material = createModelMaterial(2.2, true);
+snowUniform.value = number('snow', 0);
 const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material, String(which)), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },

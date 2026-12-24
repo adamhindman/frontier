@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { AnimalMesh } from './animalModels';
 import { coatFor, PART } from './animalShapes';
 import { POSE_SIZE, advance, motionAt, pose, type Motion } from './animalMotion';
-import { createGroundMaterial } from './environment';
+import { createGroundMaterial, createModelMaterial } from './environment';
 import type { Home } from './homeShapes';
 import { createModelObject } from './landmarkModels';
 import { randomFrom, type KindId } from './landmarks';
@@ -18,13 +18,25 @@ import { Builder, type Model, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { Person } from './peopleModels';
 import { buildPerson } from './peopleShapes';
-import { HAIRS, lookFor, type Look, type NationId, type Role } from './peoples';
+import { HAIRS, isHead, lookFor, type Look, type NationId, type Role } from './peoples';
 import type { Item } from './inventory';
+import { neverSnowed, shelter, type Roof } from './shelter';
 import { Smoke } from './smoke';
 import { WARES, type Ware } from './villageProps';
 import { Solids, turn } from './solids';
 
 export const TURF = '#6f8a45';
+const TRODDEN = 0.72; // how far bare of snow a well-worn path is kept in winter, 0 to 1
+const ROOFED = 1.5;  // metres above the ground that something keeps the snow off it
+
+// For what stands outdoors, which snow lies on in winter, and for paving, which
+// is trodden half clear. People, animals and what they use take none.
+const outdoors = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.95 });
+const paved = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 });
+// Out in the world the turf is drawn over the land with a depth offset (turf()),
+// which from far off would hide the paving, so it's drawn with a stronger one.
+const pavedOver = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 });
+Object.assign(pavedOver, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 });
 
 // Someone who lives here. With a route, they walk round it, stopping for
 // `wait` seconds where it says to.
@@ -66,10 +78,14 @@ export function fromPath(x: number, z: number, path: { x: number; z: number }[],
 }
 
 // Where a village is built out in the world rather than in village.html: the
-// land's height from the village's floor, and its colour, in its own frame.
+// land's height from the village's floor, its colour, and how far it is from
+// holding snow (snowfall.ts), in its own frame.
 // Set `Village.laying` while one is built; it keeps what it was given.
 export interface Lay {
   groundAt(x: number, z: number): number;
+  snowless(x: number, z: number): number;
+  freezes(x: number, z: number): boolean; // whether the water there does, in winter
+  warm: boolean;                          // whether it's in the desert, where no snow lies on anything
   colorAt(x: number, z: number, into: THREE.Color): THREE.Color;
 }
 
@@ -127,8 +143,11 @@ export abstract class Village {
     else while (!job.next().done);
   }
 
-  protected put(model: Model, x: number, z: number, facing: number, mirror = false, y = this.groundAt(x, z), material = this.material) {
-    const o = createModelObject(model, material), flip = mirror ? -1 : 1;
+  protected put(model: Model, x: number, z: number, facing: number, mirror = false, y = this.groundAt(x, z), material = outdoors) {
+    const flip = mirror ? -1 : 1;
+    if (this.lay?.warm) neverSnowed(model.geometry);
+    else this.roofs.push({ x, y, z, facing, flip, ...shelter(model) });
+    const o = createModelObject(model, material);
     o.position.set(x, y, z);
     o.rotation.y = facing;
     o.scale.x = flip;
@@ -139,19 +158,18 @@ export abstract class Village {
     }));
   }
 
-  // For what lies all but flush with the turf, such as paving. Out in the world
-  // the turf is drawn over the land with a depth offset (turf()), which from
-  // far off would hide it, so it's drawn with a stronger one.
-  private flat: THREE.Material | null = null;
-  protected flatMaterial(): THREE.Material {
-    if (!this.lay) return this.material;
-    if (!this.flat) {
-      const m = this.material.clone();
-      Object.assign(m, { onBeforeCompile: this.material.onBeforeCompile, customProgramCacheKey: this.material.customProgramCacheKey, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 });
-      this.flat = m;
-    }
-    return this.flat;
+  // What's been put down, for whether there's a roof over a spot.
+  private roofs: (Roof & { x: number; y: number; z: number; facing: number; flip: number })[] = [];
+  private roofed(x: number, y: number, z: number): boolean {
+    return this.roofs.some(r => {
+      if (Math.hypot(x - r.x, z - r.z) > r.reach) return false;
+      const [ox, oz] = turn(x - r.x, z - r.z, -r.facing);
+      return r.y + r.top(ox * r.flip, oz) > y + ROOFED;
+    });
   }
+
+  // For what lies all but flush with the turf, such as paving.
+  protected flatMaterial(): THREE.Material { return this.lay ? pavedOver : paved; }
 
   protected house(home: Home, x: number, z: number, facing: number, mirror = false) {
     const y = home.water ? 0 : this.groundAt(x, z); // the water's surface is always at 0
@@ -188,15 +206,19 @@ export abstract class Village {
   // Lays turf's ground over the land and colours it, a few thousand points at a time.
   private *laid(g: THREE.BufferGeometry, y: number, worn?: (x: number, z: number) => number, at?: { x: number; z: number; facing: number }) {
     const points = g.getAttribute('position'), colors = new Float32Array(points.count * 3), c = new THREE.Color(), grass = new THREE.Color(TURF), earth = new THREE.Color('#8a7350');
+    const bare = new Float32Array(points.count); // of snow, in winter: paths are trodden half clear of it
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.setAttribute('snowless', new THREE.BufferAttribute(bare, 1));
     for (let i = 0; i < points.count; i++) {
-      const x = points.getX(i), z = points.getZ(i);
+      const x = points.getX(i), z = points.getZ(i), trodden = worn?.(x, z) ?? 0;
+      bare[i] = trodden * TRODDEN;
       if (this.lay) {
         const [ox, oz] = at ? turn(x, z, at.facing) : [x, z], vx = (at?.x ?? 0) + ox, vz = (at?.z ?? 0) + oz;
         points.setY(i, y + this.lay.groundAt(vx, vz));
         this.lay.colorAt(vx, vz, grass);
+        bare[i] = this.roofed(vx, points.getY(i), vz) ? 4 : Math.max(bare[i], this.lay.snowless(vx, vz)); // so far over 1 that its edge is sharp
       }
-      c.copy(grass).lerp(earth, worn?.(x, z) ?? 0).toArray(colors, i * 3);
+      c.copy(grass).lerp(earth, trodden).toArray(colors, i * 3);
       if (i % 3000 === 2999) yield;
     }
     if (this.lay) g.computeVertexNormals();
@@ -217,6 +239,7 @@ export abstract class Village {
   private look({ woman = false, as, child = false, dye, holds }: Who): Look {
     const look = lookFor(this.nation, woman, this.rand);
     if (child) { look.height = 0.64 + this.rand() * 0.1; look.breadth = 1.12; look.child = true; if (look.hair === HAIRS[5]) look.hair = HAIRS[2]; } // not grey
+    if (as === 'elder') look.hair = HAIRS[5]; // grey
     if (dye !== undefined) look.dye = dye;
     look.role = as;
     look.holds = holds;
@@ -235,7 +258,7 @@ export abstract class Village {
   // Someone sitting on the seat outside a house that was set down with the same arguments.
   protected sitOutside(home: Home, x: number, z: number, facing: number, mirror: boolean, who: Who = {}) {
     const flip = mirror ? -1 : 1, [ox, oz] = turn(home.seat.at[0] * flip, home.seat.at[2], facing);
-    this.add('a householder', x + ox, z + oz, facing + home.seat.facing * flip, 'sit', who);
+    this.add(who.as === 'elder' ? 'the elder' : 'a householder', x + ox, z + oz, facing + home.seat.facing * flip, 'sit', who);
   }
 
   // `size` is a share of full-grown, and `saddle` the colour of its cloth, if it has one.
@@ -350,6 +373,8 @@ export abstract class Village {
   }
 
   get chief(): Villager | undefined { return this.people.find(v => v.person.who.role === 'chief'); }
+  // Whoever takes gifts here and speaks for everyone: a village's chief, or a homestead's elder.
+  get head(): Villager | undefined { return this.people.find(v => isHead(v.person.who.role)); }
 
   // ── Barter ──────────────────────────────────────────────────────────────────
 

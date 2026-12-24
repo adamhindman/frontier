@@ -14,10 +14,10 @@ import { buildHome, type Home } from './homeShapes';
 import { buildHumbleHome } from './humbleHomes';
 import { CHIEF_AT, HUT_AT, RAFT, STREET, lengthOf, planLethmari, stretch, type LethmariPlan } from './lethmariPlan';
 import { ABOARD, BLUE, CORAL, HUNTER_AT, LOADS, OCHRE, PIER_TOP, PLUM, SHORES, TEAL, WORKPLACES, arch, raft, pier, rack, type Drawn } from './lethmariProps';
-import { OLD_STONES } from './masonry';
+import { oldStone } from './masonry';
 import { Builder } from './modelBuilder';
 import type { Act } from './peopleMotion';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 import { fromPath, type Who } from './village';
 import { within, type At, type Spot } from './villagePlan';
 import { Waterside } from './waterside';
@@ -103,12 +103,12 @@ export class LethmariVillage extends Waterside {
       const turned = gate.facing;
       for (let along = 1; along < 26; along += 1.2) for (let x = -2.2; x < 2.2;) {
         const w = b.random(1, 1.7), wander = Math.sin(along * 0.13) * 0.6, p = within(gate, x + w / 2 + wander, along);
-        if (b.random() > 0.12 + along * 0.026 && fromPath(p.x, p.z, road) < 2.6) b.add(new THREE.BoxGeometry(w - 0.05, 0.3, 1.15).rotateY(turned).translate(p.x, this.groundAt(p.x, p.z) - 0.1 + b.random(-0.02, 0.02), p.z), OLD_STONES[Math.floor(b.random(0, 6))], 0.08);
+        if (b.random() > 0.12 + along * 0.026 && fromPath(p.x, p.z, road) < 2.6) b.add(new THREE.BoxGeometry(w - 0.05, 0.3, 1.15).rotateY(turned).translate(p.x, this.groundAt(p.x, p.z) - 0.1 + b.random(-0.02, 0.02), p.z), oldStone(b, [p.x, 0, p.z]), 0.08);
         x += w;
       }
     }
     for (const { x, z, kind, size } of trees) {
-      b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => b.addColored(treeShape(kind).scale(size, size, size)));
+      b.posed([x, this.groundAt(x, z) - 0.1, z], [0, x, 0], () => drawTree(b, kind, size));
       b.solid.push({ x, z, w: 0.9 * size, d: 0.9 * size, y0: this.groundAt(x, z), y1: this.groundAt(x, z) + 4 });
     }
     for (const { x, z, spread } of beds) this.reeds(b, x, z, spread, Math.round(spread * 26));

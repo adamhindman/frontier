@@ -88,6 +88,9 @@ class Precipitation {
     this.object = flakeSize ? new THREE.Points(geo, material) : new THREE.LineSegments(geo, material);
     this.object.frustumCulled = false;
     this.object.renderOrder = 2;
+    // Point sizes are in the pixels actually drawn, whatever the pixel ratio is set to.
+    const drawn = new THREE.Vector2();
+    this.object.onBeforeRender = renderer => { this.viewHeight.value = renderer.getDrawingBufferSize(drawn).y; };
   }
 
   update(dt: number, time: number, camera: THREE.Vector3, moved: THREE.Vector3, amount: number, light: number) {
@@ -98,7 +101,6 @@ class Precipitation {
       this.offset[a] = (((this.offset[a] + this.velocity[a] * dt - moved[a]) % BOX[a]) + BOX[a]) % BOX[a];
     }
     this.uniforms.uTime.value = time;
-    this.viewHeight.value = innerHeight * Math.min(devicePixelRatio, 2);
     this.uniforms.uLight.value = light;
   }
 }

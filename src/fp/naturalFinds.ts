@@ -43,13 +43,13 @@ export class NaturalFinds {
           x = bx; y = by;
         }
       }
-      const found = peakNear(this.terrain, x, y, '');
-      const near = (p: NaturalStop) => found && p.natural === 'peak' && Math.hypot(p.x - found.x, p.y - found.y) < SAME_PEAK;
-      // One the directions use counts however high it is. Others only if
-      // they're snow-capped, really tall, and nothing stands on them.
-      peak = !found ? null
-        : this.known().find(near) ?? this.offRoute.find(near)
-          ?? (this.terrain.biomeOf(this.terrain.sample(found.x, found.y)) === 'snow' ? { ...found, id: `peak:${found.x},${found.y}`, marker: undefined } : null);
+      const found = peakNear(this.terrain, x, y, ''), top = found ?? { x, y };
+      const near = (p: NaturalStop) => p.natural === 'peak' && Math.hypot(p.x - top.x, p.y - top.y) < SAME_PEAK;
+      // One the directions use counts however high it is, even where the climb
+      // ends on a shoulder of it. Others only if they're snow-capped, really
+      // tall, and nothing stands on them.
+      peak = this.known().find(near) ?? (!found ? null : this.offRoute.find(near)
+        ?? (this.terrain.biomeOf(this.terrain.sample(found.x, found.y)) === 'snow' ? { ...found, id: `peak:${found.x},${found.y}`, marker: undefined } : null));
       if (peak?.id.startsWith('peak:') && !this.offRoute.includes(peak)) this.offRoute.push(peak);
       this.peaks.set(key, peak);
     }

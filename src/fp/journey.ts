@@ -163,7 +163,7 @@ export class Journey {
   // whatever is scattered about, and the directions come last.
   private layRoads(): Roads {
     const sites = this.ruins.map((t, i) => ({ id: `ruins_${i}`, x: t.tileX, y: t.tileY, r: GROUND[this.kindOf(`ruins_${i}`)] }));
-    const discs: Disc[] = [...sites, { x: this.capital.tileX, y: this.capital.tileY, r: GROUND.capital }];
+    const discs = this.grounds;
     const scatter = new Scatter(this.terrain, this.seed, this.reserved), MOST = 12;
     return new Roads(this.terrain, this.seed, {
       towns: sites.flatMap(({ id, x, y, r }) => {
@@ -348,6 +348,14 @@ export class Journey {
 
   // Ground other features should keep clear of.
   get reserved(): Tile[] { return [this.start, ...this.ruins, this.capital]; }
+
+  // The ground every ruin covers, known of yet or not, and the capital's.
+  get grounds(): Disc[] {
+    return [
+      ...this.ruins.map((t, i) => ({ x: t.tileX, y: t.tileY, r: GROUND[this.kindOf(`ruins_${i}`)] })),
+      { x: this.capital.tileX, y: this.capital.tileY, r: GROUND.capital },
+    ];
+  }
 
   // Ruin sites to draw. The capital is always out there; ruins appear with their quest.
   get sites(): { id: string; tile: Tile; isCapital: boolean; carvings: number }[] {
