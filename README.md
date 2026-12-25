@@ -1,6 +1,6 @@
 # Frontier
 
-A first-person expedition game in the browser. You cross a procedurally generated, endless continent with nothing but a letter of directions, searching for a chain of ruins that leads to an ancient capital, while keeping yourself rested and warm.
+A first-person expedition game in the browser. You cross a procedurally generated, endless continent with nothing but rough directions, searching for a chain of ruins that leads to the City, the walled ruin of a people who vanished, while keeping yourself rested and warm.
 
 ## Running
 
@@ -24,11 +24,13 @@ npm test         # run tests
 | `V` | Survey with the spyglass; click to drop a named pin, a column of light you can steer by |
 | `E` | Eat a cooked steak |
 | `N` | Compass and miles-walked counter (`T` resets it) |
-| `Q` | Journal: letters and known places |
+| `Q` | Journal: directions, quests and known places |
 | `M` | Sketch map, and your bearings |
 | `L` | Lantern |
 | `P` | Pause and open the tuning panel |
 | `F` | Fly (`Space` up, `C` down), for testing |
+
+A new game opens on the first chapter's title, then on the expedition's camp by the sea. You're walked up through it to the Commodore's tent and in past the sentries, free to look around, and he tells you what you're here to do. Then you take your gear from his table and the floor in front of it, each piece saying how it's used. Page through what he says with the buttons, `Enter` or the arrow keys, or skip it; then `Enter` takes all your gear at once. Each piece's keys work once you have it. If you set out from camp without some of it, you're given it anyway.
 
 ## Walking
 

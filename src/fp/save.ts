@@ -14,11 +14,15 @@ const SAVE_KEY = 'frontier-fp-save';
 // Older builds kept one save per world plus a pointer to the last one played.
 const isOldKey = (k: string) => k.startsWith('frontier-fp:') || k === 'frontier-fp-current';
 
+/** Whether you're still being briefed, the camp's still there, or it's been struck. */
+export type CampStage = 'briefing' | 'standing' | 'gone';
+
 export interface FirstPersonSave {
   version: number;
   seed: string;
   x: number; y: number;
   startX: number; startY: number;
+  camp?: CampStage; // the expedition's camp at the start (expeditionCamp.ts); absent in saves from before there was one
   yaw: number;
   expedition: ExpeditionSave;
   milesCounted?: number; // on the distance counter since it was last reset

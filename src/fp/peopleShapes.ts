@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { Builder, type Point } from './modelBuilder';
 import { JOINT, POLING, SHIN, THIGH, type Joint } from './peopleMotion';
-import type { Look, NationId, Role } from './peoples';
+import { dressMeridian } from './meridianShapes';
+import type { Look, NationId, PeopleId, Role } from './peoples';
 
 export const SKIRT = 12; // a part, after the joints
 const HIP = THIGH + SHIN;
@@ -35,11 +36,11 @@ const SIDES = [['L', 1], ['R', -1]] as const;
 
 // A row of a garment: its height, half its width, half its depth and how far
 // forward it sits.
-type Row = [y: number, rx: number, rz: number, z?: number];
+export type Row = [y: number, rx: number, rz: number, z?: number];
 
 // Cloth round the body through rows. pleat is how deep its folds are, in metres.
 // It runs all the way round, or from angle a0 to a1 (0 is their left, a quarter turn the front).
-function cloth(b: Builder, rows: Row[], hex: string, { sides = 14, pleat = 0, a0 = 0, a1 = Math.PI * 2, varied = 0.06 } = {}) {
+export function cloth(b: Builder, rows: Row[], hex: string, { sides = 14, pleat = 0, a0 = 0, a1 = Math.PI * 2, varied = 0.06 } = {}) {
   const first = rows[0][0], last = rows[rows.length - 1][0];
   b.loft(rows.map(([y, rx, rz, z = 0]) => Array.from({ length: sides + 1 }, (_, k): Point => {
     const a = a0 + (a1 - a0) * k / sides, fold = (k % 2 ? 1 : -1) * pleat * Math.abs(y - first) / Math.abs(last - first || 1);
@@ -48,7 +49,7 @@ function cloth(b: Builder, rows: Row[], hex: string, { sides = 14, pleat = 0, a0
 }
 
 // A flat band along points on the body, such as a sash over the shoulder.
-function strap(b: Builder, points: Point[], width: number, hex: string) {
+export function strap(b: Builder, points: Point[], width: number, hex: string) {
   const v = points.map(p => new THREE.Vector3(...p));
   b.loft(v.map((p, i) => {
     const along = v[Math.min(i + 1, v.length - 1)].clone().sub(v[Math.max(i - 1, 0)]);
@@ -83,7 +84,7 @@ interface Sleeves { hex: string; upper?: number; fore?: number; cuff?: string } 
 interface Legs { hex: string | null; thigh?: number; shin?: number; shoe: string; boot?: number } // boot: how high, in metres
 
 // The body, in what everyone wears: a bodice, sleeves, and something on the legs.
-function body(b: Builder, look: Look, bodice: string, sleeves: Sleeves, legs: Legs) {
+export function body(b: Builder, look: Look, bodice: string, sleeves: Sleeves, legs: Legs) {
   const { skin, woman } = look, part = (j: Joint) => { b.part = JOINT[j]; };
   part('hips');
   cloth(b, [[0.8, 0.1, 0.08], [0.87, 0.155, 0.115], [1.0, woman ? 0.135 : 0.15, 0.108], [1.05, 0.12, 0.09]], legs.hex ?? bodice);
@@ -145,7 +146,7 @@ function body(b: Builder, look: Look, bodice: string, sleeves: Sleeves, legs: Le
 }
 
 // Hair close to the head, above and behind the face.
-const hair = (b: Builder, look: Look, long = false) => {
+export const hair = (b: Builder, look: Look, long = false) => {
   b.part = JOINT.head;
   b.rock(0, 1.675, -0.02, 0.113, 0.122, 0.118, look.hair, 0.04, 2);
   if (long) b.rock(0, 1.6, -0.06, 0.1, 0.12, 0.07, look.hair, 0.04, 1);
@@ -154,7 +155,9 @@ const hair = (b: Builder, look: Look, long = false) => {
 
 // ── How each nation dresses ───────────────────────────────────────────────────
 
-const DRESS: Record<NationId, (b: Builder, look: Look) => void> = {
+const DRESS: Record<PeopleId, (b: Builder, look: Look) => void> = {
+  meridian: (b, look) => dressMeridian(b, look), // from over the sea: meridianShapes.ts
+
   // Long and pleated, in pale wool, with a wide red sash over one shoulder.
   aurenni(b, look) {
     const wool = ['#e4d9bd', '#d8c9a8', '#cfd0bd'][look.dye], red = '#a3302a', hem = ['#a3302a', '#b8862f', '#4d6b62'][look.dye];
@@ -532,12 +535,22 @@ const OWN_MARKS: Partial<Record<NationId, Partial<typeof MARKS>>> = {
   },
 };
 
-// What's in a boatman's hands. Each is drawn upright, then turned back by how
+// A flintlock standing on its butt, its muzzle up, as held by the barrel at 0.83 m.
+export function musket(b: Builder) {
+  b.limb([[0, -0.81, 0.02], [0, -0.55, 0.01], [0, -0.42, 0]], [0.04, 0.032, 0.022], WOOD, 6);
+  b.limb([[0, -0.45, 0], [0, 0.45, 0]], [0.022, 0.017], WOOD, 6);
+  b.limb([[0, -0.4, 0.016], [0, 0.66, 0.016]], [0.013, 0.011], '#6d7074', 6);
+  b.box(-0.026, -0.42, 0.01, 0.014, 0.1, 0.035, SILVER, false);
+  for (const y of [-0.1, 0.2, 0.42]) ring(b, 0, y, 0.008, 0.022, 0.005, GOLD);
+}
+
+// What's in someone's hands. Each is drawn upright, then turned back by how
 // far the forearm is raised in the pose that goes with it.
 function holding(b: Builder, what: NonNullable<Look['holds']>) {
   b.part = JOINT.foreR;
   const hand: Point = [-0.235, 0.835, 0.04];
   if (what === 'pole') b.posed(hand, [POLING, 0, 0], () => b.limb([[0, -3.3, 0], [0, 0, 0], [0, 1.05, 0]], [0.024, 0.026, 0.02], '#b89a66', 6));
+  else if (what === 'musket') b.posed(hand, [0.2, 0, 0], () => musket(b));
   else b.posed(hand, [1.07, 0, 0], () => {
     b.limb([[0, -0.12, -0.2], [0, 0.6, 0.95], [0, 1.5, 2.0]], [0.018, 0.012, 0.005], WOOD, 5);
     b.limb([[0, -1.6, 2.02], [0, 1.5, 2.0]], [0.003, 0.003], '#e8e0cc', 3);
@@ -548,7 +561,7 @@ function holding(b: Builder, what: NonNullable<Look['holds']>) {
 export function buildPerson(look: Look): THREE.BufferGeometry {
   const b = new Builder(`${look.nation}-${look.woman}-${look.dye}`);
   DRESS[look.nation](b, look);
-  if (look.role) (OWN_MARKS[look.nation]?.[look.role] ?? MARKS[look.role])(b, look);
+  if (look.role) (OWN_MARKS[look.nation as NationId]?.[look.role] ?? MARKS[look.role])(b, look);
   if (look.holds) holding(b, look.holds);
   const g = b.build().geometry, part = g.getAttribute('part'), at = g.getAttribute('position'), n = at.count;
   const index = new Uint16Array(n * 4), weight = new Float32Array(n * 4);

@@ -23,7 +23,7 @@ interface Site {
 
 // carvings: how many inscriptions to hide in the site; artifact: the id of
 // one lying there, if any.
-export interface SiteSpec { id: string; tile: Tile; isCapital: boolean; carvings?: number; artifact?: string | null; kind?: RuinKind }
+export interface SiteSpec { id: string; tile: Tile; carvings?: number; artifact?: string | null; kind?: RuinKind }
 type Ground = (x: number, z: number) => number; // terrain height at a world position
 
 // A place in a layout where a carving could be cut: the middle of the panel,
@@ -86,7 +86,6 @@ function stonework(rand: () => number, ground: Ground) {
       const top = rand() < 0.65 ? 4 : between(0.6, 2.6);
       put(x, z, 0.9, 0.9, height, height + (z === -c ? 4 : top), true); // the back pair holds up the lintel
     }
-    if (c > 4) put(0, -c, 0.9, 0.9, height, height + 4, true); // and the capital's long one is held in the middle too
     put(0, -c, c * 2 + 1.2, 1.1, height + 4, height + 4.7); // lintel across the back
     put(0, -c + 1.6, 1.8, 1, height, height + 0.95);        // altar
     // Carvings: on the altar's top, and on the base's sides, either side of the stairs.
@@ -193,18 +192,16 @@ function squared(cx: number, cz: number, facing: number, ground: Ground, { block
   return { at, level, highest, put, side, spotsTowards };
 }
 
-function layOut(kind: RuinKind, cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
-  if (isCapital || kind === 'temple') return templeLayout(cx, cz, isCapital, rand, ground);
-  return { town: townLayout, fortress: fortressLayout, tombs: tombsLayout, villa: villaLayout, workshops: workshopsLayout }[kind](cx, cz, rand, ground);
+function layOut(kind: RuinKind, cx: number, cz: number, rand: () => number, ground: Ground): Layout {
+  return { temple: templeLayout, town: townLayout,fortress: fortressLayout, tombs: tombsLayout, villa: villaLayout, workshops: workshopsLayout }[kind](cx, cz, rand, ground);
 }
 
 // A stepped pyramid with a processional way, a tower, columns and walls
-// about it. The capital is one of these, grown huge.
-function templeLayout(cx: number, cz: number, isCapital: boolean, rand: () => number, ground: Ground): Layout {
+// about it.
+function templeLayout(cx: number, cz: number, rand: () => number, ground: Ground): Layout {
   const { blocks, spots, between, pyramid, tower, column, wall, gateway } = stonework(rand, ground);
   const facing = between(0, Math.PI * 2);
-  const scale = isCapital ? 4.5 : 1;
-  const heart = isCapital ? { tiers: 8, h: 3, top: 6, inset: 3.6 } : { tiers: 4 + Math.floor(rand() * 2), h: 2.5, top: 4, inset: 3 };
+  const heart = { tiers: 4 + Math.floor(rand() * 2), h: 2.5, top: 4, inset: 3 };
   pyramid(cx, cz, facing, heart.tiers, heart.h, heart.top, heart.inset);
   const clear = heart.top + heart.tiers * heart.inset * 1.45 + 5; // keep the rest off the pyramid and its stairs
 
@@ -218,22 +215,16 @@ function templeLayout(cx: number, cz: number, isCapital: boolean, rand: () => nu
       return [cx + wx, cz + wz] as const;
     }
   };
-  const spread = clear + 16 * scale;
-  for (let i = 0; i < (isCapital ? 5 : 1); i++) tower(...spot(clear + 4, spread), between(16, 24) * (isCapital ? 1.3 : 1), between(5, 6.5));
-  if (isCapital) {
-    for (let i = 0; i < 5; i++) {
-      const a = facing + (i + 1) * Math.PI / 3, r = clear + 34;
-      pyramid(cx + Math.sin(a) * r, cz + Math.cos(a) * r, a + Math.PI, 3 + Math.floor(rand() * 2), 2.5, 3.5, 2.6);
-    }
-  }
-  for (let i = 0; i < 12 * scale; i++) column(...spot(clear, spread));
-  for (let i = 0; i < 9 * scale; i++) wall(...spot(clear, spread), facing + Math.round(rand() * 3) * Math.PI / 2);
+  const spread = clear + 16;
+  tower(...spot(clear + 4, spread), between(16, 24), between(5, 6.5));
+  for (let i = 0; i < 12; i++) column(...spot(clear, spread));
+  for (let i = 0; i < 9; i++) wall(...spot(clear, spread), facing + Math.round(rand() * 3) * Math.PI / 2);
   // A processional way up to the stairs.
-  for (let i = 0; i < (isCapital ? 12 : 4); i++) for (const side of [-1, 1]) {
+  for (let i = 0; i < 4; i++) for (const side of [-1, 1]) {
     const [x, z] = turn(side * 5, clear + i * 6, facing);
     column(cx + x, cz + z);
   }
-  const [gx, gz] = turn(0, clear + (isCapital ? 75 : 25), facing);
+  const [gx, gz] = turn(0, clear + 25, facing);
   gateway(cx + gx, cz + gz, facing);
   return { blocks, spots: spots.filter(s => isOpen(s, blocks)), entrance: { x: cx + gx, z: cz + gz } };
 }
@@ -1182,11 +1173,11 @@ export class RuinSites {
 
   // Builds any sites that don't exist yet.
   sync(specs: SiteSpec[], metresPerTile: number, ground: Ground) {
-    for (const { id, tile, isCapital, carvings = 0, artifact = null, kind = ruinKind(this.seed, id) } of specs) {
+    for (const { id, tile, carvings = 0, artifact = null, kind = ruinKind(this.seed, id) } of specs) {
       if (this.sites.has(id)) continue;
       const rand = siteRandom(this.seed, id);
       const x = tile.tileX * metresPerTile, z = tile.tileY * metresPerTile;
-      const { blocks, mounds = [], spots, entrance } = layOut(kind, x, z, isCapital, rand, ground);
+      const { blocks, mounds = [], spots, entrance } = layOut(kind, x, z, rand, ground);
       const mesh = meshOf(blocks, rand, this.material);
       this.group.add(mesh);
       const earth = this.earth && mounds.length ? earthMesh(mounds, ground, this.earth) : null;

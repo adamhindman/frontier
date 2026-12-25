@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStats } from '../playerStats';
 import { isNatural } from './features';
-import { Journey } from './journey';
+import { Journey, isCity } from './journey';
 import { Landmarks, clearing, distance, type Landmark } from './landmarks';
 import { crossingsOn } from './roadWater';
 import { GATE, GROUND } from './ruinKinds';
@@ -14,12 +14,12 @@ const worlds = ['expedition-1', 'world-6', 'world-7', 'world-11', 'world-14', 'w
   const terrain = createTerrain(seed), at = findStart(terrain);
   const journey = new Journey(terrain, createStats(), seed, { tileX: Math.round(at.x), tileY: Math.round(at.y) });
   const placed = journey.routes.flatMap(r => r?.landmarks ?? []);
-  const sites = journey.reserved.slice(1).map((t, i) => ({ id: i < 4 ? `ruins_${i}` : 'capital', x: t.tileX, y: t.tileY }));
+  const sites = journey.goals.map(({ id, tile }) => ({ id, x: tile.tileX, y: tile.tileY }));
   const roads = [...new Set(journey.reserved.flatMap(t => journey.roads.near(t.tileX, t.tileY, 350)))];
   return { seed, terrain, journey, sites, roads, landmarks: new Landmarks(terrain, seed, placed, journey.reserved, journey.start) };
 });
 // Towns and fortresses: whatever has a gate.
-const towns = worlds.flatMap(w => w.sites.filter(s => s.id !== 'capital' && GATE[w.journey.kindOf(s.id)]).map(town => ({ ...w, town, road: w.journey.roads.townRoad(town.id) })));
+const towns = worlds.flatMap(w => w.sites.filter(s => !isCity(s.id) && GATE[w.journey.kindOf(s.id)]).map(town => ({ ...w, town, road: w.journey.roads.townRoad(town.id) })));
 const stops = worlds.flatMap(w => w.journey.routes.flatMap((r, leg) => r!.stops.map((stop, i) => ({ ...w, stop, text: r!.directions[i], next: r!.directions[i + 1], name: `${w.seed} leg ${leg} stop ${i}` }))));
 
 describe('roads from towns', () => {
@@ -56,7 +56,7 @@ describe('roads', () => {
     for (const { seed, sites, roads, landmarks, journey } of worlds) for (const road of roads) {
       for (const s of sites) {
         if (road.id === `road_town_${s.id}`) continue;
-        const r = s.id === 'capital' ? GROUND.capital : GROUND[journey.kindOf(s.id)];
+        const r = isCity(s.id) ? GROUND.capital : GROUND[journey.kindOf(s.id)];
         if (road.line.some(p => distance(p, s) < r - 1)) bad.push(`${seed}: ${road.id} through ${s.id}`);
       }
       const about = new Map<string, Landmark>();

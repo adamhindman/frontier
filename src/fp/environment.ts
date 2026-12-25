@@ -73,6 +73,32 @@ export const roadMapUniforms = {
 // says; a geometry without one takes it everywhere.
 export const snowUniform = { value: 0 };
 const SNOW = 'vec3(0.70, 0.73, 0.77)';
+// The broadleaved trees' leaves (foliage.ts): 0 green, 1 turned, 2 fallen.
+export const leavesUniform = { value: 0 };
+// How white the ground is with frost, 0 to 1 (foliage.ts `frostAt`).
+export const frostUniform = { value: 0 };
+const FROST = 'vec3(0.60, 0.65, 0.70)';
+// What green ground and grass are multiplied by as they fade, by `faded`:
+// halfway while the leaves are turned, and nearly all the way once they're down.
+export const FADED = [1.75, 0.98, 0.8], FADES = 0.45; // for each step of leavesUniform
+
+// A green leaf turned, kept as light or shaded as it was. The trees' greens
+// (trees.ts) tell them apart: an oak's has the least red in it for its green,
+// and a willow's the most of them. `own` is the tree's own luck, 0 to 1; `at`, where
+// it is, as whole groves lean one way or the other.
+const TURNED_GLSL = /* glsl */ `
+  uniform float uLeaves;
+  vec3 turnedLeaf(vec3 leaf, vec2 at, float own) {
+    float kind = leaf.r / max(leaf.g, 0.001), light = dot(leaf, vec3(0.3, 0.6, 0.1));
+    if (kind > 1.0) return leaf; // bark, in models that have it in with the leaves
+    float grove = 0.5 + 0.5 * sin(at.x * 0.021 + 1.7 * sin(at.y * 0.013)) * cos(at.y * 0.023 + 1.3 * sin(at.x * 0.011));
+    float t = smoothstep(0.1, 0.9, own * 0.6 + grove * 0.4);
+    vec3 hue = kind < 0.58 ? mix(vec3(0.36, 0.018, 0.012), vec3(0.46, 0.15, 0.025), t) * light / 0.165
+      : kind < 0.69 ? mix(vec3(0.70, 0.30, 0.02), vec3(0.76, 0.47, 0.05), t) * light / 0.318
+      : kind < 0.76 ? mix(vec3(0.44, 0.30, 0.05), vec3(0.36, 0.33, 0.06), t) * light / 0.23
+      : mix(vec3(0.46, 0.06, 0.015), vec3(0.58, 0.22, 0.03), t) * light / 0.24; // the yellower of the Brennoi's great oaks (brennoiProps.ts)
+    return mix(leaf, hue, 0.55 + 0.45 * smoothstep(0.0, 0.2, own)); // a few lag behind
+  }`;
 // How snow settles on a model: on faces whose upward tilt (1 for level) is
 // past `from`, fully by `full`, and hiding at most `most` of what's under it.
 export interface SnowCap { from: number; full: number; most: number }
@@ -135,7 +161,8 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
 // (vertices with `bark` 1) thickened by `thicken` for each metre.
 // rounded uses the shape's own normals instead of each facet's (trees.ts).
 // snow is how snow settles on it in winter; without it, it never does.
-export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0, rounded = false, snow: SnowCap | null = null): THREE.Material {
+// leaves: whether trees in it turn and shed their leaves (always, if it takes snow).
+export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0, rounded = false, snow: SnowCap | null = null, leaves = !!snow && (isLandmark || lifted)): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !rounded, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
@@ -154,14 +181,32 @@ transformed.y += lift * step(0.0, position.y);`);
         .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uNight;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vGlow * mix(0.3, 0.75, uNight);');
     }
-    // Snow keeps off what's under a roof (shelter.ts) and what shines, and trees change with it (modelBuilder.ts `SEASON`).
+    // Trees in models are in leaf or bare by their SEASON (modelBuilder.ts); ordinary ones say which of them are leaves that turn (trees.ts `turns`).
+    if (leaves) {
+      shader.uniforms.uLeaves = leavesUniform;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute float ${isLandmark ? 'season' : 'turns'};${TURNED_GLSL}`);
+      if (isLandmark) shader.vertexShader = shader.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+if (abs(season - (uLeaves > 1.5 ? 1.0 : 2.0)) < 0.5) transformed = vec3(0.0); // drawn to a point: not there`)
+        .replace('#include <color_vertex>', `#include <color_vertex>
+if (uLeaves == 1.0 && season == 1.0) {
+  vec2 at = (modelMatrix * vec4(position, 1.0)).xz;
+  vColor.rgb = turnedLeaf(vColor.rgb, at, 0.5 + 0.5 * sin(at.x * 0.31 + 2.0 * sin(at.y * 0.23)));
+}`);
+      else shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+if (uLeaves == 1.0 && turns > 0.5) {
+  vec2 at = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+  // By its own green, before each tree's shade, which only makes it lighter or darker.
+  vColor.rgb = turnedLeaf(color.rgb, at, fract(sin(dot(floor(at * 2.0), vec2(0.129898, 0.78233))) * 4375.85)) * dot(instanceColor, vec3(0.35, 0.5, 0.15));
+}`);
+    }
+    // Snow keeps off what's under a roof (shelter.ts) and what shines.
     if (snow && isLandmark) {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uSnow; attribute float season, sheltered; varying float vOpen; varying vec2 vTree;')
+        .replace('#include <common>', '#include <common>\nuniform float uSnow; attribute float sheltered; varying float vOpen; varying vec2 vTree;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 vOpen = (1.0 - sheltered) * step(glow, 0.01) * step(season, 3.5);
-vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in trees.ts, not by its facets
-if (abs(season - (uSnow > 0.5 ? 1.0 : 2.0)) < 0.5) transformed = vec3(0.0); // drawn to a point: not there`);
+vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in trees.ts, not by its facets`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOpen; varying vec2 vTree;');
     }
     if (snow) {
@@ -177,7 +222,7 @@ if (abs(season - (uSnow > 0.5 ? 1.0 : 2.0)) < 0.5) transformed = vec3(0.0); // d
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${snow ? `mix(${skylight.toFixed(2)}, 1.0, snowed)` : skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}-${rounded}-${snow ? `${snow.from}-${snow.full}-${snow.most}` : ''}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}-${rounded}-${snow ? `${snow.from}-${snow.full}-${snow.most}` : ''}-${leaves}`;
   return mat;
 }
 
@@ -217,7 +262,10 @@ export function createPlantMaterial(): THREE.Material {
         vec4 mvPosition = viewMatrix * standing;
         gl_Position = projectionMatrix * mvPosition;`);
     // Both sides of a leaf are lit from above, like the ground.
+    shader.uniforms.uFrost = frostUniform;
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uFrost;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, ${FROST}, uFrost * 0.38);`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
   return mat;
@@ -308,13 +356,13 @@ export function createGroundMaterial(): THREE.Material {
     addWorldVaryings(shader, TEXTURE_NOISE_GLSL);
     addHorizonFog(shader);
     shader.uniforms.uNoise = { value: noiseTexture };
-    Object.assign(shader.uniforms, roadMapUniforms, { uSnow: snowUniform });
+    Object.assign(shader.uniforms, roadMapUniforms, { uSnow: snowUniform, uLeaves: leavesUniform, uFrost: frostUniform });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float snowless; varying float vSnowless;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvSnowless = snowless;');
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `
-      uniform sampler2D uRoadMap; uniform vec4 uRoadArea; uniform float uSnow; varying float vSnowless;
+      uniform sampler2D uRoadMap; uniform vec4 uRoadArea; uniform float uSnow, uLeaves, uFrost; varying float vSnowless;
       // Scattered pebbles, about one to a square of the grid at most: x is how
       // much of one is here, y its shade, z how near its edge.
       vec3 pebbles(vec2 p, float share) {
@@ -337,6 +385,8 @@ export function createGroundMaterial(): THREE.Material {
       // Grassland runs from dry and yellowish to damp and mossy.
       float damp = vnoise(vWPos.xz * 0.045 + 9.0) * 0.65 + grain(vWPos.xz * 0.23 + 40.0) * 0.35;
       diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.28, 1.07, 0.85), vec3(0.86, 0.93, 0.74), smoothstep(0.3, 0.7, damp)), green);
+      // Fading in the fall, as the grass on it does (grass.ts).
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(${FADED.map(v => v.toFixed(2)).join(', ')}), green * uLeaves * ${FADES.toFixed(2)});
       // Worn patches of bare earth, ragged at the edges.
       float worn = vnoise(vWPos.xz * 0.13 + 70.0) * 0.55 + grain(vWPos.xz * 0.6) * 0.3 + vnoise(vWPos.xz * 3.1) * 0.15 * resolved(vWPos.xz * 3.1);
       float earth = smoothstep(0.6, 0.7, worn) * green * (1.0 - snowy);
@@ -357,8 +407,10 @@ export function createGroundMaterial(): THREE.Material {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
       // Under a roof (4, from village.ts), what grass there was has died back.
       diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor('#75654c')}, uSnow * smoothstep(1.02, 1.3, vSnowless) * 0.8);
-      // Snow lying in winter, ragged where it gives out.
-      float snowed = uSnow * (1.0 - rock) * smoothstep(0.75, 0.45, vSnowless + (vnoise(vWPos.xz * 0.7) - 0.5) * 0.4 * step(0.001, vSnowless));
+      // Snow lying in winter, ragged where it gives out, and frost where snow would lie, thicker in patches.
+      float holds = (1.0 - rock) * smoothstep(0.75, 0.45, vSnowless + (vnoise(vWPos.xz * 0.7) - 0.5) * 0.4 * step(0.001, vSnowless));
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${FROST}, uFrost * holds * mix(0.1, 0.5, vnoise(vWPos.xz * 0.3)));
+      float snowed = uSnow * holds;
       diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);
       // The old roads, beyond where their own meshes are drawn, fading out
       // towards the edge of the circle painted.

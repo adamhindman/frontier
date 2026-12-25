@@ -3,8 +3,8 @@
 
 import { randomFrom } from './landmarks';
 
-// The kinds of ruins, one chosen for each site by the world's seed. The
-// capital is always the temple, grown huge. Add new ones at the end.
+// The kinds of ruins, one chosen for each site by the world's seed. The City
+// is none of these (cityPlan.ts). Add new ones at the end.
 export const RUIN_KINDS = ['temple', 'town', 'fortress', 'tombs', 'villa', 'workshops'] as const;
 export type RuinKind = typeof RUIN_KINDS[number];
 const FIRST_KINDS = 3;

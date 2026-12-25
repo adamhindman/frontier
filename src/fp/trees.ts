@@ -7,6 +7,7 @@ import { type Biome } from '../biomes';
 import { createNoise2D } from 'simplex-noise';
 import { type Terrain, type TerrainSample, METRES_PER_TILE } from './terrain';
 import { createModelMaterial } from './environment';
+import type { Broadleaf } from './foliage';
 import { SEASON, type Builder } from './modelBuilder';
 
 const CELL = 16;         // tiles
@@ -159,8 +160,6 @@ const SPECIES = {
     ...[0, 1, 2, 3, 4].map(i => clump(Math.cos(i * 1.257) * 2.1, 2.9, Math.sin(i * 1.257) * 2.1, 0.95, 2.1, i % 2 ? '#72854a' : '#879a58'))),
 };
 export type SpeciesId = keyof typeof SPECIES;
-// A tree of a species, base at the origin, for things like landmarks that grow one.
-export const treeShape = (species: SpeciesId) => SPECIES[species].clone();
 
 // The same trees for far off, at a tenth of the triangles.
 const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {
@@ -172,7 +171,7 @@ const FAR_SPECIES: Record<SpeciesId, THREE.BufferGeometry> = {
 };
 const SPECIES_IDS = Object.keys(SPECIES) as SpeciesId[];
 
-// ── Bare in winter: the broadleaved trees once snow lies. ──
+// ── The broadleaved trees once their leaves are down (foliage.ts). ──
 
 // A bare branch from one point to another, three-sided, tapering from radius r0 to r1.
 function stick(from: THREE.Vector3, to: THREE.Vector3, r0: number, r1: number, hex: string): THREE.BufferGeometry {
@@ -235,8 +234,8 @@ const FAR_BARE: typeof BARE = {
   willow: merged(leader(2.6, 6, 0.45, '#5a5040'), ...boughs(afar(WILLOW), 3)),
 };
 
-// Draws a tree `size` times its usual size into a model whose material takes
-// snow (village.ts), bare while snow lies if it's broadleaved.
+// Draws a tree `size` times its usual size into a model whose material has
+// `leaves` (environment.ts): in leaf, turned and bare in their season if it's broadleaved.
 export function drawTree(b: Builder, species: SpeciesId, size: number) {
   const bare = BARE[species], sized = (g: THREE.BufferGeometry) => g.clone().scale(size, size, size);
   b.during(bare ? SEASON.leafy : SEASON.always, () => b.addColored(sized(SPECIES[species])));
@@ -330,14 +329,17 @@ function rng(cx: number, cy: number) {
 }
 
 // A species' shape for one cell's trees, each with its own extra trunk: the
-// shape's buffers are shared, only the lifts are the cell's own.
-function lifted(shape: THREE.BufferGeometry, lifts: number[]): THREE.BufferGeometry {
+// shape's buffers are shared, only the lifts are the cell's own. broadleaved:
+// whether what isn't trunk turns in the fall.
+function lifted(shape: THREE.BufferGeometry, lifts: number[], broadleaved: boolean): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   if (!shape.userData.barkAttribute) {
     const bark = new Float32Array(shape.getAttribute('position').count);
     bark.fill(1, 0, shape.userData.bark);
     shape.userData.barkAttribute = new THREE.BufferAttribute(bark, 1);
+    shape.userData.turnsAttribute = new THREE.BufferAttribute(bark.map(b => broadleaved ? 1 - b : 0), 1);
   }
+  g.setAttribute('turns', shape.userData.turnsAttribute);
   for (const [name, attribute] of Object.entries(shape.attributes)) g.setAttribute(name, attribute);
   g.setAttribute('bark', shape.userData.barkAttribute);
   g.setAttribute('lift', new THREE.InstancedBufferAttribute(Float32Array.from(lifts), 1));
@@ -350,7 +352,7 @@ function lifted(shape: THREE.BufferGeometry, lifts: number[]): THREE.BufferGeome
 
 interface Cell {
   near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[];
-  trunks: { x: number; y: number; r: number }[]; // tiles, and radius in metres
+  trunks: { x: number; y: number; r: number; species: SpeciesId }[]; // tiles, and radius in metres
 }
 
 export class Trees {
@@ -367,7 +369,7 @@ export class Trees {
       const species = mesh.name as SpeciesId;
       if (!BARE[species]) continue;
       const old = mesh.geometry;
-      mesh.geometry = lifted(this.shapeOf(species, far), [...old.getAttribute('lift').array]);
+      mesh.geometry = lifted(this.shapeOf(species, far), [...old.getAttribute('lift').array], true);
       mesh.boundingSphere = null; // worked out again when next drawn
       old.dispose();
     }
@@ -440,6 +442,18 @@ export class Trees {
     return found;
   }
 
+  // The broadleaved trees within `radius` tiles of (x, y), of those already
+  // grown around the player.
+  broadleavesNear(x: number, y: number, radius: number): Broadleaf[] {
+    const found: Broadleaf[] = [], cell = (v: number) => Math.floor(v / CELL);
+    for (let cy = cell(y - radius); cy <= cell(y + radius); cy++) for (let cx = cell(x - radius); cx <= cell(x + radius); cx++) {
+      for (const t of this.cells.get(`${cx},${cy}`)?.trunks ?? []) {
+        if (BARE[t.species] && Math.hypot(t.x - x, t.y - y) < radius) found.push(t as Broadleaf);
+      }
+    }
+    return found;
+  }
+
   // How many trees stand within `radius` tiles of (x, y). Only trees already
   // grown around the player count.
   countNear(x: number, y: number, radius: number): number {
@@ -497,7 +511,7 @@ export class Trees {
       const crowding = (PER_TILE[this.terrain.biomeOf(s)] ?? 0) * density;
       const crowded = THREE.MathUtils.smoothstep(crowding, CROWDED.from, CROWDED.to);
       const { size, lift } = growth(species, young, grow, tall, crowded);
-      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN) });
+      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN), species });
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d), lift,
         matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)
@@ -506,7 +520,7 @@ export class Trees {
       });
     }
     const meshes = (far: boolean) => [...stands].map(([species, trees]) => {
-      const mesh = new THREE.InstancedMesh(lifted(this.shapeOf(species, far), trees.map(t => t.lift)), this.material, trees.length);
+      const mesh = new THREE.InstancedMesh(lifted(this.shapeOf(species, far), trees.map(t => t.lift), !!BARE[species]), this.material, trees.length);
       mesh.name = species;
       trees.forEach(({ matrix, shade }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, shade); });
       mesh.position.set(cx * CELL, 0, cy * CELL);

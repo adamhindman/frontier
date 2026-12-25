@@ -1,19 +1,24 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
-// parameters: nation=aurenni|hargan|lethmari|brennoi, size=village|two|one, view=foot|above,
+// parameters: nation=aurenni|hargan|lethmari|brennoi|meridian (the expedition's camp), size=village|two|one, view=foot|above,
 // hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
 // above centres on), t (seconds to let pass first), and
 // seed=1, 2, 3… for which village of the nation, where they differ, and
-// river (for the Lethmari) for one laid out along a river, and snow=1 for winter.
+// river (for the Lethmari) for one laid out along a river, snow=1 for winter, and
+// leaves=turned or bare for fall.
 
 import * as THREE from 'three';
 import { AurenniVillage } from './aurenniVillage';
 import { GATE_LONG, within } from './brennoiPlan';
 import { BrennoiVillage } from './brennoiVillage';
-import { Environment, createGroundMaterial, createModelMaterial, snowUniform } from './environment';
+import { Environment, createGroundMaterial, createModelMaterial, leavesUniform, snowUniform } from './environment';
 import { HarganVillage } from './harganVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead, type Families } from './homesteads';
 import { LethmariVillage } from './lethmariVillage';
-import { NATIONS } from './peoples';
+import './fonts';
+import { PASSAGES, type Passage } from './briefing';
+import { showSpeech } from './speech';
+import { ExpeditionCamp, campTalk } from './expeditionCamp';
+import { NATIONS, type PeopleId } from './peoples';
 import type { Village } from './village';
 import { Waterside } from './waterside';
 import { Woodland } from './woodland';
@@ -35,19 +40,22 @@ scene.add(meadow);
 // Each is built the first time you go there. `start` is where you come in.
 const material = createModelMaterial(2.2, true);
 snowUniform.value = number('snow', 0);
+leavesUniform.value = { green: 0, turned: 1, bare: 2 }[params.get('leaves') ?? ''] ?? snowUniform.value * 2;
 const VILLAGES = {
   aurenni: { whole: () => new AurenniVillage(material, String(which)), small: (n: Families) => new AurenniHomestead(material, n), start: [0.5, 24] },
   hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
   lethmari: { whole: () => new LethmariVillage(material, String(which), params.has('river')), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
   brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
+  meridian: { whole: () => new ExpeditionCamp(material), small: () => new ExpeditionCamp(material), start: [0.7, 1] }, // the Commodore's camp: there's only the one
 };
+const nameOf = (w: Where) => w === 'meridian' ? 'The expedition' : NATIONS[w].name;
 const VARIES = ['aurenni', 'brennoi', 'hargan', 'lethmari']; // nations whose villages differ
 let which = number('seed', 1);
 const SIZES = { village: 'village', two: 'two families', one: 'one family' };
 type Where = keyof typeof VILLAGES;
 type Size = keyof typeof SIZES;
-const built = new Map<string, Village>(), feet = new THREE.Vector3();
-let where: Where, size: Size, village: Village;
+const built = new Map<string, Village<PeopleId>>(), feet = new THREE.Vector3();
+let where: Where, size: Size, village: Village<PeopleId>;
 function visit(to: Where, how: Size) {
   if (village) scene.remove(village.group);
   where = to; size = how;
@@ -103,7 +111,7 @@ const choice = (names: [string, string][], current: () => string, pick: (key: st
 };
 const go = (to: Where, how: Size) => { if (to !== where || how !== size) { visit(to, how); showSteps(); } };
 const space = () => bar.append(Object.assign(document.createElement('span'), { className: 'gap' }));
-choice(Object.keys(VILLAGES).map((key): [string, string] => [key, NATIONS[key as Where].name]), () => where, key => go(key as Where, size));
+choice(Object.keys(VILLAGES).map((key): [string, string] => [key, nameOf(key as Where)]), () => where, key => go(key as Where, size));
 space();
 choice(Object.entries(SIZES), () => size, key => go(where, key as Size));
 space();
@@ -126,8 +134,29 @@ showSteps();
 
 const canvas = renderer.domElement, held = new Set<string>();
 let dragging = false;
-canvas.addEventListener('pointerdown', e => { dragging = true; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointerup', () => { dragging = false; });
+const pressed = { x: 0, y: 0 };
+canvas.addEventListener('pointerdown', e => { dragging = true; canvas.setPointerCapture(e.pointerId); Object.assign(pressed, { x: e.clientX, y: e.clientY }); });
+canvas.addEventListener('pointerup', e => {
+  dragging = false;
+  if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 5) ask(e.clientX, e.clientY);
+});
+// In the expedition's camp, a click shows what someone there says (the Commodore,
+// his briefing) or what there is to say of a thing in his tent.
+const spokenTo = new Map<string, number>();
+const say = (pages: Passage[]) => { held.clear(); showSpeech(pages, 'Close', () => {}); };
+function ask(sx: number, sy: number) {
+  if (!(village instanceof ExpeditionCamp)) return;
+  const caster = new THREE.Raycaster(), far = view === 'foot' ? 14 : 400;
+  caster.setFromCamera(new THREE.Vector2(sx / innerWidth * 2 - 1, 1 - sy / innerHeight * 2), camera);
+  const { origin, direction } = caster.ray, person = village.villagerOn(origin, direction, far);
+  const found = view === 'foot' ? village.thingOn(origin, direction, person?.distance ?? far) : null, said = found?.gear ?? found?.thing;
+  if (said) { say([{ title: found?.gear?.title ?? 'The Commodore’s tent', lines: said.lines }]); return; }
+  if (!person) return;
+  if (person.villager === village.commodore) { say(PASSAGES); return; }
+  const { role } = person.villager, times = spokenTo.get(role) ?? 0;
+  spokenTo.set(role, times + 1);
+  say([campTalk(role, times)]);
+}
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
   if (view === 'foot') { foot.turn += e.movementX * 0.004; foot.tilt = THREE.MathUtils.clamp(foot.tilt + e.movementY * 0.004, -1.2, 1.2); }

@@ -2,8 +2,8 @@
 // louder and quicker the faster they go, heavy for bison and light for goats;
 // an alarm as they bolt (a deer's blow, a horse's snort, a bison's bellow); a
 // warning stamp or snort while they watch you; and now and then a call from a
-// grazing herd. Wolves pad by silently; their howls carry for miles at night,
-// from packs far beyond sight as well as near ones. Stalking you, they give
+// grazing herd. In the fall stags bellow, from far off, most at dawn and dusk.
+// Wolves pad by silently; their howls carry for miles at night, from packs far beyond sight as well as near ones. Stalking you, they give
 // themselves away, each from where it is: whimpers to each other while they
 // spread round you, then footfalls in the grass, growls and snarls, more often
 // the closer they are, and a louder snarl as one rushes in. A bear warning you huffs
@@ -43,12 +43,17 @@ const VOICES: Record<string, Voice> = {
   bear:  { heavy: 0.85, every: Infinity, threat: 'huff', charge: 'roar' },
 };
 
+// Stags in rut (Herds.rut): seconds between bellows from each, on average, and
+// how far they carry. Most at dawn and dusk.
+const RUT = { every: 70, duskily: 28, heard: 900 };
+const isDusky = (hour: number) => (hour > 5 && hour < 8.5) || (hour > 17 && hour < 20.5);
+
 const HEARD = 320;     // metres: hoofbeats and calls fade out by here
 const MOST_HOOVES = 6; // the nearest few in a herd sound for all of them
 const PER_FRAME = 10;  // hoofbeats at most in one frame
 
 export class HerdSound {
-  private last = new Map<Herd, { mode: string; next: number; howling: boolean; rusher: Animal | null; prowl: number }>();
+  private last = new Map<Herd, { mode: string; next: number; howling: boolean; rusher: Animal | null; prowl: number; bellow: number }>();
   private strides = new WeakMap<Animal, number>(); // which quarter of its stride each was in
   private distant = 20; // seconds until a far pack howls, at night
 
@@ -80,8 +85,13 @@ export class HerdSound {
       const voice = VOICES[herd.plan.kind];
       if (!voice || !herd.animals.length) continue; // none left alive
       let was = this.last.get(herd);
-      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false, rusher: null, prowl: 2 });
+      if (!was) this.last.set(herd, was = { mode: herd.mode, next: Math.random() * voice.every, howling: false, rusher: null, prowl: 2, bellow: Math.random() * RUT.duskily });
       const middle = heard(herd.x, herd.z, voice.near);
+      if (herds.rut && herd.plan.kind === 'deer' && (was.bellow -= dt) < 0) {
+        const stag = herd.animals.find(a => a.kind === 'stag');
+        if (stag && herd.mode === 'calm') { const h = heard(stag.x, stag.z, RUT.heard); this.sound.call('rut', h.pan, h.level); }
+        was.bellow = (isDusky(hour) ? RUT.duskily : RUT.every) * (0.5 + Math.random());
+      }
       if (herd.howling >= 0 && !was.howling) howl(herd.animals.length, herd.x, herd.z);
       was.howling = herd.howling >= 0;
       // A wolf snarls as it rushes in at you.

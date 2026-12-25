@@ -25,8 +25,8 @@ export class Builder {
   private season = 0;
   private seasonal = new Map<number, number>(); // the SEASON of each part that has one
   private lights: Light[] = [];
-  private pose = new THREE.Matrix4();
-  private posing = 0; // how deep inside posed(): at 0, the pose is the identity and needn't be applied
+  protected pose = new THREE.Matrix4();
+  protected posing = 0; // how deep inside posed(): at 0, the pose is the identity and needn't be applied
   private rand: () => number;
   constructor(seed: string) { this.rand = randomFrom(seed); }
 
@@ -129,7 +129,7 @@ export class Builder {
   }
 
   // A skin stretched over a series of outlines with the same number of points.
-  loft(rings: Point[][], hex: string, varied = 0.15): this {
+  loft(rings: Point[][], hex: string, varied = 0.15, glow = 0): this {
     const positions: number[] = [];
     for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k + 1 < rings[i].length; k++) {
       const a = rings[i][k], b = rings[i][k + 1], c = rings[i + 1][k], d = rings[i + 1][k + 1];
@@ -138,7 +138,7 @@ export class Builder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     g.computeVertexNormals();
-    return this.add(g, hex, varied);
+    return this.add(g, hex, varied, glow);
   }
 
   // Collision only.
@@ -158,10 +158,10 @@ export class Builder {
   }
 }
 
-// What winter makes of a part of a model, as an attribute `season` that only
-// materials that take snow heed (environment.ts). Trees show while no snow lies
-// (in leaf), while it does (bare), or always, and shelter nothing. Snow is kept
-// off what's swept.
+// What the seasons make of a part of a model, as an attribute `season` that only
+// materials with `leaves` heed (environment.ts). Trees show till their leaves
+// fall (leafy, turning first), once they have (bare), or always, and shelter
+// nothing. Snow is kept off what's swept.
 export const SEASON = { leafy: 1, bare: 2, always: 3, swept: 4 };
 
 // Each colour, worked out once. Not to be changed.

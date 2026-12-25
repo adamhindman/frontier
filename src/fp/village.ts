@@ -18,7 +18,7 @@ import { Builder, type Model, type Point } from './modelBuilder';
 import type { Act } from './peopleMotion';
 import { Person } from './peopleModels';
 import { buildPerson } from './peopleShapes';
-import { HAIRS, isHead, lookFor, type Look, type NationId, type Role } from './peoples';
+import { HAIRS, isHead, lookFor, type Look, type NationId, type PeopleId, type Post, type Role } from './peoples';
 import type { Item } from './inventory';
 import { neverSnowed, shelter, type Roof } from './shelter';
 import { Smoke } from './smoke';
@@ -44,7 +44,7 @@ export interface Stop { x: number; z: number; wait?: number; act?: Act; facing?:
 // While `heeding` (seconds), they've stopped to attend to you, and go back to `was` after.
 // Once `hurt`, you've shot them, and they stay down.
 export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number; heeding: number; was?: Act; hurt?: boolean }
-export interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; holds?: Look['holds']; route?: Stop[] }
+export interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; skin?: string; hair?: string; holds?: Look['holds']; post?: Post; route?: Stop[] }
 
 // An animal, and what's on its back, which moves with its body.
 interface Beast { group: THREE.Group; mesh: AnimalMesh; m: Motion; until: number; grazes: boolean; tack: THREE.Group }
@@ -97,7 +97,7 @@ export interface Lay {
 // Each nation's class builds itself in a generator that yields wherever it may
 // stop for a while, and ends its constructor with begin() on it. What's slow
 // in itself (the ground, people, the woods) goes through later(), and yields too.
-export abstract class Village {
+export abstract class Village<N extends PeopleId = NationId> {
   static laying: Lay | null = null;
   static deferring = false;
   protected readonly lay = Village.laying;
@@ -115,7 +115,7 @@ export abstract class Village {
   private placed = 0;
 
   // `seed` tells one village of a nation from another.
-  constructor(protected readonly material: THREE.Material, readonly nation: NationId, readonly seed = '') {
+  constructor(protected readonly material: THREE.Material, readonly nation: N, readonly seed = '') {
     this.rand = randomFrom(`${nation} village${seed}`);
   }
 
@@ -236,13 +236,16 @@ export abstract class Village {
     return person;
   }
 
-  private look({ woman = false, as, child = false, dye, holds }: Who): Look {
+  private look({ woman = false, as, child = false, dye, skin, hair, holds, post }: Who): Look {
     const look = lookFor(this.nation, woman, this.rand);
     if (child) { look.height = 0.64 + this.rand() * 0.1; look.breadth = 1.12; look.child = true; if (look.hair === HAIRS[5]) look.hair = HAIRS[2]; } // not grey
     if (as === 'elder') look.hair = HAIRS[5]; // grey
     if (dye !== undefined) look.dye = dye;
+    if (skin) look.skin = skin;
+    if (hair) look.hair = hair;
     look.role = as;
     look.holds = holds;
+    look.post = post;
     return look;
   }
 
@@ -527,9 +530,9 @@ export abstract class Village {
 }
 
 // Turns someone a little further towards facing `want`, as they do on foot.
-function turnToward(person: Person, want: number, dt: number) {
+export function turnToward(person: Person, want: number, dt: number, haste = 5) {
   const off = Math.atan2(Math.sin(want - person.rotation.y), Math.cos(want - person.rotation.y));
-  person.rotation.y += off * (1 - Math.exp(-dt * 5));
+  person.rotation.y += off * (1 - Math.exp(-dt * haste));
 }
 
 // A saddle on a fringed cloth, for a horse's back, whose top is at 1.5 m.

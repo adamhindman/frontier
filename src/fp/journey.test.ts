@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, PIN_COLORS, UNREAD, labelFor } from './journey';
+import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, ONWARD_LEG_MILES, PIN_COLORS, UNREAD, labelFor } from './journey';
 import { createTerrain, findStart } from './terrain';
 import { createStats } from '../playerStats';
-import { milesBetween } from '../ruins';
+import { bearingOf, milesBetween } from '../ruins';
 
 function create(seed = 'expedition-1', save?: ReturnType<Journey['toSave']>) {
   const terrain = createTerrain(seed), stats = { ...createStats(), daysTraveled: 0.4 };
@@ -29,8 +29,8 @@ describe('Journey', () => {
     const failed: string[] = [];
     for (let i = 0; i < 15; i++) {
       const { journey, terrain } = create(`world-${i}`);
-      const stops = journey.reserved; // start, ruins in order, capital
-      [...RUINS_LEG_MILES, CAPITAL_LEG_MILES].forEach((miles, leg) => {
+      const stops = journey.reserved; // start, ruins in order, the City, and the same again
+      [...RUINS_LEG_MILES, CAPITAL_LEG_MILES, ...ONWARD_LEG_MILES].forEach((miles, leg) => {
         const site = stops[leg + 1];
         if (Math.abs(milesBetween(stops[leg], site) / miles - 1) > 0.2) failed.push(`${i}:${leg} distance`);
         if (terrain.sample(site.tileX, site.tileY).wet > 0) failed.push(`${i}:${leg} wet`);
@@ -56,7 +56,7 @@ describe('Journey', () => {
         expect(read).toMatchObject({ first: k === 0, found: k + 1, total, leadsTo: i < 3 ? 'ruins' : 'capital' });
         if (i < 3) expect(journey.find(`ruins_${i + 1}`)?.known).toBe('rumoured');
       }
-      expect(journey.letters[0].text).not.toContain(UNREAD);
+      expect(journey.directions[0].text).not.toContain(UNREAD);
       const artifact = journey.artifactIn(p.id);
       if (artifact) expect(journey.takeArtifact(p.id)).toBe(artifact);
       expect(journey.artifactIn(p.id)).toBeNull();
@@ -65,15 +65,60 @@ describe('Journey', () => {
     expect(journey.capitalUnlocked).toBe(true);
 
     const { tileX, tileY } = journey.capital;
-    expect(journey.update(tileX + 30, tileY).said[0].text).toMatch(/capital/);
+    expect(journey.update(tileX + 30, tileY).said[0].text).toMatch(/the City/);
+    expect(journey.questLog).toEqual([{ title: 'Find the lost city of Aurantium', isDone: false }]);
     expect(journey.update(tileX + 5, tileY).arrived?.isCapital).toBe(true);
+    expect(journey.questLog[0].isDone).toBe(true);
     expect(journey.activeQuests).toHaveLength(0);
   });
 
-  it('keeps every letter, newest first, under the names places are given', () => {
+  it('goes on from the City, by the message there and the ruins after it, to the next city', () => {
+    const { journey } = create(), save = () => create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
+    journey.update(journey.capital.tileX, journey.capital.tileY);
+    expect(journey.directions).toHaveLength(1);
+    expect(journey.find('ruins_4')).toBeUndefined();
+    const message = journey.readMessage(), [, next] = journey.cities, first = ruins(journey, 4);
+    expect(message.first).toBe(true);
+    expect(message.from).toBe(journey.find('capital')!.name);
+    expect(message.way).toHaveLength(journey.routes[5]!.stages.length);
+    expect(message.way[0]).toMatch(new RegExp(`^From ${message.from}, head `));
+    expect(message.way.join(' ')).toMatch(new RegExp(`${first.name} is somewhere`));
+    expect(message.way.join(' ')).not.toMatch(/[{}]/);
+    expect(journey.readMessage()).toEqual({ ...message, first: false });
+    expect(journey.sought.map(p => p.id)).toContain('ruins_4');
+    expect(journey.directions[0]).toMatchObject({ title: 'To the next ruins', isDone: false });
+    expect(journey.directions[0].text).not.toContain(UNREAD);
+    expect(save().directions).toEqual(journey.directions);
+    for (const i of [4, 5, 6]) {
+      const p = ruins(journey, i);
+      expect(journey.update(p.tileX, p.tileY).arrived).toMatchObject({ id: p.id, isCapital: false });
+      const read = journey.readCarving(p.id, 0)!;
+      expect(read).toMatchObject({ first: true, leadsTo: i < 6 ? 'ruins' : 'capital_2' });
+      if (i === 6) expect(read.goal).toBe(message.to);
+    }
+    expect(journey.sought.map(p => p.id)).toContain('capital_2');
+    const where = (j: Journey) => j.goals.map(g => [g.id, g.tile.tileX, g.tile.tileY]);
+    expect(where(save())).toEqual(where(journey));
+    expect(journey.update(next.tile.tileX + 5, next.tile.tileY).arrived).toMatchObject({ id: 'capital_2', name: message.to, isCapital: true });
+    expect(journey.carvings('capital_2')).toBe(0);
+  });
+
+  it('leads off whichever way you were going, not always the same', () => {
+    const headings: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      const { journey } = create(`world-${i}`), [city] = journey.cities, to = journey.goals[5].tile;
+      const turn = (a: number, b: number) => Math.abs((a - b + 540) % 360 - 180);
+      const into = bearingOf(city.tile.tileX - city.from.tileX, city.tile.tileY - city.from.tileY), out = bearingOf(to.tileX - city.tile.tileX, to.tileY - city.tile.tileY);
+      expect(turn(into, out)).toBeLessThan(31);
+      headings.push(Math.floor(out / 90));
+    }
+    expect(new Set(headings).size).toBeGreaterThan(2);
+  });
+
+  it('keeps all directions, newest first, under the names places are given', () => {
     const { journey } = create();
-    expect(journey.letters.map(l => l.title)).toEqual(['To the first ruins']);
-    expect(journey.letters[0].text[0]).toMatch(/^From camp, /);
+    expect(journey.directions.map(l => l.title)).toEqual(['To the first ruins']);
+    expect(journey.directions[0].text[0]).toMatch(/^From camp, /);
     const names: string[] = [];
     for (let i = 0; i < 4; i++) {
       const p = ruins(journey, i);
@@ -82,33 +127,33 @@ describe('Journey', () => {
       for (let k = 0; k < journey.carvings(p.id); k++) journey.readCarving(p.id, k);
     }
     expect(new Set(names).size).toBe(4);
-    expect(journey.letters.map(l => l.title)).toEqual(['To the capital', ...names.map(n => `To ${n}`)]);
-    expect(journey.letters.map(l => l.isDone)).toEqual([false, true, true, true, true]);
-    expect(journey.letters[0].text[0]).toMatch(new RegExp(`^From ${names[0]}, `));
-    expect(journey.letters[0].text.join(' ')).toMatch(/The capital is/);
+    expect(journey.directions.map(l => l.title)).toEqual(['To the City', ...names.map(n => `To ${n}`)]);
+    expect(journey.directions.map(l => l.isDone)).toEqual([false, true, true, true, true]);
+    expect(journey.directions[0].text[0]).toMatch(new RegExp(`^From ${names[0]}, `));
+    expect(journey.directions[0].text.join(' ')).toMatch(/The City is/);
     journey.spot('capital');
-    expect(journey.letters[0]).toMatchObject({ title: 'To the capital', isDone: false });
+    expect(journey.directions[0]).toMatchObject({ title: 'To the City', isDone: false });
     journey.update(journey.capital.tileX, journey.capital.tileY);
-    expect(journey.letters[0]).toMatchObject({ title: `To ${journey.find('capital')!.name}`, isDone: true });
+    expect(journey.directions[0]).toMatchObject({ title: `To ${journey.find('capital')!.name}`, isDone: true });
   });
 
   it('names places the same way each time for a seed', () => {
     expect(ruins(create().journey, 0).name).toBe(ruins(create().journey, 0).name);
   });
 
-  it('pieces each letter together from the carvings read, with gaps for the rest', () => {
+  it('pieces directions together from the carvings read, with gaps for the rest', () => {
     const { journey } = create();
     const total = journey.carvings('ruins_0');
     expect(total).toBeGreaterThan(1);
-    expect(journey.letters).toHaveLength(1);
+    expect(journey.directions).toHaveLength(1);
     journey.readCarving('ruins_0', total - 1);
-    const letter = journey.letters[0];
-    expect(letter.title).toBe('To the next ruins');
-    expect(letter.carvings).toMatchObject({ found: 1, total });
-    expect(letter.text.slice(0, -1).every(t => t === UNREAD)).toBe(true);
-    expect(letter.text[total - 1]).not.toBe(UNREAD);
+    const given = journey.directions[0];
+    expect(given.title).toBe('To the next ruins');
+    expect(given.carvings).toMatchObject({ found: 1, total });
+    expect(given.text.slice(0, -1).every(t => t === UNREAD)).toBe(true);
+    expect(given.text[total - 1]).not.toBe(UNREAD);
     journey.readCarving('ruins_0', 0);
-    expect(journey.letters[0].text[0]).toMatch(new RegExp(`^From ${ruins(journey, 0).name}, `));
+    expect(journey.directions[0].text[0]).toMatch(new RegExp(`^From ${ruins(journey, 0).name}, `));
   });
 
   it('has you seek the ruins you know of, and the capital once a carving at the last ruins tells of it', () => {
@@ -126,7 +171,7 @@ describe('Journey', () => {
     expect(ids()).toEqual([]);
   });
 
-  it('keeps carvings read through a save, and gives old saves their letters whole', () => {
+  it('keeps carvings read through a save, and gives old saves their directions whole', () => {
     const { journey } = create();
     journey.readCarving('ruins_0', 0);
     const loaded = create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
@@ -213,7 +258,7 @@ describe('Journey', () => {
       const names = stops.map(s => journey.stopName(s));
       const ruinNames = [0, 1, 2, 3].map(i => journey['nameFor'](`ruins_${i}`));
       expect(new Set([...names, ...ruinNames]).size).toBe(names.length + 4);
-      const first = journey.letters[0].text;
+      const first = journey.directions[0].text;
       journey.routes[0]!.stops.forEach((s, k) => {
         expect(first[k]).toContain(journey.stopName(s));
         if (k + 1 < first.length) expect(first[k + 1]).toContain(journey.stopName(s)); // the next stage starts from it
@@ -238,22 +283,22 @@ describe('Journey', () => {
       expect(journey.see(last.id)).toBe(true);
       expect(journey.see(last.id)).toBe(false);
       expect(journey.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, false]]);
-      expect(journey.letters[0].struck).toBe(last.stage + 1); // those before it too, though you never saw them
+      expect(journey.directions[0].struck).toBe(last.stage + 1); // those before it too, though you never saw them
       expect(journey.mark(last.id)).toBe(true);
       expect(journey.mark(last.id)).toBe(false);
       const loaded = create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
       expect(loaded.seenStops.map(s => [s.id, s.marked])).toEqual([[last.id, true]]);
-      expect(loaded.letters[0].struck).toBe(last.stage + 1);
+      expect(loaded.directions[0].struck).toBe(last.stage + 1);
       loaded.see(stops[0].id); // going back to an earlier one changes nothing
-      expect(loaded.letters[0].struck).toBe(last.stage + 1);
+      expect(loaded.directions[0].struck).toBe(last.stage + 1);
     });
 
-    it('strikes out the whole letter on reaching where it leads', () => {
+    it('strikes out all the directions on reaching where they lead', () => {
       const { journey } = create();
       const p = ruins(journey, 0);
       journey.update(p.tileX, p.tileY);
-      const letter = journey.letters.find(l => l.isDone)!;
-      expect(letter.struck).toBe(letter.text.length);
+      const given = journey.directions.find(l => l.isDone)!;
+      expect(given.struck).toBe(given.text.length);
     });
   });
 });

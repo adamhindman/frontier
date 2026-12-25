@@ -8,7 +8,7 @@ describe('a town', () => {
 
   it.each(['a', 'b', 'c'])('has a way in from outside to its forum (seed %s)', seed => {
     const solids = new Solids();
-    new RuinSites(seed, solids).sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, kind: 'town' }], 6, () => 10);
+    new RuinSites(seed, solids).sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, kind: 'town' }], 6, () => 10);
     // Flood fill on a half-metre grid, from the edge of the square round it.
     const STEP = 0.5, R = 140, n = (2 * R) / STEP;
     const seen = new Uint8Array(n * n), queue: number[] = [0];

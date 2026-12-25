@@ -15,6 +15,7 @@ import { computeAmbientTemp } from '../worldQueries';
 import { createWeatherSystem, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
 import { PROJECTS, type ProjectId, type Workshop } from './crafting';
+import { Foliage, type FoliageSave } from './foliage';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
 import { freezes, frozenOver, SnowCover, type SnowSave } from './snowfall';
@@ -105,6 +106,7 @@ export interface ExpeditionSave {
   canoes?: Canoe[];
   camp?: Camp | null;        // absent in saves from before there were camps
   snow?: SnowSave;           // absent in saves from before snow lay in winter
+  foliage?: FoliageSave;     // and from before the leaves turned
 }
 
 // What the canoe key would do here.
@@ -114,6 +116,7 @@ export class Expedition {
   readonly stats: PlayerStats;
   readonly weatherSeed: number;
   readonly snow: SnowCover;
+  readonly foliage: Foliage;
   fires: Campfire[];
   ashes: Ashes[];
   camp: Camp | null;         // one at a time: you have one pack
@@ -161,6 +164,7 @@ export class Expedition {
     this.canoes = save?.canoes ?? [];
     this.stats.canoes = Math.min(1, this.stats.canoes);
     this.snow = new SnowCover(save?.snow);
+    this.foliage = new Foliage(save?.foliage, this.snow.lying);
     this.weatherSeed = save?.weatherSeed ?? Math.floor(Math.random() * 0x100000000);
     this.weatherSystem = createWeatherSystem(this.weatherSeed);
   }
@@ -174,6 +178,7 @@ export class Expedition {
       canoes: this.canoes,
       camp: this.camp?.made ? this.camp : null,
       snow: this.snow.toSave(),
+      foliage: this.foliage.toSave(),
     };
   }
 
@@ -647,6 +652,7 @@ export class Expedition {
 
     const here = this.conditions(x, y);
     this.snow.feel(stats.daysTraveled, here.weather);
+    this.foliage.feel(stats.daysTraveled, here.weather);
     const { inWater, usingCanoe, effectiveBiome } = this.travel(x, y, rise, false);
     const biome = running
       ? { ...effectiveBiome, energyDrainPerTile: effectiveBiome.energyDrainPerTile * RUN_ENERGY }

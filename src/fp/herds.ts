@@ -44,6 +44,7 @@
 
 import type { Biome } from '../biomes';
 import { STARVING } from '../hunger';
+import { DAYS_PER_SEASON, dayOfYear } from '../weather';
 import { randomFrom } from './landmarks';
 import type { Presence } from './stealth';
 import type { TerrainSample } from './terrain';
@@ -154,6 +155,11 @@ export const HERDS: Record<string, HerdKind> = {
     wary: 45, flight: 16, pressed: 1.2, patience: 8, settle: 25, lookout: 0.3, run: 200, bolt: 15, lag: 0, climber: false, health: 400,
     bear: { warn: 3.5, charge: 18, bluff: 0.35, chase: 0.45, shot: 0.35, hurt: 0.55, provoke: 160, spent: 600 } },
 };
+
+// All fall the stags are in rut, bellowing (herdSound.ts), and their herds have
+// other things on their minds than you: they notice you later, and run later.
+export const inRut = (daysTraveled: number) => Math.floor(dayOfYear(daysTraveled) / DAYS_PER_SEASON) === 2;
+export const RUTTING: HerdKind = { ...HERDS.deer, wary: HERDS.deer.wary * 0.75, flight: HERDS.deer.flight * 0.7, patience: HERDS.deer.patience * 1.7 };
 
 // Where a ball strikes an animal (animalHits.ts), and what it does there: the
 // damage at once, then what it loses each second from bleeding, until it
@@ -386,6 +392,7 @@ const LAYERS = [
 export class Herds {
   readonly live = new Map<string, Herd>();
   blocked: Blocked = () => false;
+  shuns: (x: number, y: number) => boolean = () => false; // where, in tiles, none has its home
   // The height of the ground as drawn at (x, z) metres, scaled, if the herds
   // are told of it, so that small animals stand on it rather than in or over it.
   surface: ((x: number, z: number) => number) | null = null;
@@ -412,6 +419,7 @@ export class Herds {
   // A wolf rushing in has reached you: true if it bit you. Either way it falls back.
   bite: ((herd: Herd, a: Animal) => boolean) | null = null;
   private bears: BearTime = 'about';
+  private rutting = false;
   private hour = 12;
   private you: Presence = PLAIN;
   private empty = new Set<string>(); // cells near you with nothing in them
@@ -431,6 +439,18 @@ export class Herds {
     this.bears = time;
     if (denned(time)) for (const [key, herd] of this.live) if (herd.kind.bear && herd.mode === 'calm') this.live.delete(key);
   }
+
+  // Whether the deer are in rut (inRut).
+  get rut() { return this.rutting; }
+  set rut(on: boolean) {
+    if (on === this.rutting) return;
+    this.rutting = on;
+    for (const herd of this.live.values()) if (herd.plan.kind === 'deer') {
+      herd.kind = this.kindOf('deer');
+      herd.suffer = Math.min(herd.suffer, herd.kind.wary);
+    }
+  }
+  private kindOf(kind: string): HerdKind { return this.rutting && kind === 'deer' ? RUTTING : HERDS[kind]; }
 
   // Packs of wolves whose homes are within `radius` metres of (px, pz), alive
   // or not, for their howls to be heard from far off: where each is, metres.
@@ -462,7 +482,7 @@ export class Herds {
         near.add(key);
         if (this.empty.has(key) || this.live.has(key)) continue;
         const plan = planOf(this.terrain, this.seed, cx, cy);
-        if (plan && !(this.bears === 'denned' && HERDS[plan.kind].bear)) this.live.set(key, this.wake(plan, m, vs));
+        if (plan && !this.shuns(plan.x, plan.y) && !(this.bears === 'denned' && HERDS[plan.kind].bear)) this.live.set(key, this.wake(plan, m, vs));
         else this.empty.add(key);
       }
     }
@@ -663,7 +683,7 @@ export class Herds {
   private wake(plan: HerdPlan, m: number, vs: number): Herd {
     const rand = randomFrom(`herd-life:${this.seed}:${plan.id}`);
     const x = plan.x * m, z = plan.y * m;
-    const kind = HERDS[plan.kind];
+    const kind = this.kindOf(plan.kind);
     const animals = plan.members.map((a, i): Animal => {
       const rig = rigOf(a.kind);
       let ax = x + a.dx, az = z + a.dy;

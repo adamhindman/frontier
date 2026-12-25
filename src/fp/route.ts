@@ -34,6 +34,7 @@ export interface Route {
   stops: Stop[];         // one per stage but the last
   landmarks: Landmark[]; // features to place: the stops that are landmarks, then lookalikes
   directions: string[];  // one per stage; '{from}' stands for the name of the starting place, '{stop}' for the stage's stop and '{stop.prev}' the one before
+  brief: string[];       // the same without what's said of the country on the way
   score: number;         // 0 to 1: how well the weakest stage works
 }
 
@@ -277,7 +278,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     if (isNatural(l) && l.marker) landmarks.push({ id: markerOf(l), kind: 'summit', variant: l.marker, x: l.x, y: l.y, rot: facing(froms[i], l) });
   });
   const stages = froms.map((from, i): Stage => ({ from, to: chosen[i] ? targetOf(terrain, chosen[i]) : goal }));
-  const directions = write(terrain, stages, chosen, goalName, options);
+  const written = write(terrain, stages, chosen, goalName, options);
 
   // Near some landmarks, something of the same kind but a different shape, for
   // anyone who didn't read carefully.
@@ -293,7 +294,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     }
   });
 
-  return { stages, stops: chosen, landmarks, directions, score };
+  return { stages, stops: chosen, landmarks, directions: written.map(w => [w.text, ...w.about].join(' ')), brief: written.map(w => w.text), score };
 }
 
 // To the nearest five miles: enough to know when to start searching.
@@ -302,7 +303,7 @@ export const roughMiles = (a: Spot, b: Spot) => Math.max(5, Math.round(distance(
 // Each stage's heading, distance and landmark, then a word or two about the
 // country on the way: its rivers, woods and hills. Where an old road sets off
 // the right way from a town, milestone or bridge, it says to follow it.
-function write(terrain: Terrain, stages: Stage[], stops: Stop[], goalName: string, { roads, startTown, goalTown }: RouteOptions): string[] {
+function write(terrain: Terrain, stages: Stage[], stops: Stop[], goalName: string, { roads, startTown, goalTown }: RouteOptions): { text: string; about: string[] }[] {
   const gateRoad = startTown ? roads?.townRoad(startTown) : null, roadToGoal = goalTown ? roads?.townRoad(goalTown) : null;
   const follow = (from: Spot, way: string, i: number): string[] => {
     const prev = stops[i - 1], heading = COMPASS.indexOf(way);
@@ -314,16 +315,18 @@ function write(terrain: Terrain, stages: Stage[], stops: Stop[], goalName: strin
     const way = compassWord(bearing(from, to)), miles = `${roughMiles(from, to)} miles`;
     const about = [...follow(from, way, i), ...remarks(passing(terrain, from, to))];
     if (i === stops.length) {
-      const verb = goalName.endsWith('s') ? 'are' : 'is', where = setting(terrain, to);
+      const many = goalName === 'The ruins', verb = many ? 'are' : 'is', where = setting(terrain, to);
       const roadFrom = roads && roadToGoal ? roadIn(roads, roadToGoal) : null;
       if (roadFrom !== null) about.splice(0, about.length, `What’s left of an old road comes in to the gate from the ${COMPASS[roadFrom]}.`);
-      return [`${goalName} ${verb} somewhere ${way} of ${i ? '{stop.prev}' : '{from}'}, ${miles} or so.`, ...about.slice(0, 1),
-        ...where ? [`${goalName.endsWith('s') ? 'They' : 'It'} ${verb.replace('is', 'stands').replace('are', 'stand')} ${where}.`] : []].join(' ');
+      return {
+        text: `${goalName} ${verb} somewhere ${way} of ${i ? '{stop.prev}' : '{from}'}, ${miles} or so.`,
+        about: [...about.slice(0, 1), ...where ? [`${many ? 'They stand' : 'It stands'} ${where}.`] : []],
+      };
     }
     const what = isNatural(stops[i]) ? stops[i].words : describe(stops[i]);
     const text = i === 0 ? `From {from}, head ${way}. After ${miles} or so, start looking for {stop}, ${what}.`
       : i % 2 ? `From {stop.prev}, go ${way} until you find {stop}, ${what}. It’s maybe ${miles}.`
       : `Somewhere to the ${way} of {stop.prev}, ${miles} or so farther on, is {stop}, ${what}.`;
-    return [text, ...about].join(' ');
+    return { text, about };
   });
 }

@@ -7,7 +7,7 @@ import type { KindId } from './landmarks';
 import { OLD_BASE, OLD_DEEP, OLD_PALE, domeCourses, fallenStones, masonry, oldStone, ringCourse, roundWall, stack } from './masonry';
 import { Builder, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
-import { treeShape } from './trees';
+import { drawTree } from './trees';
 
 // The ancients' stone, the greys of masonry.ts. ROCK is the land's own.
 const ROCK = '#8d7f6c', STONE = '#85827c', PALE = OLD_PALE, DARK = '#55534f', SHADOW = '#1b1814';
@@ -191,7 +191,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       }
       for (const s of [-1, 1]) fallenStones(b, s * 6, 5, 12, 2.6, 1.7);
       // One of the ordinary oaks, grown huge.
-      b.addColored(treeShape('oak').scale(5, 5, 5).translate(0, -1.5, 0));
+      b.posed([0, -1.5, 0], [0, 0, 0], () => drawTree(b, 'oak', 5));
       b.wall(0, 0, 4.6, 4.6, 14);
     },
   },
@@ -400,14 +400,16 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 1.7, 0.6, 5);
     },
   },
-  // On a summit: deep footings, since the ground falls away on every side.
+  // On a summit: the ground falls away on every side, so each stands on a summitFoot.
   summit: {
     beacon(b) {
-      stack(b, { w: 10.5, d: 10.5, y0: -0.8, y1: 1.5, deep: -6, stone: 2 }); stack(b, { w: 8.4, d: 8.4, y0: 1.5, y1: 2.7, stone: 1.7 });
+      summitFoot(b, 10.5, 1.5, { stone: 2 }); stack(b, { w: 8.4, d: 8.4, y0: 1.5, y1: 2.7, stone: 1.7 });
       b.drum(0, 2.7, 0, 3.2, 2.6, 24.3, STONE, 12);
       roundWall(b, { r0: 3.65, r1: 3.05, y0: 2.7, y1: 27, thick: 0.6, course: [0.75, 1.1], stone: [1.2, 2.2] });
       for (const y of [10.5, 19.5]) b.drum(0, y, 0, 3.75, 3.6, 0.7, PALE, 14);
-      b.box(0, 2.7, 3.4, 1.8, 3.4, 0.6, SHADOW, false);
+      // The doorway stands proud of the wall, or the corners of its stones (up to 3.85 m out) would show through.
+      b.box(0, 2.7, 3.5, 1.8, 3.4, 0.9, SHADOW, false).box(0, 6.1, 3.55, 2.6, 0.5, 1.1, PALE, false);
+      for (const s of [-1, 1]) b.box(s * 1.1, 2.7, 3.55, 0.4, 3.4, 1.1, PALE, false);
       for (const [a, y] of [[0, 14], [2.1, 16.5], [4.2, 14], [1, 23], [3.6, 23]]) { const [x, z] = turn(0, 3.3, a); b.box(x, y, z, 0.75, 2, 0.75, SHADOW, false); }
       // The lantern: a gallery, open sides round a dark hearth, and a pointed roof.
       b.drum(0, 27, 0, 4.5, 4.5, 0.9, PALE, 14).drum(0, 27.9, 0, 2.2, 2.2, 3.9, SHADOW, 10);
@@ -416,13 +418,13 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 10.5, 10.5, 2.7).wall(0, 0, 7, 7, 27);
     },
     statue(b) {
-      stack(b, { w: 9, d: 9, y0: -0.8, y1: 4.5, deep: -6, course: [0.8, 1.1], stone: 2 }); b.box(0, 4.5, 0, 7.5, 0.9, 7.5, PALE);
+      summitFoot(b, 9, 4.5, { course: [0.8, 1.1], stone: 2 }); b.box(0, 4.5, 0, 7.5, 0.9, 7.5, PALE);
       b.posed([0, 5.4, 0], [0, 0, 0], () => figure(b, 22.5, true));
       b.rock(0, 5.4 + 22.5 * 0.885, 0.3, 1.6, 1.9, 1.65, PALE, 0.06, 2); // the head, worn smooth
       b.wall(0, 0, 9, 9, 5.4).wall(0, 0, 6, 4.5, 22);
     },
     column(b) {
-      stack(b, { w: 7.5, d: 7.5, y0: -0.8, y1: 1.5, deep: -6, stone: 1.8 }); stack(b, { w: 6, d: 6, y0: 1.5, y1: 2.4, stone: 1.5 });
+      summitFoot(b, 7.5, 1.5, { stone: 1.8 }); stack(b, { w: 6, d: 6, y0: 1.5, y1: 2.4, stone: 1.5 });
       b.drum(0, 2.4, 0, 1.9, 1.6, 19.5, PALE, 14);
       for (let i = 0; i < 3; i++) b.drum(0, 6 + i * 6, 0, 1.85 - i * 0.08, 1.85 - i * 0.08, 0.3, STONE, 14);
       b.box(0, 21.9, 0, 4.2, 1.35, 4.2, STONE);
@@ -431,7 +433,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.wall(0, 0, 7.5, 7.5, 1.5).wall(0, 0, 3.8, 3.8, 23.25);
     },
     obelisk(b) {
-      stack(b, { w: 7.5, d: 7.5, y0: -0.8, y1: 1.2, deep: -6, stone: 1.8 }); stack(b, { w: 5.4, d: 5.4, y0: 1.2, y1: 2.1, stone: 1.4 });
+      summitFoot(b, 7.5, 1.2, { stone: 1.8 }); stack(b, { w: 5.4, d: 5.4, y0: 1.2, y1: 2.1, stone: 1.4 });
       b.drum(0, 2.1, 0, 2, 1.3, 24.9, PALE, 4).drum(0, 27, 0, 1.3, 0.05, 3, PALE, 4);
       b.wall(0, 0, 7.5, 7.5, 1.2).wall(0, 0, 3.9, 3.9, 27);
     },
@@ -598,10 +600,18 @@ function bowlSide(b: Builder, from: number, turn: number) {
   for (const a of [from, from + turn]) b.add(new THREE.ShapeGeometry(new THREE.Shape(BOWL_SIDE)).rotateY(a - Math.PI / 2), PALE, 0.06);
 }
 
+// A colossus's leg in sections (height, radius, how far back): narrow at the ankle, the calf swelling behind.
+const LEG = [[2.5, 2.4, -3.3], [5, 1.95, -3.3], [8, 2.3, -3.6], [12, 2.9, -4], [16, 3.1, -3.9], [20, 2.85, -3.7], [24, 2.6, -3.5]];
+export function legAt(y: number): [radius: number, back: number] {
+  const i = Math.max(0, LEG.findIndex(p => p[0] >= y) - 1), [y0, r0, z0] = LEG[i], [y1, r1, z1] = LEG[i + 1], t = (y - y0) / (y1 - y0);
+  return [r0 + (r1 - r0) * t, z0 + (z1 - z0) * t];
+}
+
 // One of the colossus's feet, on the sole of its sandal, toes to +z, the big
 // toe on the inside (s is -1 for the left foot), and its shin broken off `shin`
 // above the sole.
-function foot(b: Builder, s: number, shin: number) {
+// `rubble` is what's left standing in the break.
+export function foot(b: Builder, s: number, shin: number, rubble = true) {
   b.loft([oval(3.9, 9, 0, 1.4), oval(3.9, 9, 0.55, 1.4), oval(0.2, 0.5, 0.56, 1.4)], PALE);
   const section = (w: number, h: number, z: number): Point[] =>
     Array.from({ length: 13 }, (_, k) => { const a = k / 12 * Math.PI * 2; return [Math.cos(a) * w, 0.5 + Math.max(0, Math.sin(a)) * h, z]; });
@@ -611,37 +621,35 @@ function foot(b: Builder, s: number, shin: number) {
     b.rock(x * s, 0.5 + r * 0.9, 6.9 + len * 0.5, r, r * 0.9, len * 0.62, PALE, 0.06);
   }
   for (const side of [-1, 1]) b.rock(side * 1.75, 4.3, -3.3, 0.6, 0.8, 0.8, PALE, 0.1); // the ankle bones
-  // The leg in sections (height, radius, how far back): narrow at the ankle, the calf swelling behind.
-  const LEG = [[2.5, 2.4, -3.3], [5, 1.95, -3.3], [8, 2.3, -3.6], [12, 2.9, -4], [16, 3.1, -3.9], [20, 2.85, -3.7], [24, 2.6, -3.5]];
-  const at = (y: number) => {
-    const i = Math.max(0, LEG.findIndex(p => p[0] >= y) - 1), [y0, r0, z0] = LEG[i], [y1, r1, z1] = LEG[i + 1], t = (y - y0) / (y1 - y0);
-    return [r0 + (r1 - r0) * t, z0 + (z1 - z0) * t];
-  };
   const ys = LEG.map(p => p[0]).filter(y => y < shin - 1).concat(shin);
-  b.limb(ys.map((y): Point => [0, y, at(y)[1]]), ys.map(y => at(y)[0]), PALE, 14, 0.04, { cap: 0.05 });
+  b.limb(ys.map((y): Point => [0, y, legAt(y)[1]]), ys.map(y => legAt(y)[0]), PALE, 14, 0.04, { cap: 0.05 });
+  if (!rubble) return;
   // The break: jagged, a shard still standing up from it.
-  const [top, back] = at(shin);
+  const [top, back] = legAt(shin);
   b.rock(0.3, shin, back, top * 0.97, 0.8, top * 0.97, PALE, 0.35);
   b.rock(-1.2, shin + 0.7, back + 0.6, 1.1, 1.3, 0.9, PALE, 0.3);
 }
 
-// A right hand up out of the ground to the forearm, the palm towards +z.
-function hand(b: Builder) {
-  b.loft([oval(1.8, 1.3, -4), oval(1.65, 1.15, 0.5), oval(1.45, 0.95, 3.4), oval(1.45, 0.9, 4.9)], PALE);
+// A right hand up out of the ground to the forearm, the palm towards +z. Or, for
+// a statue's, a left one (s = -1), one with all its fingers, or one that stops at
+// the wrist, at y = WRIST, open there for whatever it joins.
+export const WRIST = 2;
+export function hand(b: Builder, { s = 1, whole = false, wrist = false } = {}) {
+  b.loft([...(wrist ? [oval(1.55, 1.05, WRIST)] : [oval(1.8, 1.3, -4), oval(1.65, 1.15, 0.5)]), oval(1.45, 0.95, 3.4), oval(1.45, 0.9, 4.9)], PALE);
   b.loft([oval(1.45, 0.88, 4.6), oval(1.8, 0.92, 5.8), oval(1.92, 0.9, 7), oval(1.88, 0.85, 7.9), oval(1.55, 0.7, 8.35), oval(0.3, 0.2, 8.45)], PALE, 0.08);
   // Fingers from the little to the forefinger: where each starts, how it
   // spreads, the length of each joint, and how thick. The ring finger is broken.
   const FINGERS: [number, number, number[], number][] = [
     [-1.3, 0.16, [1.2, 0.85, 0.65], 0.5],
-    [-0.45, 0.05, [1.5], 0.58],
+    [-0.45, 0.05, whole ? [1.55, 1.05, 0.75] : [1.5], 0.58],
     [0.45, -0.03, [1.65, 1.1, 0.8], 0.6],
     [1.3, -0.12, [1.5, 1.05, 0.75], 0.56],
   ];
-  for (const [x, splay, lengths, r] of FINGERS) finger(b, [x, 7.9, 0.1], splay, lengths, r, 0.55);
-  b.rock(-0.52, 9.35, 0.25, 0.52, 0.32, 0.52, PALE, 0.4); // the stump of the broken one
-  b.rock(1.3, 5.3, 0.3, 0.85, 1.2, 0.8, PALE, 0.05);
-  finger(b, [1.85, 5.9, 0.5], -0.6, [1.4, 1.05], 0.6, 0.45);
-  b.blob(-1.1, 8.1, -0.45, 0.4, 0.22, MOSS);
+  for (const [x, splay, lengths, r] of FINGERS) finger(b, [x * s, 7.9, 0.1], splay * s, lengths, r, whole ? 0.2 : 0.55);
+  if (!whole) b.rock(-0.52 * s, 9.35, 0.25, 0.52, 0.32, 0.52, PALE, 0.4); // the stump of the broken one
+  b.rock(1.3 * s, 5.3, 0.3, 0.85, 1.2, 0.8, PALE, 0.05);
+  finger(b, [1.85 * s, 5.9, 0.5], -0.6 * s, [1.4, 1.05], 0.6, whole ? 0.2 : 0.45);
+  if (!wrist) b.blob(-1.1, 8.1, -0.45, 0.4, 0.22, MOSS);
 }
 
 // A finger in joints from `base`, spread sideways by `splay` and each joint
@@ -696,11 +704,20 @@ function menhir(b: Builder, x: number, z: number, h: number, rot: number) {
 const oval = (w: number, d: number, y: number, z = 0): Point[] =>
   Array.from({ length: 13 }, (_, k) => { const a = k / 12 * Math.PI * 2; return [Math.cos(a) * w, y, z + Math.sin(a) * d]; });
 
+// The square foot of what stands on a summit, w across. The ground can fall
+// 28 m within it, so its stonework goes well down, and is solid all the way.
+// From afar the ground is drawn coarsely, with peaks cut off by as much as
+// 90 m, so a plain block carries on below that, or it would hang in the air.
+function summitFoot(b: Builder, w: number, y1: number, look: { course?: [number, number]; stone: number }) {
+  stack(b, { w, d: w, y0: -30, y1, deep: -95, ...look });
+  b.solid.push({ x: 0, z: 0, w, d: w, y0: -31, y1 });
+}
+
 function plinth(b: Builder, w: number, d: number) { b.box(0, -8, 0, w, 9.5, d, STONE).box(0, 1.5, 0, w - 3, 1.5, d - 3, STONE); }
 
 // A robed standing figure up to the shoulders, at 0.8 of the full height. Its
 // right arm raised overhead if `raised`, reaching to about 1.07 of the height.
-function figure(b: Builder, height: number, raised = false) {
+export function figure(b: Builder, height: number, raised = false) {
   const h = height / 100;
   const at = (x: number, y: number, z = 0): Point => [x * h, y * h, z * h];
   for (const s of [-1, 1]) {

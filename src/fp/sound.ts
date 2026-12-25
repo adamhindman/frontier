@@ -10,8 +10,9 @@ export const soundTuning = { volume: 0.7 };
 const HOWL_LEVEL = 0.033; // how loud a lone wolf's howl is, close by
 
 export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'thump' | 'woof'
-  | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr' | 'huff' | 'roar' | 'snarl' | 'growl' | 'whine';
-export type Ground = 'grass' | 'leaves' | 'sand' | 'snow' | 'ice' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
+  | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr' | 'huff' | 'roar' | 'snarl' | 'growl' | 'whine' | 'rut';
+// ('leaves' is a wood's own soft floor; the others are fallen in the fall.)
+export type Ground = 'grass' | 'leaves' | 'dry leaves' | 'wet leaves' | 'sand' | 'snow' | 'ice' | 'rock' | 'stone' | 'mud' | 'shallows' | 'wading';
 
 // What's around you, for the ambient sound. Levels run from 0 to 1.
 export interface Surroundings {
@@ -62,6 +63,15 @@ export class Sound {
   breath = 0;
   private breathStart = 0;
   private breathLength = 1;
+
+  // Starts without a click or key press, if the browser lets it, as some do when you've just come from another page of the game.
+  startIfAllowed() {
+    if (this.ctx || !window.AudioContext) return;
+    const trial = new AudioContext();
+    const allowed = () => { if (trial.state === 'running') this.start(); };
+    trial.addEventListener('statechange', allowed, { once: true });
+    setTimeout(() => void trial.close(), 2000);
+  }
 
   // Call from a click or key press.
   start() {
@@ -253,6 +263,15 @@ export class Sound {
         // Now and then a faint tick of a needle or twig, well down in the hush.
         if (Math.random() < 0.3) this.burst(t + rand(0.03, 0.12), 0.03, 'bandpass', 1700 * p, v * 0.1, { Q: 1.2, attack: 0.006 });
         break;
+      case 'dry leaves': // crisp: a crackle as the foot comes down, and a rustle as it pushes through
+        for (let i = 0; i < 11; i++) this.burst(t + i * 0.017 + rand(0, 0.012), 0.018, 'bandpass', rand(2400, 5200), v * rand(0.35, 0.95), { Q: 1.1, attack: 0.002 });
+        this.burst(t, 0.12, 'lowpass', 500 * p, v * 0.4, { attack: 0.02 });
+        this.burst(t + 0.07, 0.2, 'bandpass', 3000 * p, v * 0.35, { Q: 0.6, attack: 0.05, sweepTo: 4200 });
+        break;
+      case 'wet leaves': // limp: a soft, damp press
+        this.burst(t, 0.13, 'lowpass', 520 * p, v * 0.5, { attack: 0.025, sweepTo: 220 });
+        this.burst(t + 0.04, 0.09, 'bandpass', 1300 * p, v * 0.12, { Q: 0.7, attack: 0.03 });
+        break;
       case 'sand': // a dry hiss
         this.burst(t, 0.14, 'bandpass', 2800 * p, v * 0.6, { Q: 0.5, attack: 0.03 });
         break;
@@ -296,7 +315,8 @@ export class Sound {
       this.thud(t, 260, 150, 0.04, v);
     } else if (ground === 'shallows' || ground === 'mud') {
       this.burst(t, 0.1, 'bandpass', 1500, v, { sweepTo: 600 });
-    } else if (ground === 'leaves') { // sunk into the duff
+    } else if (ground === 'leaves' || ground === 'wet leaves' || ground === 'dry leaves') { // sunk into the duff
+      if (ground === 'dry leaves') for (let i = 0; i < 3; i++) this.burst(t + i * 0.015, 0.015, 'bandpass', rand(2600, 4800), v * 0.5, { Q: 1.1, attack: 0.002 });
       this.thud(t, 140, 70, 0.05, v * 0.5);
       this.burst(t, 0.06, 'lowpass', 500, v * 0.4, { attack: 0.01 });
     } else {
@@ -717,6 +737,13 @@ export class Sound {
       case 'bellow': // a bison's low, rolling growl
         this.voice(t, rand(1.1, 1.6), 72 * p, 58 * p, 0.085 * v, pan, { pulse: 0.8, beat: 31, attack: 0.15, noise: 0.25, formants: [[260, 2.5], [520, 3], [900, 4]] });
         break;
+      case 'rut': {  // a stag in the fall: a long, hoarse, hollow roar that swells and sinks, then a grunt or two
+        const long = rand(1.6, 2.3), n = 1 + Math.floor(Math.random() * 3);
+        this.voice(t, 0.35, 105 * p, 165 * p, 0.09 * v, pan, { pulse: 0.5, beat: 33, attack: 0.12, noise: 0.2, formants: [[330, 3], [760, 4], [1500, 5]] });
+        this.voice(t + 0.3, long, 165 * p, 98 * p, 0.12 * v, pan, { pulse: 0.55, beat: 29, attack: 0.1, wobble: 0.02, rate: 5, noise: 0.2, formants: [[380, 3], [820, 4], [1600, 5]] });
+        for (let i = 0; i < n; i++) this.voice(t + 0.6 + long + i * 0.5, 0.3, 120 * p, 92 * p, 0.09 * v, pan, { pulse: 0.6, beat: 27, attack: 0.03, noise: 0.25, formants: [[340, 3], [740, 4]] });
+        break;
+      }
       case 'grunt':  // a moose's short, deep grunt
         this.voice(t, 0.28, 118 * p, 92 * p, 0.1 * v, pan, { pulse: 0.4, beat: 24, attack: 0.03, formants: [[320, 2.5], [720, 3]] });
         break;

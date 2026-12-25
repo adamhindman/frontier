@@ -4,6 +4,7 @@
 // expedition.ts times the work, and remains.ts draws what's left. Some give
 // something of their own too, kept apart (`also`): a grizzly's whole hide.
 
+import { dayOfYear } from '../weather';
 import type { Item } from './inventory';
 
 export interface Harvest {
@@ -27,6 +28,13 @@ export const HARVEST: Record<string, Harvest> = {
   bison:  { meat: 30, pelts: 8, hours: 3,    seconds: 12 },
   grizzly: { meat: 22, pelts: 4, hours: 2.5, seconds: 10, also: { grizzlyPelt: 1 } },
 };
+
+// Those whose coats come in thick for the winter, and are worth a pelt more
+// from late in the fall till it's over.
+const WINTER_COATS = new Set(['doe', 'stag', 'moose', 'bison', 'wolf', 'alpha']);
+const COATS_FROM = 40; // days into the year
+export const peltsOf = (kind: string, daysTraveled: number) =>
+  HARVEST[kind].pelts + (WINTER_COATS.has(kind) && dayOfYear(daysTraveled) >= COATS_FROM ? 1 : 0);
 
 // A dead animal, and the share of the work on it done, 0 to 1: if you break
 // off, you take up where you left it.

@@ -65,7 +65,7 @@ export function walkAll(kind: RuinKind, seed: string, name: keyof typeof grounds
   const bare = grounds[name], solids = new Solids(), sites = new RuinSites(seed, solids);
   let blocks: Block[] = [];
   solids.add = (_id, _x, _z, all) => { blocks = all; };
-  sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings, kind }], 6, bare);
+  sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, carvings, kind }], 6, bare);
   const heights = explore(blocks, (x, z) => bare(x, z) + sites.raised(x, z));
   expect(sites.carvingsOf('ruins_0')).toHaveLength(carvings);
   for (const p of sites.carvingsOf('ruins_0')) {
@@ -85,7 +85,7 @@ export function walkAll(kind: RuinKind, seed: string, name: keyof typeof grounds
 export function testCarvings(kind: RuinKind) {
   it.each(['a', 'b', 'c', 'd', 'e', 'f'])('hides carvings in open places you can stand before, spread out (seed %s)', seed => {
     const solids = new Solids(), sites = new RuinSites(seed, solids);
-    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, isCapital: false, carvings: 5, artifact: 'night_boots', kind }], 6, () => 10);
+    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, carvings: 5, artifact: 'night_boots', kind }], 6, () => 10);
     const panels = sites.carvingsOf('ruins_0');
     expect(panels.map(p => p.userData.stage)).toEqual([0, 1, 2, 3, 4]);
     for (const p of panels) {

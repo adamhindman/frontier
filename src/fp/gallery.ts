@@ -17,7 +17,7 @@ renderer.setSize(WIDTH, HEIGHT);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, WIDTH / HEIGHT, 0.1, 5000);
-const env = new Environment(scene), material = createModelMaterial(2.2, true);
+const env = new Environment(scene), material = createModelMaterial(2.2, true, false, 0, false, null, true);
 
 // A patch of ground, or water.
 function groundPatch(hex: string): THREE.Mesh {

@@ -8,7 +8,8 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import type { Biome } from '../biomes';
-import { createPlantMaterial, plantUniforms, MOST_BARE } from './environment';
+import { createPlantMaterial, plantUniforms, FADED, FADES, MOST_BARE } from './environment';
+import { LITTER_REACH, litterAt, type Broadleaf, type Leaves } from './foliage';
 import { randomFrom } from './landmarks';
 import { snowless } from './snowfall';
 import { MESH_CELL, smoothstep, type Terrain, type TerrainSample } from './terrain';
@@ -164,7 +165,22 @@ const PLANTS = {
   buttercup: flowers(5, 0.34, 5, 0.045, '#eec52f', '#c98f16', 'buttercup'),
   poppy: flowers(3, 0.44, 4, 0.075, '#c93a24', '#2b1a18', 'poppy'),
   bluebell: flowers(5, 0.32, 5, 0.05, '#6d74c9', '#4a4fa0', 'bluebell'),
+  // This fall's leaves, just down, each clump of them coloured by the tree it's from (FALLEN).
+  fallen: (() => {
+    const p = new Plant(), shades = [1, 0.7, 1.15, 0.85].map(v => new THREE.Color(v, v, v));
+    around(12, (i, a, r) => {
+      const d = 0.5 * Math.sqrt(r()), x = Math.cos(a) * d, z = Math.sin(a) * d, b = r() * 6.3, long = 0.13 + r() * 0.08;
+      p.leaf([x, 0.02 + r() * 0.03, z], [x + Math.cos(b) * long, 0.025 + r() * 0.05, z + Math.sin(b) * long], 0.11, shades[i % 4], shades[(i + 1) % 4]);
+    }, 'fallen');
+    return p.build();
+  })(),
 };
+const FALLEN: Record<Broadleaf['species'], THREE.Color[]> = {
+  oak: ['#a63a1c', '#8f4a1f', '#bb6322', '#7d3517'].map(h => new THREE.Color(h)),
+  birch: ['#d9a326', '#c9871e', '#e2b840'].map(h => new THREE.Color(h)),
+  willow: ['#b29a3b', '#938634'].map(h => new THREE.Color(h)),
+};
+const FALLEN_THICK = { green: 0, turned: 0.35, bare: 3.2 }; // clumps to a square metre right under a tree
 export type PlantId = keyof typeof PLANTS;
 export const PLANT_IDS = Object.keys(PLANTS) as PlantId[];
 
@@ -187,6 +203,7 @@ const DRIFTS: Partial<Record<PlantId, { size: number; over: number }>> = {
 // The share of each still standing clear when snow lies, all of it withered.
 const ABOVE_SNOW: Partial<Record<PlantId, number>> = { grass: 0.04, tall: 0.7, reed: 0.8, heather: 0.35, scrub: 1 };
 const STRAW = new THREE.Color(0.3, 0.24, 0.13), WITHERED = new THREE.Color(1.25, 0.95, 0.7); // the ground's colour for TINTED ones, and what turns the others
+const FLOWERS: PlantId[] = ['daisy', 'buttercup', 'poppy', 'bluebell']; // gone once the leaves turn
 // Everywhere but the desert, down to the water's edge, though no snow lies just there.
 const withers = (terrain: Terrain, s: TerrainSample) => snowless(terrain, { ...s, wet: -1 }) <= 0.5;
 const TINTED = new Set<PlantId>(['grass', 'tall']); // coloured by the ground they're on
@@ -195,8 +212,9 @@ const noise = createNoise2D(randomFrom('grass'));
 const EDGE_MOIST = 0.04, EDGE_ELEV = 0.012; // how raggedly one country's plants give way to the next's
 
 // How thick each plant grows at a spot, per square metre. way (-1 to 1) is the
-// plant's own luck at the edges of things. snowy: whether snow lies.
-export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number, way: number, snowy = false): Partial<Record<PlantId, number>> {
+// plant's own luck at the edges of things. snowy: whether snow lies. leaves:
+// how the trees' are, by which the flowers go too. (Fallen leaves aren't in it: they go by the trees.)
+export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number, way: number, snowy = false, leaves: Leaves = 'green'): Partial<Record<PlantId, number>> {
   if (s.wet > DRY) return {};
   const biome = terrain.biomeOf({ ...s, moist: s.moist + way * EDGE_MOIST, elev: s.elev + way * EDGE_ELEV });
   const base = COVER[biome];
@@ -210,6 +228,7 @@ export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number
   // Reeds in beds along the water's edge.
   if (s.wet > -0.14 && biome !== 'mountains') out.reed = (out.reed ?? 0) + 1.1 * smoothstep(0, 0.4, noise(x / 5 + 11, y / 5 + 70));
   if (snowy && withers(terrain, s)) for (const id of Object.keys(out) as PlantId[]) out[id]! *= ABOVE_SNOW[id] ?? 0;
+  if (leaves !== 'green') for (const id of FLOWERS) delete out[id];
   return out;
 }
 
@@ -220,6 +239,8 @@ export class Grass {
   private cells = new Map<string, Cell>();
   private material = createPlantMaterial();
   snowy = false; // whether snow lies: what's already planted keeps as it was till replanted
+  leaves: Leaves = 'green'; // how the trees' leaves are, likewise
+  broadleaves: (x: number, y: number, radius: number) => Broadleaf[] = () => []; // the trees that shed them, near a spot in tiles
 
   // groundColor gives the ground's colour; growth, how much may grow at a spot
   // in tiles, its ground at `height` in world metres, whatever the land is like:
@@ -298,6 +319,8 @@ export class Grass {
     const up = new THREE.Vector3(0, 1, 0), normal = new THREE.Vector3(), tilt = new THREE.Quaternion(), spin = new THREE.Quaternion();
     const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), size = new THREE.Vector3(), tint = new THREE.Color();
     const middle = new THREE.Vector3(CELL * m / 2, samples[(N + 1) * (N / 2) + N / 2].height * vs, CELL * m / 2);
+    const shed = this.snowy ? 0 : FALLEN_THICK[this.leaves], fades = { green: 0, turned: 1, bare: 2 }[this.leaves] * FADES;
+    const shedding = shed ? this.broadleaves(x0 + CELL / 2, y0 + CELL / 2, CELL * 0.71 + LITTER_REACH / m) : [];
     let reach = 0;
     const most = MOST * Math.max(0.05, grassTuning.density), tries = Math.round((CELL * m) ** 2 * most);
     for (let n = 0; n < tries; n++) {
@@ -314,8 +337,10 @@ export class Grass {
       const x = x0 + u * MESH_CELL, y = y0 + v * MESH_CELL;
 
       let left = roll, id: PlantId | null = null;
+      const cover = coverAt(this.terrain, s, x, y, way, this.snowy, this.leaves), litter = shedding.length ? litterAt(shedding, x, y, m) : null;
+      if (litter?.thick) cover.fallen = shed * litter.thick * (1 + 0.5 * noise(x * 1.3, y * 1.3 + 20)); // drifted into heaps
       // Grass last, so it makes way for the rest where they'd crowd each other out.
-      for (const [plant, thick] of (Object.entries(coverAt(this.terrain, s, x, y, way, this.snowy)) as [PlantId, number][]).reverse()) {
+      for (const [plant, thick] of (Object.entries(cover) as [PlantId, number][]).reverse()) {
         if ((left -= thick) < 0) { id = plant; break; }
       }
       if (!id) continue;
@@ -340,8 +365,16 @@ export class Grass {
       else if (TINTED.has(id)) {
         tint.setRGB(0, 0, 0);
         for (const [corner, w] of [[c0, w0], [c1, w1], [c2, w2]]) { const g = colors[corner]; tint.r += g.r * w; tint.g += g.g * w; tint.b += g.b * w; }
-        tint.multiplyScalar(light);
-      } else tint.setScalar(light);
+        // Fading with the ground (environment.ts), which goes by how green it is.
+        const faded = fades * smoothstep(0, 0.35, (tint.g - tint.r) / Math.max(tint.g, 0.001));
+        tint.setRGB(tint.r * (1 + (FADED[0] - 1) * faded), tint.g * (1 + (FADED[1] - 1) * faded), tint.b * (1 + (FADED[2] - 1) * faded)).multiplyScalar(light);
+      } else if (id === 'fallen') {
+        const colors = FALLEN[litter!.from!.species];
+        tint.copy(colors[Math.floor((big * 13.7) % 1 * colors.length)]).multiplyScalar(light);
+      } else {
+        tint.setScalar(light);
+        if (fades && id !== 'litter' && withers(this.terrain, s)) tint.setRGB(light * (1 + (FADED[0] - 1) * fades), light, light * (1 + (FADED[2] - 1) * fades));
+      }
       tints.push(tint.r, tint.g, tint.b);
     }
 

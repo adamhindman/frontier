@@ -10,7 +10,7 @@ describe('RuinSites', () => {
   it('is identical each time it is built', () => {
     const peak = () => {
       const s = new RuinSites('seed', new Solids());
-      s.sync([{ id: 'ruins_0', tile: { tileX: 3, tileY: 4 }, isCapital: false }], 6, () => 0);
+      s.sync([{ id: 'ruins_0', tile: { tileX: 3, tileY: 4 } }], 6, () => 0);
       return s.peak('ruins_0');
     };
     expect(peak()).toEqual(peak());

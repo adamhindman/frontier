@@ -44,7 +44,7 @@ export class LandmarkModels {
   readonly group = new THREE.Group();
   private models = new Map<string, Model>();
   private shown = new Map<string, THREE.Object3D | null>();
-  private material = createModelMaterial(2.2, true);
+  private material = createModelMaterial(2.2, true, false, 0, false, null, true);
   private at: { x: number; y: number; viewTiles: number } | null = null;
   shownNow: Landmark[] = []; // what's on show, for sighting through the spyglass
 

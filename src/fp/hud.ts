@@ -38,6 +38,7 @@ export interface HudState {
   rifle: 'away' | 'ready' | 'aiming';
   crouching: boolean;
   among: NationId | null; // the nation whose village or homestead you're in, if you're in one
+  lacks(code: string): boolean; // whether you've yet to be given what a key is for (briefing.ts), so its button isn't there
 }
 
 const fluencyLabel = (fluency: number) => `Fluency: ${Math.round(fluency * 100)}%`;
@@ -65,8 +66,10 @@ function compassCard(): string {
 }
 
 export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory, relations: Relations) {
+  const buttons: [code: string, el: HTMLElement][] = [];
   const button = (key: string, id: string) => {
     const el = document.createElement('button');
+    buttons.push([`Key${key}`, el]);
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
     // Keep focus off the button, or Space would press it again.
     el.addEventListener('mousedown', e => e.preventDefault());
@@ -87,10 +90,11 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
+    buttons.push([code, $(id)]);
   }
   $('pause').addEventListener('click', controls.pause);
 
-  // The journal's tabs: letters, places, renown, reputation.
+  // The journal's tabs: directions, quests, places, renown, reputation.
   for (const tab of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
     tab.addEventListener('mousedown', e => e.preventDefault());
     tab.addEventListener('click', () => {
@@ -154,14 +158,14 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
   let journalShows = '';
   function fillJournal() {
-    // Rebuilt only when something changed, or opened letters would snap shut.
-    const letters = journey.letters;
-    const contents = JSON.stringify([letters, journey.places, journey.activeQuests, renown.finds, relations.toSave()]);
+    // Rebuilt only when something changed, or opened directions would snap shut.
+    const directions = journey.directions;
+    const contents = JSON.stringify([directions, journey.places, journey.activeQuests, renown.finds, relations.toSave()]);
     if (contents === journalShows) return;
     journalShows = contents;
-    $('letters').replaceChildren(...letters.map(l => {
+    $('directions').replaceChildren(...directions.map(l => {
       const el = document.createElement('details');
-      el.className = 'letter';
+      el.className = 'directions';
       el.open = !l.isDone;
       el.append(...[l.title, ...l.text].map((t, i) => Object.assign(document.createElement(i ? 'p' : 'summary'), {
         textContent: t, className: [t === UNREAD ? 'unread' : '', i > 0 && i <= l.struck ? 'struck' : ''].join(' ').trim(),
@@ -179,6 +183,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
+    $('quests').replaceChildren(...journey.questLog.map(q => line(q.title, q.isDone ? 'Done' : '')));
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
       line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' ')
         + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} carvings read` : ''))));
@@ -330,6 +335,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
       canoe(CANOE_LABELS[option], grounded ?? expedition.canoeRefusal(s.x, s.y));
+      for (const [code, el] of buttons) el.hidden = s.lacks(code);
       $('lantern').hidden = stats.worklightLantern <= 0;
       $('lantern').classList.toggle('active', stats.worklightOn);
       if (!$('journal').hidden) fillJournal();
@@ -339,7 +345,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (!$('pack').hidden) fillPack();
       $('pack-button').classList.toggle('active', !$('pack').hidden);
       $('crouch-button').classList.toggle('active', s.crouching);
-      $('rifle-button').hidden = !inventory.has('rifle');
+      if (!inventory.has('rifle')) $('rifle-button').hidden = true;
       $('rifle-button').classList.toggle('active', s.rifle !== 'away');
       $('rifle-button').classList.toggle('unavailable', !inventory.has('cartridges'));
       const left = inventory.count('cartridges');

@@ -18,9 +18,9 @@ function approach(sites: Solids, angle: number, groundAt: number, from = 60) {
 describe('a temple', () => {
   testCarvings('temple');
 
-  it.each(['ruins_0', 'ruins_1', 'ruins_2', 'capital'])('lets you climb the stairs of %s but not its sides', id => {
+  it.each(['ruins_0', 'ruins_1', 'ruins_2'])('lets you climb the stairs of %s but not its sides', id => {
     const sites = new Solids();
-    new RuinSites('seed', sites).sync([{ id, tile: { tileX: 0, tileY: 0 }, isCapital: id === 'capital', kind: 'temple' }], 6, () => 10);
+    new RuinSites('seed', sites).sync([{ id, tile: { tileX: 0, tileY: 0 }, kind: 'temple' }], 6, () => 10);
     let climbed = 0, stopped = 0;
     for (let a = 0; a < Math.PI * 2; a += 0.04) {
       const { reached, highest } = approach(sites, a, 10);

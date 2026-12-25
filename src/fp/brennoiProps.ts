@@ -19,7 +19,7 @@ const FLOWERS = ['#e8b14a', '#d9c9ea', '#e8e4d6', '#d98a94'];
 
 const STAIR = { from: 1, step: 0.21, treads: 24, rise: 0.3 }; // round the oak: angles from +z, towards +x
 export const LOFT = { y: 7.4, from: 5.93, to: 8.3 };
-const LEAVES = [['#567a35', '#64893e', '#4d7030', '#6f9145'], ['#7a8a3a', '#8a9645', '#6b7d34', '#989a48'], ['#466b3a', '#3d5f33', '#547a45', '#4a6f3c']];
+const LEAVES = [['#567a35', '#64893e', '#4d7030', '#6f9145'], ['#7a8a3a', '#8a9645', '#6f7d34', '#989a48'], ['#466b3a', '#3d5f33', '#547a45', '#4a6f3c']];
 
 // Its girth at each height.
 const GIRTH: [number, number][] = [[-0.6, 3.3], [0.4, 2.55], [1.8, 2.1], [5, 1.92], [8.5, 1.85], [11.5, 1.45]];

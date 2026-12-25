@@ -113,6 +113,7 @@ export class WeatherFx {
   private snow = new Precipitation({
     count: 14000, velocity: new THREE.Vector3(5, -2.2, 2), flakeSize: 0.045, sway: 0.35, colour: '#ffffff', opacity: 0.9,
   });
+  sheltered = false; // under a roof: none falls round you
   private amounts = { rain: 0, snow: 0 };
   private lastCamera: THREE.Vector3 | null = null;
   private nextStrike = 6;
@@ -144,5 +145,6 @@ export class WeatherFx {
     this.lastCamera = camera.clone();
     this.rain.update(dt, time, camera, moved, this.amounts.rain, light);
     this.snow.update(dt, time, camera, moved, this.amounts.snow, light);
+    if (this.sheltered) this.rain.object.visible = this.snow.object.visible = false;
   }
 }

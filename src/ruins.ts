@@ -14,6 +14,7 @@ export const CAPITAL_REVEAL_RADIUS_TILES = 40;
 const SITE_ATTEMPTS = 2000;
 const CAPITAL_ATTEMPTS = 200;
 const LEG_VARIANCE  = 0.15; // each leg is its target length ±15%
+const ONWARD_VARIANCE = 0.09; // or ±9%, beyond the first city
 const CONE_HALF_DEG = 30;   // how far each leg may veer from the last one's heading
 
 // ── Geometry ──────────────────────────────────────────────────────────────────
@@ -40,8 +41,8 @@ function seededRng(text: string, offset: number): () => number {
 
 // A usable tile about targetMiles from `from`, within a cone around a heading.
 // Falls back to `from` itself if nothing in the cone is usable.
-function findSiteInCone(from: Tile, headingDeg: number, targetMiles: number, rng: () => number, isBlocked: SiteFilter): Tile {
-  const min = targetMiles * (1 - LEG_VARIANCE), max = targetMiles * (1 + LEG_VARIANCE);
+function findSiteInCone(from: Tile, headingDeg: number, targetMiles: number, rng: () => number, isBlocked: SiteFilter, variance = LEG_VARIANCE): Tile {
+  const min = targetMiles * (1 - variance), max = targetMiles * (1 + variance);
   for (let attempt = 0; attempt < SITE_ATTEMPTS; attempt++) {
     const rad = ((headingDeg + (rng() * CONE_HALF_DEG * 2 - CONE_HALF_DEG)) * Math.PI) / 180;
     const dist = (min + rng() * (max - min)) / MILES_PER_TILE;
@@ -120,6 +121,28 @@ export function planCapital(opts: {
   return { site, rng };
 }
 
+// Lays out the next chapter's sites, on from the last city and each roughly
+// straight on from the one before, whichever way that is. `known` is as for the first chain.
+export function planOnward(opts: {
+  seed: string;
+  from: Tile;
+  headingDeg: number;
+  legMiles: readonly number[];
+  isBlocked: SiteFilter;
+  known?: (index: number) => Tile | undefined;
+}): Tile[] {
+  const rng = seededRng(opts.seed, 0xf0e);
+  const sites: Tile[] = [];
+  let prev = opts.from, headingDeg = opts.headingDeg;
+  opts.legMiles.forEach((miles, i) => {
+    const rolled = findSiteInCone(prev, headingDeg, miles, rng, opts.isBlocked, ONWARD_VARIANCE); // rolled even if known, as above
+    const next = opts.known?.(i) ?? rolled;
+    headingDeg = bearingOf(next.tileX - prev.tileX, next.tileY - prev.tileY);
+    sites.push(prev = next);
+  });
+  return sites;
+}
+
 // Names in an invented language that sounds late Roman or Byzantine: stems
 // built from Latin and Greek sounds, with Latin and Greek place endings, and
 // now and then a Latin or Greek word before them, as in Castra Velana or
@@ -137,8 +160,10 @@ const ENDINGS = {
 };
 const LATIN_WORDS = ['Castra', 'Forum', 'Vicus', 'Colonia', 'Turris'];
 const GREEK_WORDS = ['Kastron', 'Nea', 'Palaia'];
-// Real names and words the generator could hit on by chance.
-const TAKEN = new Set(['Stella', 'Enna', 'Issos', 'Mousa', 'Roma', 'Romanum', 'Ravenna', 'Verona', 'Capua', 'Nola', 'Sardis', 'Tarsos', 'Delos', 'Naxos', 'Patara', 'Antium', 'Latium', 'Forum Romanum']);
+/** What the City, where the first chapter ends, is called in every game. */
+export const CITY_NAME = 'Aurantium';
+// Names the generator could hit on by chance: the City's, and real names and words.
+const TAKEN = new Set([CITY_NAME,'Stella', 'Enna', 'Issos', 'Mousa', 'Roma', 'Romanum', 'Ravenna', 'Verona', 'Capua', 'Nola', 'Sardis', 'Tarsos', 'Delos', 'Naxos', 'Patara', 'Antium', 'Latium', 'Forum Romanum']);
 
 export function randomRuinName(random: () => number = Math.random): string {
   const pick = <T>(arr: T[]) => arr[Math.floor(random() * arr.length)];

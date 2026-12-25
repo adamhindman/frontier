@@ -11,9 +11,11 @@ import type { Camp } from './expedition';
 
 const soft = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 3, r);
 
+const WOOL = '#64443a', STRIPE = '#a89c80'; // your blanket
+
 // The head end is towards -z.
 const BEDROLL = (() => {
-  const b = new Builder('bedroll'), WOOL = '#64443a', STRIPE = '#a89c80', COAT = '#5f5a4a';
+  const b = new Builder('bedroll'), COAT = '#5f5a4a';
   b.add(soft(0.82, 0.03, 2.05, 0.012).translate(0, 0.012, 0), '#57523f', 0.04);          // a waxed groundsheet
   b.add(soft(0.68, 0.08, 1.88, 0.035).translate(0, 0.06, 0), '#b9a883', 0.04);           // a pad
   b.add(soft(0.76, 0.11, 1.28, 0.05).translate(0, 0.075, 0.32), WOOL, 0.04);             // a blanket
@@ -25,9 +27,9 @@ const BEDROLL = (() => {
 
 const FUR_BEDROLL = buildFurBedroll();
 
-// Standing, its front towards +z.
-const PACK = (() => {
-  const b = new Builder('pack'), CANVAS = '#63604a', LEATHER = '#4c3828', BRASS = '#b89545';
+/** Your pack, standing at the origin, its front towards +z. */
+export function drawPack(b: Builder) {
+  const CANVAS = '#63604a', LEATHER = '#4c3828', BRASS = '#b89545';
   b.posed([0, 0, 0], [-0.13, 0, 0.04], () => {
     b.add(soft(0.42, 0.52, 0.25, 0.08).translate(0, 0.26, 0), CANVAS, 0.04);
     b.add(soft(0.45, 0.13, 0.31, 0.055).translate(0, 0.52, 0.015), LEATHER, 0.05);       // the flap
@@ -43,8 +45,22 @@ const PACK = (() => {
   });
   // A tin cup hung at its side.
   b.add(new THREE.CylinderGeometry(0.04, 0.035, 0.07, 12).translate(0.3, 0.2, 0.1), '#a9acae', 0.05);
-  return b.build().geometry;
-})();
+}
+const PACK = (() => { const b = new Builder('pack'); drawPack(b); return b.build().geometry; })();
+
+/** Your pack with the bedroll rolled up and strapped beneath it, standing on that. */
+export function drawPackWithBedroll(b: Builder) {
+  const r = 0.09;
+  b.posed([0, r * 1.75, 0], [0, 0, 0], () => drawPack(b));
+  b.posed([0, r, 0.01], [0, 0, Math.PI / 2], () => {
+    b.limb([[0, -0.31, 0], [0, 0.31, 0]], [r, r], WOOL, 14, 0, { cap: 0 });
+    for (const s of [-1, 1]) {
+      b.limb([[0, s * 0.255, 0], [0, s * 0.28, 0]], [r + 0.002, r + 0.002], STRIPE, 14);
+      b.limb([[0, s * 0.31, 0], [0, s * 0.313, 0]], [r * 0.72, r * 0.72], STRIPE, 14, 0, { cap: 0 }).limb([[0, s * 0.313, 0], [0, s * 0.316, 0]], [r * 0.45, r * 0.45], WOOL, 14, 0, { cap: 0 }); // the coil, at its ends
+      b.limb([[0, s * 0.11 - 0.016, 0], [0, s * 0.11 + 0.016, 0]], [r + 0.007, r + 0.007], '#3d2615', 14); // in line with the pack's own straps
+    }
+  });
+}
 
 // Something to sit on: a length of log lying across the way you face (-z), or
 // a flat stone where there's no wood. Both sunk in a little, for sloping ground.

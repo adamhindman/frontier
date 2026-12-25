@@ -123,13 +123,13 @@ function transitionsAt(daysTraveled: number): TransitionTable {
   return MONTH_TRANSITIONS[Math.floor((daysTraveled % DAYS_PER_YEAR) / DAYS_PER_MONTH)];
 }
 
-export const isWinter = (daysTraveled: number) => daysTraveled % DAYS_PER_YEAR >= DAYS_PER_SEASON * 3;
+export const dayOfYear = (daysTraveled: number) => daysTraveled % DAYS_PER_YEAR; // 0 on the first of spring
+export const isWinter = (daysTraveled: number) => dayOfYear(daysTraveled) >= DAYS_PER_SEASON * 3;
 
 export function getSeasonLabel(daysTraveled: number): string {
   const SEASON_NAMES = ['Spring', 'Summer', 'Fall', 'Winter'];
   const PHASE_NAMES  = ['Early', 'Mid', 'Late'];
-  const dayOfYear    = daysTraveled % DAYS_PER_YEAR;
-  const monthOfYear  = Math.floor(dayOfYear / DAYS_PER_MONTH);
+  const monthOfYear  = Math.floor(dayOfYear(daysTraveled) / DAYS_PER_MONTH);
   const season       = Math.floor(monthOfYear / MONTHS_PER_SEASON);
   const phase        = monthOfYear % MONTHS_PER_SEASON;
   return `${PHASE_NAMES[phase]} ${SEASON_NAMES[season]}`;

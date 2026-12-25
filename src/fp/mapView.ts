@@ -16,7 +16,7 @@
 import { BIOMES, type Biome } from '../biomes';
 import { MILES_PER_TILE } from '../playerStats';
 import { type Terrain } from './terrain';
-import { type Place } from './journey';
+import { isCity, type Place } from './journey';
 import { type Find } from './renown';
 import { type KnownVillage } from './relations';
 import { NATIONS } from './peoples';
@@ -285,14 +285,14 @@ export class SketchMap {
         ctx.arc(sx, sy, 4, 0, Math.PI * 2);
         ctx.stroke();
       } else {
-        const r = p.id === 'capital' ? 6 : 4.5;
+        const r = isCity(p.id) ? 6 : 4.5;
         ctx.rect(sx - r, sy - r, r * 2, r * 2);
         ctx.fillStyle = INK;
         if (p.known === 'found') ctx.fill();
         ctx.stroke();
       }
       if (p.id.startsWith('pin_')) continue; // pins go by colour alone
-      const written = p.id === 'capital' || p.id.startsWith('ruins_');
+      const written = isCity(p.id) || p.id.startsWith('ruins_');
       this.label(p.id === 'start' ? 'where you began' : p.name, sx, sy, written ? HAND : 'italic 14px Alegreya, Georgia, serif');
     }
 

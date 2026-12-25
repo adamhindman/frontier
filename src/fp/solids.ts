@@ -58,10 +58,11 @@ export class Solids {
     return best;
   }
 
-  blocked(x: number, z: number, feet: number): boolean {
+  // body: how far you reach round (x, z), or 0 for whether that spot itself is in stone.
+  blocked(x: number, z: number, feet: number, body = BODY_RADIUS): boolean {
     for (const e of this.entries.values()) {
       if (!isNear(e, x, z)) continue;
-      for (const b of e.blocks) if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, BODY_RADIUS)) return true;
+      for (const b of e.blocks) if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, body)) return true;
     }
     return false;
   }

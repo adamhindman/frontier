@@ -1,4 +1,4 @@
-// The quest for the capital in the first-person version: where the ruins are,
+// The quest for the City ('capital' in ids and saves) in the first-person version: where the ruins are,
 // which places the player knows about, and what naming them leads to. No DOM or
 // Three.js.
 
@@ -6,7 +6,7 @@ import { ARTIFACTS, type ArtifactDef } from '../artifacts';
 import type { PlayerStats } from '../playerStats';
 import { QuestManager, type Quest } from '../quests';
 import {
-  CAPITAL_REVEAL_RADIUS_TILES, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planRuinsChain, randomRuinName, type Tile,
+  CAPITAL_REVEAL_RADIUS_TILES, CITY_NAME, RUINS_IN_CHAIN, bearingOf, milesBetween, planCapital, planOnward, planRuinsChain, randomRuinName, type Tile,
 } from '../ruins';
 import { formatApproxLocation, formatApproxLocationCompact } from '../worldQueries';
 import { Scatter, clearing, describe, kindOf, randomFrom, type Landmark } from './landmarks';
@@ -37,15 +37,24 @@ export interface MapPin {
   notes: string;          // user-editable freeform text
 }
 
-// Miles from start to ruins 0, then ruin to ruin, then on to the capital: short
+// Miles from start to ruins 0, then ruin to ruin, then on to the City: short
 // enough to walk, long enough to need the directions.
 export const RUINS_LEG_MILES   = [10, 25, 35, 50];
 export const CAPITAL_LEG_MILES = 80;
+// The second chapter, from the City to ruins 4, on through the rest, and to the
+// next city: each leg a bit longer than its like in the first.
+export const ONWARD_LEG_MILES = [27.5, 40, 55, 90];
+
+/** Whether a place is a city: 'capital' is the City, 'capital_2' the next. */
+export const isCity = (id: string) => id.startsWith('capital');
+const NEXT_CITY = 'capital_2';
 
 const ROUTE_TRIALS = 25; // sites for the first ruins to try writing directions to
 
 const FIND_RADIUS_TILES = 7;    // close enough to have found the ruins
-const CAPITAL_FIND_TILES = 14;  // the capital: anywhere in its sprawl
+const CAPITAL_FIND_TILES = 21;  // the City: just outside its walls
+
+const CITY_QUEST = 'Reach the City';
 
 // Artifacts whose effects exist in first person so far.
 const WORKING_ARTIFACTS = ['night_boots', 'worklight_lantern'];
@@ -68,7 +77,7 @@ export interface KnownStop { id: string; name: string; words: string; x: number;
 // of `total`, with a gap in `text` for each one not yet read.
 // `struck`: how many stages from the start are behind you: all those up to the
 // furthest stop on your map, whether or not you came by the ones before it.
-export interface Letter { title: string; text: string[]; isDone: boolean; struck: number; carvings?: { found: number; total: number; at: string } }
+export interface Directions { title: string; text: string[]; isDone: boolean; struck: number; carvings?: { found: number; total: number; at: string } }
 
 // What reaching a place on the quest comes to.
 export interface Arrival { id: string; name: string; label?: string; isCapital: boolean }
@@ -78,17 +87,22 @@ export interface Reading {
   text: string;            // the stage of directions it gives
   first: boolean;          // the first read at these ruins: the next place is now known
   found: number; total: number;
-  leadsTo: 'ruins' | 'capital';
+  leadsTo: 'ruins' | 'capital' | 'capital_2';
+  goal: string;            // the next place's name
 }
 
-// Shown in a letter for a carving not yet read.
+// What the last to leave the City painted on its wall, put into words.
+export interface Message { from: string; to: string; way: string[]; first: boolean }
+
+// Shown in the directions for a carving not yet read.
 export const UNREAD = '[Part of the inscription you haven’t found yet.]';
 
 export class Journey {
   readonly capital: Tile;
   readonly places: Place[];
   readonly roads: Roads; // the old roads: round the ruins and landmarks, with one from each town's gate
-  private ruins: Tile[];
+  // Where each leg ends: ruins 0 to 3, the City, ruins 4 to 6, and the next city.
+  readonly goals: { id: string; tile: Tile }[];
   private quests = new QuestManager({ onComplete: q => { this.completed = q; } });
   private completed: Quest | null = null;
   private allRoutes: (Route | null)[] | null = null;
@@ -104,6 +118,7 @@ export class Journey {
     readonly start: Tile,
     save?: JourneySave,
     private kind?: RuinKind, // makes every ruins this kind, for testing
+    private camp?: Disc,     // the expedition's camp at the start (landing.ts), which no road goes through
   ) {
     this.places = save?.places ?? [];
     this.places.filter(p => p.id.startsWith('pin_')).forEach((p, i) => {
@@ -119,24 +134,33 @@ export class Journey {
       isBlocked: (x, y, from, urgency) =>
         !this.suitsRuins(x, y, from, urgency) || (from === start && !suitsDirections(x, y)),
     });
-    this.ruins = plan.sites;
     this.capital = planCapital({
       seed, lastRuins: plan.sites[RUINS_IN_CHAIN - 1], headingDeg: plan.headingDeg, legMiles: CAPITAL_LEG_MILES,
       isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
     }).site;
+    // On into the next chapter, the way you were going when you came to the City.
+    const last = plan.sites[RUINS_IN_CHAIN - 1], ids = ONWARD_LEG_MILES.map((_, i) => i + 1 < ONWARD_LEG_MILES.length ? `ruins_${RUINS_IN_CHAIN + i}` : NEXT_CITY);
+    const onward = planOnward({
+      seed, from: this.capital, headingDeg: bearingOf(this.capital.tileX - last.tileX, this.capital.tileY - last.tileY), legMiles: ONWARD_LEG_MILES,
+      known: i => this.places.find(p => p.id === ids[i]),
+      isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
+    });
+    this.goals = [
+      ...plan.sites.map((tile, i) => ({ id: `ruins_${i}`, tile })), { id: 'capital', tile: this.capital }, ...onward.map((tile, i) => ({ id: ids[i], tile })),
+    ];
     this.roads = this.layRoads();
-    this.read= new Set(save?.read ?? []);
+    this.read = new Set(save?.read ?? []);
     this.seen = new Set(save?.stops?.seen ?? []);
     this.marked = new Set(save?.stops?.marked ?? []);
     if (save) {
-      this.quests.restore(save.quests);
-      // Places from when you named them by hand, left unnamed.
+      this.quests.restore(save.quests.map(q => q.id === 'quest_capital' ? { ...q, title: CITY_QUEST } : q)); // it was once called the capital
+      // Places from when you named them by hand, left unnamed, and the City from when its name differed with each seed.
       for (const p of this.places) {
-        if (p.name === 'Nameless ruins' || p.name === 'Nameless capital') p.name = this.nameFor(p.id);
+        if (p.name === 'Nameless ruins' || p.id === 'capital') p.name = this.nameFor(p.id);
       }
       // Places reached but never named, from when naming finished a quest.
       for (const p of this.places) if (p.known === 'found') this.quests.notify('place_reached', { pinId: p.id });
-      // Games saved before carvings had every letter handed over whole.
+      // Games saved before carvings had all directions handed over whole.
       if (!save.read) {
         for (let i = 0; i < RUINS_IN_CHAIN; i++) {
           const handedOver = i + 1 < RUINS_IN_CHAIN ? !!this.find(`ruins_${i + 1}`) : this.namedRuins >= RUINS_IN_CHAIN;
@@ -154,6 +178,10 @@ export class Journey {
   }
 
   get activeQuests() { return this.quests.getAll().filter(q => q.status === 'active'); }
+  /** What the journal's Quests tab lists. The quests above only track places, under names you may not know yet. */
+  get questLog(): { title: string; isDone: boolean }[] {
+    return [{ title: `Find the lost city of ${CITY_NAME}`, isDone: this.find('capital')?.known === 'found' }];
+  }
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
   get capitalUnlocked() { return this.namedRuins >= RUINS_IN_CHAIN; }
 
@@ -162,7 +190,7 @@ export class Journey {
   // The ruins stand first, then the roads are laid round them and round
   // whatever is scattered about, and the directions come last.
   private layRoads(): Roads {
-    const sites = this.ruins.map((t, i) => ({ id: `ruins_${i}`, x: t.tileX, y: t.tileY, r: GROUND[this.kindOf(`ruins_${i}`)] }));
+    const sites = this.goals.filter(g => !isCity(g.id)).map(({ id, tile }) => ({ id, x: tile.tileX, y: tile.tileY, r: GROUND[this.kindOf(id)] }));
     const discs = this.grounds;
     const scatter = new Scatter(this.terrain, this.seed, this.reserved), MOST = 12;
     return new Roads(this.terrain, this.seed, {
@@ -171,60 +199,78 @@ export class Journey {
         return gate ? [{ id, x, y, facing: townFacing(siteRandom(this.seed, id)), gate: gate / METRES_PER_TILE, ground: r }] : [];
       }),
       obstacles: (x, y, r) => [
-        ...discs, ...scatter.near(x, y, r + MOST).map(l => ({ x: l.x, y: l.y, r: clearing(l.kind) - 1 })),
+        ...discs, ...(this.camp ? [this.camp] : []), ...scatter.near(x, y, r + MOST).map(l => ({ x: l.x, y: l.y, r: clearing(l.kind) - 1 })),
       ].filter(d => Math.hypot(d.x - x, d.y - y) < d.r + r),
     });
   }
 
-  // The way to each ruin in turn and then the capital. Null where the land
+  // The way to each goal in turn. Null where the land
   // can't be described. Worked out together, so no two legs' features clash.
   get routes(): (Route | null)[] {
     if (this.allRoutes) return this.allRoutes;
-    const stops = [this.start, ...this.ruins, this.capital], taken: Landmark[] = [];
+    const stops = this.reserved, taken: Landmark[] = [];
     return this.allRoutes = stops.slice(1).map((goal, i) => {
       const route = planRoute(this.terrain, this.seed, {
         id: `leg${i}`, start: stops[i], goal, taken, avoid: stops.filter((_, k) => k !== i && k !== i + 1),
-        goalName: goal === this.capital ? 'The capital' : undefined,
-        roads: this.roads, startTown: `ruins_${i - 1}`, goalTown: `ruins_${i}`,
+        goalName: this.goalName(i),
+        roads: this.roads, startTown: this.fromId(i), goalTown: this.goals[i].id,
       });
       if (route) taken.push(...route.landmarks);
       return route;
     });
   }
 
-  // Every letter found so far, newest first: the first, then the way on from
-  // each ruins where you've read at least one carving.
-  get letters(): Letter[] {
-    return this.routes.map((_, i) => i).filter(leg => leg === 0 || this.foundAt(`ruins_${leg - 1}`) > 0)
-      .map(leg => this.letter(leg)).reverse();
+  // Where a leg sets out from.
+  private fromId(leg: number): string { return leg ? this.goals[leg - 1].id : 'start'; }
+
+  /** Whether you've come as far as the first waypoint on the way, or the first ruins. */
+  get isUnderWay(): boolean { return this.seen.size > 0 || this.places.some(p => p.id.startsWith('ruins_') && p.known === 'found'); }
+
+  // What the directions call where a leg ends. Those who left the City name
+  // where they were going, as do the carvings after that of the next city.
+  private goalName(leg: number): string {
+    const { id } = this.goals[leg];
+    return id === 'capital' ? 'The City' : id === NEXT_CITY || this.fromId(leg) === 'capital' ? this.nameFor(id) : 'The ruins';
   }
 
-  // The directions for a leg, one entry per stage, '{from}' filled in.
-  private stages(leg: number): string[] {
-    const isCapital = leg === RUINS_IN_CHAIN;
-    const from = leg ? this.find(`ruins_${leg - 1}`) : null;
-    const goal = isCapital ? this.capital : this.ruins[leg], origin = from ?? this.start;
-    const text = this.routes[leg]?.directions ?? [
-      `${isCapital ? 'The capital is' : 'The ruins are'} ${formatApproxLocation(milesBetween(origin, goal), bearingOf(goal.tileX - origin.tileX, goal.tileY - origin.tileY)).replace('About', 'about')} of {from}.`,
+  // The directions found so far, leg by leg, newest first: the first, then the way on from
+  // each ruins where you've read at least one carving, and from the City once
+  // you've read what's painted there.
+  get directions(): Directions[] {
+    return this.routes.map((_, i) => i).filter(leg => leg === 0 || this.foundAt(this.fromId(leg)) > 0)
+      .map(leg => this.directionsFor(leg)).reverse();
+  }
+
+  // Whether you've read a stage of a leg's directions. The message in the City gives them all.
+  private hasRead(leg: number, stage: number): boolean {
+    const from = this.fromId(leg);
+    return leg === 0 || this.read.has(`${from}:${isCity(from) ? 0 : stage}`);
+  }
+
+  // The directions for a leg, one entry per stage, '{from}' filled in. brief: without the country on the way.
+  private stages(leg: number, brief = false): string[] {
+    const from = leg ? this.find(this.fromId(leg)) : null;
+    const goal = this.goals[leg].tile, origin = this.reserved[leg], called = this.goalName(leg);
+    const text = this.routes[leg]?.[brief ? 'brief' : 'directions'] ?? [
+      `${called} ${called === 'The ruins' ? 'are' : 'is'} ${formatApproxLocation(milesBetween(origin, goal), bearingOf(goal.tileX - origin.tileX, goal.tileY - origin.tileY)).replace('About', 'about')} of {from}.`,
     ];
-    const fromName = from?.name ?? 'camp', stops = this.routes[leg]?.stops ?? [];
+    const fromName = from?.name ?? (leg ? this.nameFor(this.fromId(leg)) : 'camp'), stops = this.routes[leg]?.stops ?? [];
     return text.map((t, k) => t.replace('{from}', fromName)
       .replace('{stop.prev}', stops[k - 1] ? this.stopName(stops[k - 1]) : fromName)
       .replace('{stop}', stops[k] ? this.stopName(stops[k]) : ''));
   }
 
-  private letter(leg: number): Letter {
-    const isCapital = leg === RUINS_IN_CHAIN;
-    const to = this.find(isCapital ? 'capital' : `ruins_${leg}`);
+  private directionsFor(leg: number): Directions {
+    const { id } = this.goals[leg], to = this.find(id);
     const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
-    const title = isDone ? `To ${to.name}` : isCapital ? 'To the capital' : leg ? 'To the next ruins' : 'To the first ruins';
+    const title = isDone ? `To ${to.name}` : id === 'capital' ? 'To the City' : id === NEXT_CITY ? `To ${this.nameFor(id)}` : leg ? 'To the next ruins' : 'To the first ruins';
     const stops = this.routes[leg]?.stops ?? [];
     const struck = isDone ? this.stages(leg).length : stops.reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
-    if (!leg) return { title, text: this.stages(0), isDone, struck };
-    const at = `ruins_${leg - 1}`, total = this.carvings(at);
+    const at = this.fromId(leg), total = this.carvings(at);
+    if (!leg || isCity(at)) return { title, text: this.stages(leg), isDone, struck };
     return {
       title, isDone, struck,
-      text: this.stages(leg).map((t, k) => this.read.has(`${at}:${k}`) ? t : UNREAD),
+      text: this.stages(leg).map((t, k) => this.hasRead(leg, k) ? t : UNREAD),
       carvings: { found: this.foundAt(at), total, at: this.find(at)?.name ?? 'the ruins' },
     };
   }
@@ -235,7 +281,7 @@ export class Journey {
   stopName(stop: Pick<Stop, 'id'>): string {
     if (!this.stopNames) {
       const names = new Map<string, string>();
-      const taken = new Set([...Array(RUINS_IN_CHAIN).keys()].map(i => this.nameFor(`ruins_${i}`)).concat(this.nameFor('capital')));
+      const taken = new Set(this.goals.map(g => this.nameFor(g.id)));
       for (const route of this.routes) for (const s of route?.stops ?? []) {
         let name = '';
         for (let n = 0; !name || taken.has(name); n++) name = randomRuinName(randomFrom(`${this.seed}:${s.id}:name:${n}`));
@@ -251,8 +297,7 @@ export class Journey {
   get knownStops(): KnownStop[] {
     const known: KnownStop[] = [];
     this.routes.forEach((route, leg) => route?.stops.forEach((s, stage) => {
-      const readable = leg === 0 || this.read.has(`ruins_${leg - 1}:${stage}`);
-      if (!readable) return;
+      if (!this.hasRead(leg, stage)) return;
       const reach = isNatural(s) ? s.reach : (kindOf(s.kind).radius ?? 0) + 3;
       known.push({
         id: s.id, name: this.stopName(s), words: isNatural(s) ? s.words : describe(s), x: s.x, y: s.y, reach,
@@ -299,10 +344,16 @@ export class Journey {
 
   // ── Carvings and artifacts among the ruins ──
 
-  // How many carvings a ruins holds: one for each stage of the way on.
-  carvings(ruinsId: string): number {
-    const i = Number(ruinsId.match(/^ruins_(\d+)$/)?.[1] ?? -1);
-    return i < 0 ? 0 : this.routes[i + 1]?.directions.length ?? 1;
+  // The leg that sets out from a place, if one does.
+  private legFrom(id: string): number | null {
+    const i = this.goals.findIndex(g => g.id === id);
+    return i < 0 || i + 1 >= this.goals.length ? null : i + 1;
+  }
+
+  // How many carvings a ruins holds: one for each stage of the way on. In the City it's the one message.
+  carvings(id: string): number {
+    const leg = this.legFrom(id);
+    return leg === null ? 0 : isCity(id) ? 1 : this.routes[leg]?.directions.length ?? 1;
   }
 
   foundAt(ruinsId: string): number {
@@ -315,15 +366,23 @@ export class Journey {
 
   // Reads a carving. The first read at a ruins makes the next place known.
   readCarving(ruinsId: string, stage: number): Reading | null {
-    const i = Number(ruinsId.match(/^ruins_(\d+)$/)?.[1] ?? -1);
-    if (i < 0 || stage < 0 || stage >= this.carvings(ruinsId)) return null;
-    const first = this.foundAt(ruinsId) === 0;
+    const leg = this.legFrom(ruinsId);
+    if (leg === null || isCity(ruinsId) || stage < 0 || stage >= this.carvings(ruinsId)) return null;
+    const first = this.foundAt(ruinsId) === 0, { id } = this.goals[leg];
     this.read.add(`${ruinsId}:${stage}`);
-    if (first && i + 1 < RUINS_IN_CHAIN && !this.find(`ruins_${i + 1}`)) this.reveal(i + 1);
+    if (first && !isCity(id) && !this.find(id)) this.reveal(leg);
     return {
-      text: this.stages(i + 1)[stage], first, found: this.foundAt(ruinsId), total: this.carvings(ruinsId),
-      leadsTo: i + 1 < RUINS_IN_CHAIN ? 'ruins' : 'capital',
+      text: this.stages(leg)[stage], first, found: this.foundAt(ruinsId), total: this.carvings(ruinsId),
+      leadsTo: id === 'capital' || id === NEXT_CITY ? id : 'ruins', goal: this.nameFor(id),
     };
+  }
+
+  // Reads what's painted on the City's wall, which makes the next ruins known.
+  readMessage(): Message {
+    const leg = this.legFrom('capital')!, first = this.foundAt('capital') === 0;
+    this.read.add('capital:0');
+    if (!this.find(this.goals[leg].id)) this.reveal(leg);
+    return { from: this.nameFor('capital'), to: this.nameFor(NEXT_CITY), way: this.stages(leg, true), first };
   }
 
   // The artifact lying in a ruins, if one was left there and you haven't taken
@@ -347,29 +406,33 @@ export class Journey {
   }
 
   // Ground other features should keep clear of.
-  get reserved(): Tile[] { return [this.start, ...this.ruins, this.capital]; }
+  get reserved(): Tile[] { return [this.start, ...this.goals.map(g => g.tile)]; }
 
-  // The ground every ruin covers, known of yet or not, and the capital's.
+  // The ground every ruin and city covers, known of yet or not.
   get grounds(): Disc[] {
-    return [
-      ...this.ruins.map((t, i) => ({ x: t.tileX, y: t.tileY, r: GROUND[this.kindOf(`ruins_${i}`)] })),
-      { x: this.capital.tileX, y: this.capital.tileY, r: GROUND.capital },
-    ];
+    return this.goals.map(({ id, tile }) => ({ x: tile.tileX, y: tile.tileY, r: isCity(id) ? GROUND.capital : GROUND[this.kindOf(id)] }));
   }
 
-  // Ruin sites to draw. The capital is always out there; ruins appear with their quest.
+  // The cities, and where you come to each from.
+  get cities(): { id: string; tile: Tile; from: Tile }[] {
+    return this.goals.flatMap(({ id, tile }, i) => isCity(id) ? [{ id, tile, from: this.goals[i - 1].tile }] : []);
+  }
+
+  // Ruin sites to draw. The cities are always out there; ruins appear with their quest.
   get sites(): { id: string; tile: Tile; isCapital: boolean; carvings: number }[] {
     return [
       ...this.places.filter(p => p.id.startsWith('ruins_')).map(p => ({ id: p.id, tile: p as Tile, isCapital: false, carvings: this.carvings(p.id) })),
-      { id: 'capital', tile: this.capital, isCapital: true, carvings: 0 },
+      ...this.cities.map(({ id, tile }) => ({ id, tile, isCapital: true, carvings: 0 })),
     ];
   }
 
-  // What you've been told of but haven't seen: ruins, and the capital once a
-  // carving at the last ruins has told you something of the way to it.
+  // What you've been told of but haven't seen: ruins, and a city once a
+  // carving at the ruins before it has told you something of the way there.
   get sought(): { id: string; tileX: number; tileY: number }[] {
     const sought: { id: string; tileX: number; tileY: number }[] = this.places.filter(p => p.known === 'rumoured');
-    if (!this.find('capital') && this.foundAt(`ruins_${RUINS_IN_CHAIN - 1}`) > 0) sought.push({ id: 'capital', ...this.capital });
+    this.goals.forEach(({ id, tile }, leg) => {
+      if (isCity(id) && !this.find(id) && this.foundAt(this.fromId(leg)) > 0) sought.push({ id, ...tile });
+    });
     return sought;
   }
 
@@ -382,15 +445,15 @@ export class Journey {
     const tilesTo = (t: Tile) => Math.hypot(t.tileX - here.tileX, t.tileY - here.tileY);
     const said: { id: string; text: string }[] = [];
     let arrived: Arrival | null = null;
-    if (!this.find('capital') && tilesTo(this.capital) <= CAPITAL_REVEAL_RADIUS_TILES) said.push({ id: 'capital', text: this.spot('capital')! });
+    for (const { id, tile } of this.cities) if (!this.find(id) && tilesTo(tile) <= CAPITAL_REVEAL_RADIUS_TILES) said.push({ id, text: this.spot(id)! });
     for (const place of this.places) {
-      if (place.known === 'found' || tilesTo(place) > (place.id === 'capital' ? CAPITAL_FIND_TILES : FIND_RADIUS_TILES)) continue;
+      if (place.known === 'found' || tilesTo(place) > (isCity(place.id) ?CAPITAL_FIND_TILES : FIND_RADIUS_TILES)) continue;
       place.known = 'found';
       const questFor = this.activeQuests.some(q => q.data.pinId === place.id);
       this.quests.notify('place_reached', { pinId: place.id });
       if (place.id.startsWith('ruins_')) place.label = labelFor(this.terrain, place) ?? undefined;
-      if (questFor) arrived = { id: place.id, name: place.name, label: place.label, isCapital: place.id === 'capital' };
-      else if (place.id !== 'capital') said.push({ id: place.id, text: `You’ve reached ${place.name}.` });
+      if (questFor) arrived = { id: place.id, name: place.name, label: place.label, isCapital: isCity(place.id) };
+      else if (!isCity(place.id)) said.push({ id: place.id, text: `You’ve reached ${place.name}.` });
     }
     return { said, arrived };
   }
@@ -398,10 +461,12 @@ export class Journey {
   // The player has seen a site from afar. Returns a message the first time.
   spot(id: string): string | null {
     const place = this.find(id);
-    if (id === 'capital' && !place) {
-      const name = this.nameFor(id);
-      this.addQuest('quest_capital', 'Reach the ancient capital', this.addPlace(id, this.capital, name, 'spotted'));
-      return `A vast ruined city. The ancient capital! You call it ${name}.`;
+    const city = place ? undefined : this.cities.find(c => c.id === id);
+    if (city) {
+      const name = this.nameFor(id), isNext = id === NEXT_CITY;
+      this.addQuest(`quest_${id}`, isNext ? `Reach ${name}` : CITY_QUEST, this.addPlace(id, city.tile, name, 'spotted'));
+      if (isNext) return `Walls, towers, and a great broken dome over them. It’s a city! It must be ${name}.`;
+      return `Walls, towers, and a great broken dome over them. It’s the City! It can only be ${name}.`;
     }
     if (place?.known !== 'rumoured') return null;
     place.known = 'spotted';
@@ -428,14 +493,16 @@ export class Journey {
 
   // ── Internals ──
 
-  private reveal(index: number) {
-    const place = this.addPlace(`ruins_${index}`, this.ruins[index], this.nameFor(`ruins_${index}`), 'rumoured');
-    this.addQuest(`quest_ruins_${index}`, `Find ${place.name}`, place);
+  // Makes the ruins a leg ends at known.
+  private reveal(leg: number) {
+    const { id, tile } = this.goals[leg], place = this.addPlace(id, tile, this.nameFor(id), 'rumoured');
+    this.addQuest(`quest_${id}`,`Find ${place.name}`, place);
   }
 
   // A name for a place on the quest, the same every game with this seed and
-  // never one already used.
+  // never one already used. The City's is the same in every game.
   private nameFor(id: string): string {
+    if (id === 'capital') return CITY_NAME;
     const taken = new Set(this.places.filter(p => p.id !== id).map(p => p.name));
     for (let n = 0; ; n++) {
       const name = randomRuinName(randomFrom(`${this.seed}:${id}:name:${n}`));
