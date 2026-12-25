@@ -3,10 +3,11 @@
 // grown over it since.
 
 import * as THREE from 'three';
+import { createModelMaterial } from './environment';
 import type { Broadleaf } from './foliage';
 import { beam } from './homeShapes';
 import { OLD_BUFF, OLD_PALE, fallenStones, masonry, stack, type Wall } from './masonry';
-import { Builder, SEASON, type Point } from './modelBuilder';
+import { Builder, SEASON, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
 import { drawTree, type SpeciesId } from './trees';
 
@@ -18,8 +19,30 @@ export const DARK = '#24211d', CUT = '#5f5f5a', GLASS = '#86a9ad';
 
 export type Heights = (u: number) => number;
 
+// What it's all drawn with.
+export const standing = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.95 });
+// Paving and what's burned into the ground lie all but flush with it, and are drawn over it.
+export const flat = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.8 });
+Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
+
+// Drops what only animals need, and keeps the rest in as few bytes as it'll go in: there's a lot of it.
+export function pack({ geometry }: Model) {
+  geometry.deleteAttribute('part');
+  geometry.deleteAttribute('paint');
+  const small = (name: string, scale: number, make: (n: number) => Int8Array | Uint8Array) => {
+    const from = geometry.getAttribute(name), a = from.array, to = make(a.length);
+    for (let i = 0; i < a.length; i++) to[i] = Math.round(Math.max(-1, Math.min(1, a[i])) * scale); // some colours are shaded past full
+    geometry.setAttribute(name, new THREE.BufferAttribute(to, from.itemSize, true));
+  };
+  small('normal', 127, n => new Int8Array(n));
+  small('color', 255, n => new Uint8Array(n));
+  if (!geometry.getAttribute('season')) geometry.setAttribute('season', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
+  geometry.computeBoundingSphere();
+}
+
 export class CityBuilder extends Builder {
   readonly shedding: { x: number; z: number; species: Broadleaf['species'] }[] = []; // trees on the ground whose leaves fall
+  soil = 0; // about how high the ground is, for which trees those are
   // species, from the first most likely: what grows in this country.
   constructor(seed: string, private species: SpeciesId[] = ['oak', 'birch']) { super(seed); }
 
@@ -102,7 +125,7 @@ export class CityBuilder extends Builder {
   tree(x: number, z: number, size: number, kind = this.random(), y = 0): this {
     const species = kind < 0.6 ? this.species[0] : this.species[this.species.length - 1];
     const at = new THREE.Vector3(x, y, z).applyMatrix4(this.pose);
-    if (at.y < 1 && (species === 'oak' || species === 'birch' || species === 'willow')) this.shedding.push({ x: at.x, z: at.z, species });
+    if (at.y < this.soil + 1 && (species === 'oak' || species === 'birch' || species === 'willow')) this.shedding.push({ x: at.x, z: at.z, species });
     this.posed([x, y - 0.15, z], [this.random(-0.06, 0.06), this.random(0, 6), this.random(-0.06, 0.06)], () => drawTree(this, species, size));
     return this.block(x, z, 0.8 * size, 0.8 * size, y - 3, y + 5, true);
   }

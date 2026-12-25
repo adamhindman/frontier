@@ -39,7 +39,7 @@ describe('updateStats movement', () => {
     stats.daysTraveled = 12 / 24;
     updateStats(stats, 0, 10, plainsBiome);
     expect(stats.energy).toBeCloseTo(100 - 10 * plainsBiome.energyDrainPerTile, 5);
-    expect(stats.milesTraveled).toBeCloseTo(10 * 0.05, 5);
+    expect(stats.milesTraveled).toBeCloseTo(10 / 50, 5);
   });
 
   it('does not drain energy below zero', () => {

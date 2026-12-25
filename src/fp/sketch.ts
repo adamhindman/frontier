@@ -144,10 +144,10 @@ export function roughly(fromX: number, fromY: number, place: KnownPlace): string
   const bearing = Math.atan2(dx, -dy) * 180 / Math.PI + 20 * wobble(fromX, fromY, place.id, 1);
   const way = POINTS[Math.round((((bearing % 360) + 360) % 360) / 45) % 8];
   const miles = Math.hypot(dx, dy) * MILES_PER_TILE * (1 + wobble(fromX, fromY, place.id, 2) / 6);
-  const far = miles < 0.75 ? 'close by'
+  const far = miles < 0.5 ? 'close by'
     : miles < 1.5 ? 'about a mile off'
     : miles < 5 ? `perhaps ${Math.round(miles)} miles off`
-    : `perhaps ${Math.round(miles / 5) * 5} miles off`;
+    : `perhaps ${Math.round(miles / 2) * 2} miles off`;
   return `${place.name} should lie to the ${way}, ${far}.`;
 }
 

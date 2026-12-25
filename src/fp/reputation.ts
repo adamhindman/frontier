@@ -134,7 +134,7 @@ export function bedOffered(chief: Someone, rand: () => number): Done {
 // you, tells you the way to the nearest village of their own (or, if there's
 // none they know of, of anyone's): in words, of
 // which you may follow little, and by pointing and counting days on their fingers.
-export const MILES_PER_DAY = 10;
+export const MILES_PER_DAY = 4;
 export const KNOWN_DAYS = 5; // the furthest an elder knows of a village, in days
 
 // How an elder puts `tiles`: half a day, or so many whole days, or null if it's past what they know.

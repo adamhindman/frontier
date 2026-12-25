@@ -41,13 +41,13 @@ export const THINGS: Thing[] = [
   { id: 'books', label: 'Look at the books', box: [-3.45, 0.8, -2.95, 1.6, 1.6, 0.7], lines: ['Histories of the Aurenni, mostly written by people who had read other histories of the Aurenni.'] },
 ];
 
-export type GearId = 'journal' | 'spyglass' | 'backpack' | 'ax' | 'rifle';
-export interface Gear { id: GearId; label: string; title: string; lines: string[]; box: Box; keys: string[]; draw(b: Builder): void }
+export type GearId = 'journal' | 'compass' | 'spyglass' | 'backpack' | 'ax' | 'rifle';
+export interface Gear { id: GearId; label: string; title: string; lines: string[]; box: Box; keys: string[]; draw(b: Builder, north: number): void } // `north` is which way that is, turned from -z
 
 export const GEAR: Gear[] = [
   {
-    id: 'journal', label: 'Take the journal', title: 'Your journal', box: [0.02, TOP + 0.05, 0.18, 0.36, 0.16, 0.42], keys: ['KeyQ', 'KeyM', 'KeyN', 'KeyT'],
-    lines: ['Press Q to open it. The traveler’s directions to the first ruins are copied inside, and it keeps what you learn on the way.', 'M opens your map, which fills in as you go. N shows a compass.'],
+    id: 'journal', label: 'Take the journal', title: 'Your journal', box: [0.02, TOP + 0.05, 0.18, 0.36, 0.16, 0.42], keys: ['KeyQ', 'KeyM', 'KeyT'],
+    lines: ['Press Q to open it. The traveler’s directions to the first ruins are copied inside, and it keeps what you learn on the way.', 'M opens your map, which fills in as you go.'],
     draw(b) {
       b.posed([0.02, TOP, 0.18], [0, Math.PI + 0.2, 0], () => {
         b.box(0, 0, 0, 0.24, 0.012, 0.32, LEATHER, false).box(0.004, 0.012, 0, 0.225, 0.035, 0.305, PAPER, false).box(0, 0.047, 0, 0.24, 0.012, 0.32, LEATHER, false);
@@ -78,6 +78,23 @@ export const GEAR: Gear[] = [
     },
   },
   {
+    id: 'compass', label: 'Take the compass', title: 'Your compass', box: [1.34, TOP + 0.08, 0.2, 0.26, 0.2, 0.32], keys: ['KeyN'],
+    lines: ['Press N to take it out, and N again to put it away. The red end of the needle points north, and the mark at the top is the way you’re facing.'],
+    draw(b, north) {
+      b.posed([1.34, TOP, 0.18], [0, 0.15, 0], () => {
+        b.drum(0, 0, 0, 0.074, 0.08, 0.026, GOLD, 24).drum(0, 0.026, 0, 0.08, 0.076, 0.005, '#e0bd62', 24).drum(0, 0.031, 0, 0.069, 0.069, 0.001, CREAM, 24);
+        b.posed([0, 0.032, 0], [0, north - 0.15, 0], () => {
+          for (let i = 0; i < 8; i++) b.posed([0, 0, 0], [0, i * Math.PI / 4, 0], () => b.box(0, 0, -0.059, i % 2 ? 0.002 : 0.004, 0.001, i % 2 ? 0.009 : 0.014, DARK, false));
+          for (const [s, hex] of [[-1, '#b3261e'], [1, '#33302f']] as const) b.loft([[[-0.008, 0.005, 0], [0, 0.005, s * 0.052]], [[0, 0.008, 0], [0, 0.005, s * 0.052]], [[0.008, 0.005, 0], [0, 0.005, s * 0.052]]], hex, 0.03);
+          b.drum(0, 0, 0, 0.005, 0.004, 0.011, GOLD, 8);
+        });
+        // Its lid, open on a hinge at the far side, and the ring it hangs by.
+        b.posed([0, 0.03, 0.08], [-1.25, 0, 0], () => b.drum(0, -0.006, 0.08, 0.08, 0.08, 0.008, GOLD, 24).drum(0, 0.002, 0.08, 0.07, 0.07, 0.001, '#e0bd62', 24));
+        b.box(0, 0.02, 0.08, 0.035, 0.014, 0.014, '#e0bd62', false).add(new THREE.TorusGeometry(0.017, 0.003, 5, 14).rotateX(Math.PI / 2).translate(0, 0.012, -0.093), GOLD, 0.05);
+      });
+    },
+  },
+  {
     id: 'backpack', label: 'Take the backpack', title: 'Your pack', box: [1.3, 0.48, -0.54, 0.64, 0.86, 0.5], keys: ['KeyI', 'KeyE', 'KeyG'],
     lines: ['Press I to see what you’re carrying. There’s a bedroll, and enough cooked meat for a day or two.', 'Press E to eat. After that, you’ll have to hunt.'],
     draw(b) { b.posed([1.3, 0.055, -0.56], [0, Math.PI + 0.3, 0], () => drawPackWithBedroll(b)); }, // on the rug, on your side of the table
@@ -89,9 +106,9 @@ export const GEAR: Gear[] = [
   },
 ];
 
-export function buildGear(gear: Gear): Model {
+export function buildGear(gear: Gear, north = 0): Model {
   const b = new Builder(`gear-${gear.id}`);
-  gear.draw(b);
+  gear.draw(b, north);
   return b.build();
 }
 

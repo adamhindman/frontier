@@ -29,7 +29,7 @@ const WATER = [120, 152, 176];
 const CELL = 5;             // CSS pixels per sampled square of ground
 const CONTOUR = 25;         // metres between contour lines
 const BUCKET = 16;          // tiles: grid for finding track points near a spot
-const MIN_SCALE = 0.25, MAX_SCALE = 16; // pixels per tile
+const MIN_SCALE = 0.1, MAX_SCALE = 16; // pixels per tile
 // Names you'd have written in yourself: the ruins and the stops on the way.
 const HAND = '15px "Bradley Hand", "Segoe Print", Noteworthy, "Comic Sans MS", cursive';
 
@@ -588,7 +588,7 @@ export class SketchMap {
     ctx.fillText('N', width - 18, 40);
 
     const pxPerMile = view.scale / MILES_PER_TILE;
-    const miles = [0.25, 0.5, 1, 2, 5, 10, 20, 50].find(m => m * pxPerMile >= 50) ?? 50;
+    const miles = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].find(m => m * pxPerMile >= 50) ?? 50;
     const len = miles * pxPerMile;
     ctx.beginPath();
     ctx.moveTo(12, height - 14); ctx.lineTo(12 + len, height - 14);

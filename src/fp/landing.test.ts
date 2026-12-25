@@ -25,13 +25,11 @@ describe('the landing', () => {
     }
   });
 
-  it('has a way to the first ruins that can be described, with no road through the camp', () => {
-    for (const seed of SEEDS.slice(0, 5)) {
-      const land = createTerrain(seed), at = findLanding(land)!, ground = new CampGround(land, at);
-      const journey = new Journey(land, createStats(), seed, { tileX: Math.round(at.x), tileY: Math.round(at.y) }, undefined, undefined, ground.disc);
-      expect(journey.routes[0], seed).not.toBeNull();
-      expect(journey.routes[0]!.stops.length, seed).toBeGreaterThan(0);
-      expect(journey.roads.passes(at.x, at.y, CAMP_REACH), seed).toBe(false);
-    }
+  it.each(SEEDS.slice(0, 5))('has a way to the first ruins that can be described, with no road through the camp (seed %s)', seed => {
+    const land = createTerrain(seed), at = findLanding(land)!, ground = new CampGround(land, at);
+    const journey = new Journey(land, createStats(), seed, { tileX: Math.round(at.x), tileY: Math.round(at.y) }, undefined, undefined, ground.disc);
+    expect(journey.routes[0]).not.toBeNull();
+    expect(journey.routes[0]!.stops.length).toBeGreaterThan(0);
+    expect(journey.roads.passes(at.x, at.y, CAMP_REACH)).toBe(false);
   }, 60_000);
 });

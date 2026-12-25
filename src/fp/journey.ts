@@ -49,6 +49,9 @@ export const ONWARD_LEG_MILES = [27.5, 40, 55, 90];
 export const isCity = (id: string) => id.startsWith('capital');
 const NEXT_CITY = 'capital_2';
 
+// The most carvings a ruins holds (every kind has room for this many, and an artifact: testCarvings).
+// Where the way on has more stages, each carving gives a few in a row.
+export const MOST_CARVINGS = 8;
 const ROUTE_TRIALS = 25; // sites for the first ruins to try writing directions to
 
 const FIND_RADIUS_TILES = 7;    // close enough to have found the ruins
@@ -84,7 +87,7 @@ export interface Arrival { id: string; name: string; label?: string; isCapital: 
 
 // What reading a carving tells you.
 export interface Reading {
-  text: string;            // the stage of directions it gives
+  text: string;            // the stages of directions it gives
   first: boolean;          // the first read at these ruins: the next place is now known
   found: number; total: number;
   leadsTo: 'ruins' | 'capital' | 'capital_2';
@@ -106,7 +109,7 @@ export class Journey {
   private quests = new QuestManager({ onComplete: q => { this.completed = q; } });
   private completed: Quest | null = null;
   private allRoutes: (Route | null)[] | null = null;
-  private read: Set<string>; // carvings read, as `${ruinsId}:${stage}`
+  private read: Set<string>; // carvings read, as `${ruinsId}:${carving}`
   private seen: Set<string>;   // stops come up to
   private marked: Set<string>; // stops touched
   private stopNames: Map<string, string> | null = null;
@@ -134,7 +137,8 @@ export class Journey {
       isBlocked: (x, y, from, urgency) =>
         !this.suitsRuins(x, y, from, urgency) || (from === start && !suitsDirections(x, y)),
     });
-    this.capital = planCapital({
+    const known = this.places.find(p => p.id === 'capital'); // where you've seen it to be
+    this.capital = known ? { tileX: known.tileX, tileY: known.tileY } : planCapital({
       seed, lastRuins: plan.sites[RUINS_IN_CHAIN - 1], headingDeg: plan.headingDeg, legMiles: CAPITAL_LEG_MILES,
       isBlocked: (x, y, from, urgency) => !this.suitsRuins(x, y, from, urgency),
     }).site;
@@ -244,7 +248,7 @@ export class Journey {
   // Whether you've read a stage of a leg's directions. The message in the City gives them all.
   private hasRead(leg: number, stage: number): boolean {
     const from = this.fromId(leg);
-    return leg === 0 || this.read.has(`${from}:${isCity(from) ? 0 : stage}`);
+    return leg === 0 || this.read.has(`${from}:${isCity(from) ? 0 : this.carvingFor(from, leg, stage)}`);
   }
 
   // The directions for a leg, one entry per stage, '{from}' filled in. brief: without the country on the way.
@@ -350,10 +354,17 @@ export class Journey {
     return i < 0 || i + 1 >= this.goals.length ? null : i + 1;
   }
 
-  // How many carvings a ruins holds: one for each stage of the way on. In the City it's the one message.
+  private stageCount(leg: number): number { return this.routes[leg]?.directions.length ?? 1; }
+
+  // Which of a ruins' carvings gives a stage of the way on.
+  private carvingFor(ruinsId: string, leg: number, stage: number): number {
+    return Math.floor(stage * this.carvings(ruinsId) / this.stageCount(leg));
+  }
+
+  // How many carvings a ruins holds: one for each stage of the way on, up to a limit. In the City it's the one message.
   carvings(id: string): number {
     const leg = this.legFrom(id);
-    return leg === null ? 0 : isCity(id) ? 1 : this.routes[leg]?.directions.length ?? 1;
+    return leg === null ? 0 : isCity(id) ? 1 : Math.min(MOST_CARVINGS, this.stageCount(leg));
   }
 
   foundAt(ruinsId: string): number {
@@ -362,17 +373,17 @@ export class Journey {
     return n;
   }
 
-  isRead(ruinsId: string, stage: number) { return this.read.has(`${ruinsId}:${stage}`); }
+  isRead(ruinsId: string, carving: number) { return this.read.has(`${ruinsId}:${carving}`); }
 
   // Reads a carving. The first read at a ruins makes the next place known.
-  readCarving(ruinsId: string, stage: number): Reading | null {
+  readCarving(ruinsId: string, carving: number): Reading | null {
     const leg = this.legFrom(ruinsId);
-    if (leg === null || isCity(ruinsId) || stage < 0 || stage >= this.carvings(ruinsId)) return null;
+    if (leg === null || isCity(ruinsId) || carving < 0 || carving >= this.carvings(ruinsId)) return null;
     const first = this.foundAt(ruinsId) === 0, { id } = this.goals[leg];
-    this.read.add(`${ruinsId}:${stage}`);
+    this.read.add(`${ruinsId}:${carving}`);
     if (first && !isCity(id) && !this.find(id)) this.reveal(leg);
     return {
-      text: this.stages(leg)[stage], first, found: this.foundAt(ruinsId), total: this.carvings(ruinsId),
+      text: this.stages(leg).filter((_, k) => this.carvingFor(ruinsId, leg, k) === carving).join(' '), first, found: this.foundAt(ruinsId), total: this.carvings(ruinsId),
       leadsTo: id === 'capital' || id === NEXT_CITY ? id : 'ruins', goal: this.nameFor(id),
     };
   }
@@ -419,10 +430,10 @@ export class Journey {
   }
 
   // Ruin sites to draw. The cities are always out there; ruins appear with their quest.
-  get sites(): { id: string; tile: Tile; isCapital: boolean; carvings: number }[] {
+  get sites(): { id: string; tile: Tile; isCapital: boolean; carvings: number; name: string }[] {
     return [
-      ...this.places.filter(p => p.id.startsWith('ruins_')).map(p => ({ id: p.id, tile: p as Tile, isCapital: false, carvings: this.carvings(p.id) })),
-      ...this.cities.map(({ id, tile }) => ({ id, tile, isCapital: true, carvings: 0 })),
+      ...this.places.filter(p => p.id.startsWith('ruins_')).map(p => ({ id: p.id, tile: p as Tile, isCapital: false, carvings: this.carvings(p.id), name: this.nameFor(p.id) })),
+      ...this.cities.map(({ id, tile }) => ({ id, tile, isCapital: true, carvings: 0, name: this.nameFor(id) })),
     ];
   }
 

@@ -52,7 +52,7 @@ function cutFor(of: number): number {
   all.sort((p, q) => p - q);
   return all[Math.floor(all.length * (1 - of))];
 }
-const MOSS = ['#5c6b3f', '#6b7a48', '#4f5f3a'];
+export const MOSS = ['#5c6b3f', '#6b7a48', '#4f5f3a'];
 
 export interface Wall {
   long: number; thick: number; base?: number;

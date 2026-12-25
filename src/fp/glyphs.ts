@@ -1,52 +1,30 @@
-// Carved inscriptions in a script nobody can read: rows of made-up glyphs in
-// a sunk frame, cut into whatever stone they're laid over (the canvas is
-// clear but for the grooves). Each text gives
-// its own glyphs, the same every time. No canvas (as in tests), no texture.
+// The words of the inscriptions among the ruins, in a tongue nobody can read, to be
+// written in the ancients' letters (cityInscriptions.ts). No Three.js or DOM.
 
-import * as THREE from 'three';
+import { lineWidth } from './cityInscriptions';
 import { randomFrom } from './landmarks';
 
-const W = 256, H = 176;
+const ROWS = 4;
+const STARTS = ['v', 'th', 's', 'm', 'd', 'k', 'n', 'l', 'r', 'p', 'sh', 'om', 'ar', 'el', ''], VOWELS = ['a', 'e', 'i', 'o', 'u', 'a', 'e'], ENDS = ['', '', 'n', 'r', 'l', 'th', 's'];
 
-// One glyph: a few strokes between points of a small grid, sometimes a ring
-// or a dot, in a cell `size` across.
-function glyph(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, rand: () => number) {
-  const at = () => [x + Math.floor(rand() * 4) / 3 * size, y + Math.floor(rand() * 4) / 3 * size] as const;
-  const strokes = 2 + Math.floor(rand() * 3);
-  for (let i = 0; i < strokes; i++) {
-    const [ax, ay] = at(), [bx, by] = at();
-    ctx.moveTo(ax, ay);
-    if (rand() < 0.3) ctx.quadraticCurveTo(x + size / 2, y + size / 2, bx, by);
-    else ctx.lineTo(bx, by);
+// A row of words, about so many letters long.
+function row(rand: () => number, long: number): string {
+  const pick = (from: string[]) => from[Math.floor(rand() * from.length)];
+  let text = '';
+  while (text.length < long - 2) {
+    let word = '';
+    for (let n = 1 + Math.floor(rand() * 2.6); n > 0; n--) word += pick(STARTS) + pick(VOWELS) + pick(ENDS);
+    if (rand() < 0.12) word = String(1 + Math.floor(rand() * 9)); // a number: they counted out the way
+    text += (text ? ' ' : '') + word;
   }
-  if (rand() < 0.35) { const [cx, cy] = at(); ctx.moveTo(cx + size * 0.18, cy); ctx.arc(cx, cy, size * 0.18, 0, Math.PI * 2); }
-  if (rand() < 0.3) { const [cx, cy] = at(); ctx.moveTo(cx + 2, cy); ctx.arc(cx, cy, 2.5, 0, Math.PI * 2); }
+  return text;
 }
 
-export function glyphTexture(text: string): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
-  const ctx = canvas.getContext('2d')!, rand = randomFrom(text);
-  const cut = (draw: () => void) => {
-    // A groove: the lit lower edge, then the shadowed cut itself, worn
-    // unevenly by the weather.
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.save(); ctx.translate(2, 2); ctx.strokeStyle = 'rgba(240,232,210,0.45)'; ctx.lineWidth = 5; draw(); ctx.stroke(); ctx.restore();
-    ctx.strokeStyle = `rgba(62,57,47,${0.5 + rand() * 0.15})`; ctx.lineWidth = 5; draw(); ctx.stroke();
-  };
-  cut(() => { ctx.beginPath(); ctx.rect(10, 10, W - 20, H - 20); });
-  // Rows of glyphs, some rows short, as if the text ran on.
-  const size = 30, rows = 3, gap = 14;
-  for (let r = 0; r < rows; r++) {
-    const count = r === rows - 1 ? 3 + Math.floor(rand() * 3) : 5;
-    for (let c = 0; c < count; c++) {
-      const x = 26 + c * (size + gap - 2), y = 24 + r * (size + gap + 2);
-      const seed = rand();
-      cut(() => { ctx.beginPath(); glyph(ctx, x, y, size, randomFrom(`${text}:${r}:${c}:${seed}`)); });
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
+/** The lines written in a space w by h, each with how tall its letters are. Each seed gives its own, the same every time. */
+export function writing(seed: string, w: number, h: number): [text: string, high: number][] {
+  const rand = randomFrom(seed);
+  return Array.from({ length: ROWS }, (_, r) => {
+    const line = row(rand, r === ROWS - 1 ? 8 : 12);
+    return [line, Math.min(h / ROWS * 0.7, w / lineWidth(line, 1)) * (0.9 + rand() * 0.1)];
+  });
 }

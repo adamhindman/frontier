@@ -3,27 +3,21 @@
 
 import * as THREE from 'three';
 import { building } from './cityHouses';
-import { CityBuilder } from './cityKit';
+import { CityBuilder, flat, pack, standing } from './cityKit';
 import { INSCRIPTIONS, MESSAGE, inscriptionOn, type Inscription } from './cityInscriptions';
 import { rails } from './cityMachines';
 import { AVENUE, DOORWAY, ENGINE, FORUM, GARDEN, GROUNDS, MAP_HALL, NICHES, NORTH, PODIUM, SHIP, SIDES, STREETS, THEATRE, into, outOf, planCity, type Box, type CityPlan } from './cityPlan';
 import * as wonders from './cityWonders';
-import { createModelMaterial } from './environment';
 import { createModelObject } from './landmarkModels';
 import { randomFrom } from './landmarks';
 import { oldStone } from './masonry';
-import { SEASON, type Model } from './modelBuilder';
+import { SEASON } from './modelBuilder';
 import { neverSnowed, shelter } from './shelter';
 import type { Block, Solids } from './solids';
 import type { SpeciesId } from './trees';
 
 const BUILD_MS = 4;  // a frame's time for building it: it takes a second or two in all
 const CELL = 24;     // metres: what you bump into is split up this fine, so that little is looked through at each step
-
-const standing = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.95 });
-// Paving and what's burned into the ground lie all but flush with it, and are drawn over it.
-const flat = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.8 });
-Object.assign(flat, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 });
 
 export interface CityLand { warm: boolean; species: SpeciesId[] } // whether snow never lies here, and what trees grow
 
@@ -173,19 +167,4 @@ function* pave(b: CityBuilder, s: Box): Generator<void> {
       b.add(new THREE.BoxGeometry(w - 0.05, 0.2, 1.24).translate(0, b.random(-0.012, 0.012), 0), oldStone(b, [cx, 0, cz]), 0.08));
     if (++n % 200 === 0) yield;
   }
-}
-
-// Drops what only animals need, and keeps the rest in as few bytes as it'll go in: there's a lot of it.
-function pack({ geometry }: Model) {
-  geometry.deleteAttribute('part');
-  geometry.deleteAttribute('paint');
-  const small = (name: string, scale: number, make: (n: number) => Int8Array | Uint8Array) => {
-    const from = geometry.getAttribute(name), a = from.array, to = make(a.length);
-    for (let i = 0; i < a.length; i++) to[i] = Math.round(Math.max(-1, Math.min(1, a[i])) * scale); // some colours are shaded past full
-    geometry.setAttribute(name, new THREE.BufferAttribute(to, from.itemSize, true));
-  };
-  small('normal', 127, n => new Int8Array(n));
-  small('color', 255, n => new Uint8Array(n));
-  if (!geometry.getAttribute('season')) geometry.setAttribute('season', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count), 1));
-  geometry.computeBoundingSphere();
 }

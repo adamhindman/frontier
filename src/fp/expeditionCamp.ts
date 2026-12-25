@@ -35,7 +35,7 @@ export class ExpeditionCamp extends Village<'meridian'> {
   private gear = new Map<GearId, THREE.Object3D>();
   private taking = new Map<GearId, number>(); // on its way from the table to you, and for how many seconds
 
-  constructor(material: THREE.Material, private readonly offing: Offing = GALLERY) {
+  constructor(material: THREE.Material, private readonly offing: Offing = GALLERY, private readonly north = 0) { // which way north is, turned from -z
     super(material, 'meridian');
     const person = new Person(COMMODORE, material, 3);
     person.position.set(COMMODORE_AT.x, TENT_Y + 0.05, TENT_Z + COMMODORE_AT.z);
@@ -62,7 +62,7 @@ export class ExpeditionCamp extends Village<'meridian'> {
 
     this.put(buildTent(), 0, TENT_Z, 0, false, TENT_Y);
     for (const gear of GEAR) {
-      const mesh = createModelObject(buildGear(gear), this.material);
+      const mesh = createModelObject(buildGear(gear, this.north), this.material);
       mesh.position.set(0, TENT_Y, TENT_Z);
       this.group.add(mesh);
       this.gear.set(gear.id, mesh);
@@ -216,7 +216,7 @@ export class CampInWorld {
       warm: land.warm(this.x, this.z),
     };
     try {
-      this.camp = new ExpeditionCamp(createModelMaterial(2.2, true), { shore: landing.shore * m, sea: -level, ships: landing.ships.map(s => local(s.x * m, s.y * m)) });
+      this.camp = new ExpeditionCamp(createModelMaterial(2.2, true), { shore: landing.shore * m, sea: -level, ships: landing.ships.map(s => local(s.x * m, s.y * m)) }, -landing.rot);
     } finally { Village.laying = null; }
     this.group = this.camp.group;
     this.group.position.set(this.x, level, this.z);

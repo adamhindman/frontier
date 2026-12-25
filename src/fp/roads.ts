@@ -36,7 +36,7 @@ export interface Road { id: string; from: RoadEnd; to: RoadEnd; points: Spot[]; 
 
 export const HALF_WIDTH = 0.36;  // tiles, from the middle of a road to its edge: 4.3 m across
 
-export const REGION = 120;       // tiles, six miles: at most one end in each
+export const REGION = 120;       // tiles, two or three miles: at most one end in each
 const MARGIN = 20;               // tiles kept clear of a region's edges
 const DISTRICT = 1 / 2400;       // the old-country field's frequency, per tile
 const END_CHANCE = 0.85;         // of an end in a region deep in old country

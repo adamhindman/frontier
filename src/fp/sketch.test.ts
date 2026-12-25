@@ -57,9 +57,9 @@ describe('bearings', () => {
   const place = (x: number, y: number) => ({ id: 'p', name: 'Ashford', x, y });
 
   it('gives the way within a point of the compass, and a rough distance', () => {
-    // 200 tiles north is 10 miles.
-    const text = roughly(0, 0, place(0, -200));
-    expect(text).toMatch(/^Ashford should lie to the (north|north-east|north-west), perhaps (5|10|15) miles off\.$/);
+    // 500 tiles north is 10 miles.
+    const text = roughly(0, 0, place(0, -500));
+    expect(text).toMatch(/^Ashford should lie to the (north|north-east|north-west), perhaps (8|10|12) miles off\.$/);
     expect(roughly(0, 0, place(0, 10))).toMatch(/to the (south|south-east|south-west), close by/);
   });
 

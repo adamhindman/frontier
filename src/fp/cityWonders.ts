@@ -101,19 +101,19 @@ export function southGate(b: CityBuilder) {
   });
 }
 // One leaf of a gate, bronze, hinged on its right.
-function leafDoor(b: CityBuilder) {
+export function leafDoor(b: CityBuilder) {
   b.box(-2.4, 0, 0, 4.7, 7.8, 0.22, VERDIGRIS_DARK, false);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) b.box(-1.25 - c * 2.3, 0.5 + r * 1.85, 0, 1.8, 1.4, 0.3, VERDIGRIS, false);
   for (let r = 0; r < 5; r++) b.box(-2.4, 0.15 + r * 1.85, 0, 4.7, 0.16, 0.36, BRONZE, false);
 }
 // The ancients' emblem: a sun with a gear's teeth.
-function sunburst(b: CityBuilder, x: number, y: number, z: number, r: number) {
+export function sunburst(b: CityBuilder, x: number, y: number, z: number, r: number) {
   b.add(new THREE.TorusGeometry(r * 0.6, r * 0.1, 5, 24).translate(x, y, z), OLD_PALE);
   b.rock(x, y, z, r * 0.36, r * 0.36, 0.16, OLD_PALE, 0.03, 2);
   for (let i = 0; i < 12; i++) b.posed([x, y, z], [0, 0, i * Math.PI / 6], () => b.box(0, r * 0.68, 0, r * 0.2, r * 0.3, 0.16, OLD_PALE, false));
 }
 // A line of their letters `high` tall, about the origin, on a face looking along z.
-function letters(b: CityBuilder, text: string, high: number) {
+export function letters(b: CityBuilder, text: string, high: number) {
   for (const { x, y, w, h } of strokesOf(text, high)) b.box(x, y - h / 2, 0, w, h, 0.06, CUT, false);
 }
 // A dressed tablet on a plinth, its lines spaced evenly down it, with a rule before the last.
@@ -130,18 +130,19 @@ function tablet(b: CityBuilder, { w, h, cut }: Inscription) {
 
 // The same letters slapped on a wall in paint by someone in a hurry, about the
 // origin, on a face looking along z: crooked, uneven, and run where it was thick.
+// proud: how far out, to be clear of the stones, which stand out by as much as a few
+// centimetres. scale: all of it, brush and runs too, that many times the size.
 const PAINT = '#f1eee4'; // white: red, where it's run, looks like a threat
-function painted(b: CityBuilder, { w, h, cut }: Inscription) {
-  const PROUD = 0.07; // clear of the stones, which stand out by as much as a few centimetres
+export function painted(b: CityBuilder, { w, h, cut }: Pick<Inscription, 'w' | 'h' | 'cut'>, proud = 0.07, scale = 1) {
   const gap = (h - cut.reduce((t, [, high]) => t + high, 0)) / (cut.length - 1), marks: number[] = [];
   let layer = 0;
   // One pull of the brush from a to b, its edges ragged and its end dry.
   const pull = (ax: number, ay: number, bx: number, by: number, wide: number) => {
     const long = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / long, ny = (bx - ax) / long, n = Math.max(2, Math.round(long / 0.06)), bow = b.random(-0.015, 0.015);
-    const z = PROUD + (layer = (layer + 1) % 40) * 0.0005; // so that strokes that cross don't flicker
+    const z = proud + (layer = (layer + 1) % 40) * 0.0005; // so that strokes that cross don't flicker
     const edge = Array.from({ length: n + 1 }, (_, i) => {
       const t = i / n, off = bow * Math.sin(t * Math.PI), half = wide / 2 * (1.1 - 0.35 * t);
-      const at = (s: number) => { const o = off + s * half * b.random(0.8, 1.2); return [ax + (bx - ax) * t + nx * o, ay + (by - ay) * t + ny * o, z]; };
+      const at = (s: number) => { const o = off + s * half * b.random(0.8, 1.2); return [(ax + (bx - ax) * t + nx * o) * scale, (ay + (by - ay) * t + ny * o) * scale, z]; };
       return [at(-1), at(1)];
     });
     for (let i = 0; i < n; i++) { const [p, q] = edge[i], [r, s] = edge[i + 1]; marks.push(...p, ...r, ...q, ...q, ...r, ...s); }
@@ -169,11 +170,16 @@ function statue(b: CityBuilder, { state, inscription }: (typeof STATUES)[number]
   stack(b, { w: 1.7, d: 1.7, y0: -0.3, y1: 1.5, stone: 1, course: [0.45, 0.65] }); b.box(0, 1.5, 0, 1.9, 0.2, 1.9, OLD_PALE, false);
   b.block(0, 0, 1.8, 1.8, -1, 1.7);
   b.posed([0, inscription.y, 0.86], [0, 0, 0], () => tablet(b, inscription));
-  const H = 4.4;
-  if (state === 'shins') { for (const s of [-1, 1]) { b.box(s * 0.3, 1.7, 0.18, 0.4, 0.18, 0.8, OLD_PALE, false); b.limb([[s * 0.3, 1.8, 0], [s * 0.3, 2.3 + s * 0.2, 0]], [0.21, 0.23], OLD_PALE, 8, 0.08); } return; }
-  b.posed([0, 1.7, 0], [0, 0, 0], () => figure(b, H));
-  if (state === 'whole') { b.rock(0, 1.7 + H * 0.885, 0.05, 0.31, 0.37, 0.32, OLD_PALE, 0.05, 2); b.add(new THREE.TorusGeometry(0.3, 0.06, 5, 14).rotateX(Math.PI / 2).translate(0, 1.7 + H * 0.92, 0.04), OLD_BUFF); }
-  else b.rock(0.9, 0.25, 1.3, 0.32, 0.3, 0.38, OLD_PALE, 0.06, 2);
+  b.posed([0, 1.7, 0], [0, 0, 0], () => effigy(b, 4.4, state));
+  if (state === 'headless') b.rock(0.9, 0.25, 1.3, 0.32, 0.3, 0.38, OLD_PALE, 0.06, 2);
+}
+
+/** Someone in stone, H tall, standing at the origin: what's left of them. */
+export function effigy(b: CityBuilder, H: number, state: 'whole' | 'headless' | 'shins') {
+  const k = H / 4.4;
+  if (state === 'shins') { for (const s of [-1, 1]) { b.box(s * 0.3 * k, 0, 0.18 * k, 0.4 * k, 0.18 * k, 0.8 * k, OLD_PALE, false); b.limb([[s * 0.3 * k, 0.1 * k, 0], [s * 0.3 * k, (0.6 + s * 0.2) * k, 0]], [0.21 * k, 0.23 * k], OLD_PALE, 8, 0.08); } return; }
+  figure(b, H);
+  if (state === 'whole') { b.rock(0, H * 0.885, 0.05 * k, 0.31 * k, 0.37 * k, 0.32 * k, OLD_PALE, 0.05, 2); b.add(new THREE.TorusGeometry(0.3 * k, 0.06 * k, 5, 14).rotateX(Math.PI / 2).translate(0, H * 0.92, 0.04 * k), OLD_BUFF); }
 }
 
 export function avenue(b: CityBuilder) {

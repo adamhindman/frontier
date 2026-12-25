@@ -16,7 +16,7 @@ function sitesIn(world: Settlements, size: Size, cells: number): Site[] {
   return all;
 }
 const villages = sitesIn(settlements, 'village', 6), homesteads = sitesIn(settlements, 'homestead', 10);
-const miles = (tiles: number) => tiles / 20;
+const miles = (tiles: number) => tiles / 50;
 const nearest = (sites: Site[]) => sites.map(a => Math.min(...sites.filter(b => b !== a).map(b => Math.hypot(a.x - b.x, a.y - b.y))));
 
 // How far the ground strays from a site's level within its reach, and the wettest ground there.
@@ -37,14 +37,14 @@ describe('settlements', () => {
     for (const [cx, cy] of [[-5, -5], [0, 0], [4, 2], [-2, 3]]) expect(again.at('homestead', cx, cy)).toEqual(settlements.at('homestead', cx, cy));
   });
 
-  it('have big villages some 20 to 40 miles apart, and homesteads 5 to 10', () => {
+  it('have big villages some 8 to 16 miles apart, and homesteads 2 to 4', () => {
     expect(villages.length).toBeGreaterThan(12);
     expect(homesteads.length).toBeGreaterThan(25);
     const median = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
-    expect(miles(median(nearest(villages)))).toBeGreaterThanOrEqual(15);
-    expect(miles(median(nearest(villages)))).toBeLessThanOrEqual(40);
-    expect(miles(median(nearest(homesteads)))).toBeGreaterThanOrEqual(3);
-    expect(miles(median(nearest(homesteads)))).toBeLessThanOrEqual(10);
+    expect(miles(median(nearest(villages)))).toBeGreaterThanOrEqual(6);
+    expect(miles(median(nearest(villages)))).toBeLessThanOrEqual(16);
+    expect(miles(median(nearest(homesteads)))).toBeGreaterThanOrEqual(1.2);
+    expect(miles(median(nearest(homesteads)))).toBeLessThanOrEqual(4);
     // Never two close together, nor a homestead crowding a village.
     for (const d of nearest(villages)) expect(d).toBeGreaterThanOrEqual(GRIDS.village.inset * 2);
     for (const h of homesteads) for (const v of settlements.near(h.x, h.y, 100, ['village'])) {

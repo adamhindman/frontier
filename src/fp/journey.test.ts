@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, ONWARD_LEG_MILES, PIN_COLORS, UNREAD, labelFor } from './journey';
+import { Journey, RUINS_LEG_MILES, CAPITAL_LEG_MILES, MOST_CARVINGS, ONWARD_LEG_MILES, PIN_COLORS, UNREAD, labelFor } from './journey';
 import { createTerrain, findStart } from './terrain';
 import { createStats } from '../playerStats';
 import { bearingOf, milesBetween } from '../ruins';
@@ -156,6 +156,29 @@ describe('Journey', () => {
     expect(journey.directions[0].text[0]).toMatch(new RegExp(`^From ${ruins(journey, 0).name}, `));
   });
 
+  it('gives a few stages in a row on each carving where there are more than a ruins has room for', () => {
+    const { journey } = create();
+    const stages = journey.routes[4]!.directions.length, id = 'ruins_3';
+    expect(stages).toBeGreaterThan(MOST_CARVINGS);
+    expect(journey.carvings(id)).toBe(MOST_CARVINGS);
+    const texts = Array.from({ length: MOST_CARVINGS }, (_, k) => {
+      const before = journey.knownStops.filter(s => s.leg === 4).length, { text } = journey.readCarving(id, k)!;
+      expect(text).toMatch(/miles/);
+      expect(journey.knownStops.filter(s => s.leg === 4).length).toBeGreaterThan(before - (k === MOST_CARVINGS - 1 ? 1 : 0));
+      return text;
+    });
+    expect(journey.directions[0].text).not.toContain(UNREAD);
+    expect(texts.join(' ')).toBe(journey.directions[0].text.join(' ')); // each stage once, in order
+  });
+
+  it('leaves the City where you found it, whatever the save', () => {
+    const { journey } = create();
+    journey.spot('capital');
+    const save = JSON.parse(JSON.stringify(journey.toSave())), city = save.places.find((p: { id: string }) => p.id === 'capital');
+    city.tileX += 500;
+    expect(create('expedition-1', save).journey.capital).toEqual({ tileX: city.tileX, tileY: city.tileY });
+  });
+
   it('has you seek the ruins you know of, and the capital once a carving at the last ruins tells of it', () => {
     const { journey } = create();
     const ids = () => journey.sought.map(p => p.id);
@@ -270,7 +293,7 @@ describe('Journey', () => {
       const { journey } = create();
       expect(journey.knownStops.every(s => s.leg === 0)).toBe(true);
       journey.readCarving('ruins_0', 0);
-      expect(journey.knownStops.filter(s => s.leg === 1).map(s => s.stage)).toEqual(journey.routes[1]!.stops.length ? [0] : []);
+      expect(journey.knownStops.filter(s => s.leg === 1).map(s => s.stage)).toEqual(journey.routes[1]!.stops.length ? [0] : []); // few enough stages for a carving each
     });
 
     it('finds the stop you stand at, and strikes out the directions up to the furthest one on your map', () => {

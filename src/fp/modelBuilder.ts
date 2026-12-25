@@ -30,6 +30,8 @@ export class Builder {
   private rand: () => number;
   constructor(seed: string) { this.rand = randomFrom(seed); }
 
+  get isEmpty() { return this.parts.length === 0; }
+
   random(a = 0, b = 1) { return a + this.rand() * (b - a); }
 
   // glow is how strongly it shines by its own light, 0 to 1.

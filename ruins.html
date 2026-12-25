@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ruins</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #14181c; color: #e8e4da; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+      canvas { display: block; cursor: grab; touch-action: none; }
+      #bar { position: fixed; left: 12px; right: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      #help { position: fixed; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 4px; background: #14181ccc; }
+      .gap { width: 12px; }
+      button { font: inherit; background: #262c31; color: #e8e4da; border: 1px solid #3a4247; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div id="bar"></div>
+    <div id="help"></div>
+    <script type="module" src="/src/fp/ruinGallery.ts"></script>
+  </body>
+</html>

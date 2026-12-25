@@ -49,7 +49,7 @@ import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
 import { hungerStage, weakness } from '../hunger';
-import { MILES_PER_TILE } from '../playerStats';
+import { MILES_PER_TILE, TILES_PER_MILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { DAYS_PER_SEASON, getSeasonLabel, isWinter } from '../weather';
 import { createTerrain, drawnGround, drawnHeight, findStart, METRES_PER_TILE, type Terrain, type TerrainSample } from './terrain';
@@ -65,7 +65,7 @@ import { CampGround, findLanding } from './landing';
 import { City } from './city';
 import { CityGround, WALL, cityFacing, growthAt, into, isPaved } from './cityPlan';
 import { TerrainMesh } from './terrainMesh';
-import { Trees, speciesAt, treeTuning } from './trees';
+import { Trees, speciesAt, treeTuning, type SpeciesId } from './trees';
 import { Grass, coverAt, grassTuning } from './grass';
 import { CROUCH, coverFrom, pastTrunks, presence, type Presence } from './stealth';
 import { Debris, debrisTuning } from './debris';
@@ -214,7 +214,18 @@ const solids  = new Solids();
 const ruins   = new RuinSites(seed, solids, {
   material: createGroundMaterial(), color: (x, z) => ground.groundColor(terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile)),
   snowless: (x, z) => snowlessAt(x, z),
+}, {
+  drawn: (x, z) => drawnAt(x, z),
+  warm: (x, z) => isWarm(terrain, terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile)),
+  species: (x, z) => speciesAbout(x / settings.metresPerTile, z / settings.metresPerTile),
 });
+// The trees that grow about a spot, in tiles, commonest first.
+function speciesAbout(x: number, y: number): SpeciesId[] {
+  return [...new Set(Array.from({ length: 24 }, (_, i) => {
+    const a = i * 2.4, r = 2 + i * 0.7, s = land.sample(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    return speciesAt(land.biomeOf(s), s, x + Math.cos(a) * r, y + Math.sin(a) * r, 1, (i * 0.37) % 1);
+  }))];
+}
 // How far a spot, in metres, is from ever holding snow: 1 in water and in the desert.
 const snowlessAt = (x: number, z: number) => snowless(terrain, terrain.sample(x / settings.metresPerTile, z / settings.metresPerTile));
 // How far a burial mound raises the ground at a spot in tiles, in metres.
@@ -296,7 +307,7 @@ const roadModels = new RoadModels(terrain, roads, roadside, solids);
 scene.add(roadModels.group);
 const lawns = warrenLawns(terrain, seed, () => settings.metresPerTile);
 const grass = new Grass(terrain, s => ground.groundColor(s), (x, y, height) =>
-  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : Math.min(roads.growth(x, y), lawns(x, y), settlements?.growth(x, y) ?? 1, cityGrowth(x, y), campStage === 'gone' ? 1 : campGround?.growth(x, y) ?? 1), raisedAt);
+  solids.covers(x * settings.metresPerTile, y * settings.metresPerTile, height) ? 0 : Math.min(roads.growth(x, y), lawns(x, y), settlements?.growth(x, y) ?? 1, cityGrowth(x, y), ruins.paves(x * settings.metresPerTile, y * settings.metresPerTile) ? 0.25 : 1, campStage === 'gone' ? 1 : campGround?.growth(x, y) ?? 1), raisedAt);
 scene.add(grass.group);
 solids.onAdd = (x, z, radius) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, radius / settings.metresPerTile);
 const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, radius) => {
@@ -320,8 +331,8 @@ scene.add(animals.group, remains.group, bearSigns.group);
 const fallingLeaves = new FallingLeaves();
 scene.add(fallingLeaves.points);
 grass.broadleaves = (x, y, radius) => {
-  const m = settings.metresPerTile, inCity = cities.flatMap(c => c.sheddingNear(x * m, y * m, radius * m)).map(t => ({ x: t.x / m, y: t.z / m, species: t.species }));
-  return settings.trees ? [...trees.broadleavesNear(x, y, radius), ...inCity] : inCity;
+  const m = settings.metresPerTile, inRuins = [ruins, ...cities].flatMap(c => c.sheddingNear(x * m, y * m, radius * m)).map(t => ({ x: t.x / m, y: t.z / m, species: t.species }));
+  return settings.trees ? [...trees.broadleavesNear(x, y, radius), ...inRuins] : inRuins;
 };
 // Puts winter's snow (snowfall.ts) on the ground, or takes it off, and turns,
 // sheds or brings back the trees' leaves (foliage.ts): before the world is
@@ -367,12 +378,7 @@ const settlementModels = new SettlementModels(settlements!, solids, landView);
 scene.add(settlementModels.group);
 function raiseCity({ id, ground: { x, y, level }, turn }: (typeof cityGrounds)[number]): City {
   const isFirst = id === 'capital', m = settings.metresPerTile, here = land.sample(x, y);
-  // The trees that would have grown here have.
-  const species = new Set(Array.from({ length: 24 }, (_, i) => {
-    const a = i * 2.4, r = 2 + i * 0.7, s = land.sample(x + Math.cos(a) * r, y + Math.sin(a) * r);
-    return speciesAt(land.biomeOf(s), s, x + Math.cos(a) * r, y + Math.sin(a) * r, 1, (i * 0.37) % 1);
-  }));
-  const raised = new City(isFirst ? seed : `${seed}:${id}`, x * m, level * settings.verticalScale, y * m, turn, { warm: isWarm(land, here), species: [...species] }, solids, isFirst);
+  const raised = new City(isFirst ? seed : `${seed}:${id}`, x * m, level * settings.verticalScale, y * m, turn, { warm: isWarm(land, here), species: speciesAbout(x, y) }, solids, isFirst); // the trees that would have grown here have
   scene.add(raised.group);
   return raised;
 }
@@ -431,7 +437,7 @@ function reckonRuins() {
 // Triangles pointing down at the horizon towards where you reckon the ruins
 // lie: big when they're near, never smaller than legible.
 const pointersEl = document.getElementById('pointers')!;
-const POINTER_PX = { min: 14, max: 90, mileScale: 180 }; // height is mileScale / miles, clamped
+const POINTER_PX = { min: 14, max: 90, mileScale: 72 }; // height is mileScale / miles, clamped
 const POINTER_EDGE = 16; // px from the screen's edge when the ruins are out of view
 function updatePointers(surveying: boolean) {
   if (!surveying) pointing = [];
@@ -656,7 +662,7 @@ function groundUnderfoot(): Ground {
   if (s.wet > 0) return (s.waterLevel - s.height) * settings.verticalScale > 0.35 ? 'wading' : 'shallows';
   const biome = terrain.biomeOf(s);
   if (isSnowy(s)) return 'snow';
-  if (roads.underfoot(player.x, player.y) > 0.5 || onCityPaving(player.x, player.y)) return 'stone';
+  if (roads.underfoot(player.x, player.y) > 0.5 || onCityPaving(player.x, player.y) || ruins.paves(player.x * m, player.y * m)) return 'stone';
   // This fall's leaves, crisp unless it's raining.
   if (expedition.foliage.leaves === 'bare' && s.wet < -0.015
     && litterAt(grass.broadleaves(player.x, player.y, LITTER_REACH / m), player.x, player.y, m).thick > 0.35) {
@@ -989,7 +995,7 @@ function reachQuestPlace(at: Arrival) {
     withRenown(`You’ve reached the ruins of ${at.name}.`, gained),
     ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
     `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
-    ...(left > 0 ? [left > 1 ? `${left} carvings among the stones tell the way on. Search the ruins for them.` : 'One carving among the stones tells the way on. Search the ruins for it.'] : []),
+    ...(left > 0 ? [left > 1 ? `${left} inscriptions among the stones tell the way on. Search the ruins for them.` : 'One inscription among the stones tells the way on. Search the ruins for it.'] : []),
   ]);
   persist();
 }
@@ -1960,11 +1966,11 @@ function readCarving(ruinsId: string, stage: number) {
   if (!r) return;
   if (r.first) buildRuins(); // the next ruins are out there now
   persist();
-  tell('A carving', [
-    already ? 'You’ve copied this one already. Your rendering of it:' : 'You copy the carving into your journal and puzzle out its meaning:',
+  tell('Painted on the stone', [
+    already ? 'You’ve copied this one already. Your rendering of it:' : 'You copy the inscription into your journal and puzzle out its meaning:',
     `“${r.text}”`,
     ...(r.first ? [r.leadsTo === 'capital' ? 'It seems to tell the way to the City itself.' : r.leadsTo === 'capital_2' ? `It seems to tell the way to ${r.goal} itself.` : 'It seems to tell the way to more ruins.'] : []),
-    `${r.found} of ${r.total} carvings found here.${r.found < r.total ? ' There must be more among the stones.' : ' That’s all of them.'}`,
+    `${r.found} of ${r.total} inscriptions found here.${r.found < r.total ? ' There must be more among the stones.' : ' That’s all of them.'}`,
   ]);
 }
 
@@ -2038,7 +2044,7 @@ function groundUnder(screenX = innerWidth / 2, screenY = innerHeight / 2) {
 // middle of the view is often a patch of grass below what you're looking at.
 const GLASS_NEAR = 60; // metres
 function aimGlass() {
-  const things = [ruins.group, landmarkModels.group, roadCrossings.group, canoes.group, fires.group];
+  const things = [...ruins.outlines, landmarkModels.group, roadCrossings.group, canoes.group, fires.group];
   const ray = crosshairRay();
   if (!cityUnder(ray) && ray.intersectObjects(things, true).length === 0) pitch = raiseGaze(camera.position, yaw, pitch, GLASS_NEAR, groundAt);
 }
@@ -2704,7 +2710,7 @@ function move(dt: number) {
 function persist() {
   if (dead || leaving || autorun) return;
   saveFirstPerson(seed, {
-    x: player.x, y: player.y, startX: start.x, startY: start.y, camp: campStage, yaw, milesCounted, expedition: expedition.toSave(),
+    x: player.x, y: player.y, startX: start.x, startY: start.y, tilesPerMile: TILES_PER_MILE, camp: campStage, yaw, milesCounted, expedition: expedition.toSave(),
     journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(), workshop: workshop.toSave(),
     relations: relations.toSave(),
   });
@@ -2798,6 +2804,8 @@ function tick(now: number) {
   probe.lap('settlements');
   for (const c of cities) c.update(player.x * settings.metresPerTile, player.y * settings.metresPerTile, settings.viewDistance);
   probe.lap('city');
+  ruins.update(player.x * settings.metresPerTile, player.y * settings.metresPerTile);
+  probe.lap('ruins');
   crossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
   roadModels.update(player.x, player.y, settings.metresPerTile, settings.verticalScale);
   roadCrossings.update(player.x, player.y, settings.metresPerTile, waterOrGround, groundAt);
@@ -3002,6 +3010,7 @@ buildRuins();
 }
 const CITY_AT_ONCE = 500; // metres from its walls: starting this near, you find it already whole
 for (const c of cities) c.update(player.x * settings.metresPerTile, player.y * settings.metresPerTile, CITY_AT_ONCE, Infinity);
+ruins.update(player.x * settings.metresPerTile, player.y * settings.metresPerTile, Infinity); // and so with ruins
 player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.metresPerTile);
 {
   // Up on something, such as the observatory's floor, when you left off: you stand on the lowest thing here there's room on.

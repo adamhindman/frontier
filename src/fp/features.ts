@@ -24,7 +24,7 @@ export const isNatural = (stop: object): stop is NaturalStop => 'natural' in sto
 const PEAK_RISE = 30;        // metres above everything 40 tiles away
 const PEAK_RING = 40;        // tiles
 const RIVAL = 2;             // metres: a summit nearly as high nearby would be mistaken for it
-const PEAK_REIGN = 60;       // tiles within which it's the highest, about three miles
+const PEAK_REIGN = 60;       // tiles within which it's the highest, a bit over a mile
 const LAKE_AREA = 300;       // tiles² of water, at least
 export const LAKE_CELL = 2;  // tiles: the grid lakes are measured on
 const LAKE_MOST = 4000;      // cells to measure before giving up: a lake that big is the sea

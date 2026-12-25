@@ -52,10 +52,11 @@ export interface RouteOptions {
 
 export const GOOD_SCORE = 0.8;
 const WEAK = 0.6;
-const EFFORT = 4000;            // stages to assess at most per leg, about a second's work
+const EFFORT = 600;             // candidates to assess at most for each stage of a leg; most legs need far fewer
+const LEAST_EFFORT = 4000;      // but at least this many for a leg, about a second's work
 const PASSES = [GOOD_SCORE, 0.7, WEAK, 0.4, 0.2, 0]; // how good each stage must be; settle for less if need be
 const CANDIDATES = 70;          // landmarks to consider for each step
-const STAGE_TILES = 230;        // typical; a bit over 11 miles
+const STAGE_TILES = 230;        // typical; between 4 and 5 miles
 const MAX_TILES = 330;          // longest stage, unless there's no other way
 const LAST_TILES = 110;         // last landmark to the goal
 const KEEP_OFF = 45;            // tiles between landmarks and ruins
@@ -165,7 +166,9 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     const options: Stop[] = [];
     for (let k = 0; k < 5000 && options.length < wanted; k++) {
       const p = spotFor(i, 1 + k / 1000); // look farther afield where dry land is scarce
-      const look = isClear(p, 20) && choose(terrain, rand, p.x, p.y, KINDS, (kind, variant) => isUnique(kind, variant, p, taken));
+      if (!isClear(p, 20)) continue;
+      const rivals = taken.filter(l => distance(l, p) < UNIQUE_TILES); // the few that matter, as every variant is checked against them
+      const look = choose(terrain, rand, p.x, p.y, KINDS, (kind, variant) => isUnique(kind, variant, p, rivals));
       // Nobody would come near enough to see one under the trees: those are for finding by chance.
       if (look && !onRoad(look.kind, p) && !inTrees(terrain, { ...look, ...p })) options.push({ id: `${id}_mark${i}`, ...look, x: p.x, y: p.y, rot: 0 });
     }
@@ -225,7 +228,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   // `least`: the cheap tests first, the walkers only if those pass.
   interface Rating { cap: number; full?: number } // cap: the most it could be
   const ratings = new Map<Spot, Map<Spot, Rating>>();
-  let effort = EFFORT;
+  let effort = Math.max(LEAST_EFFORT, EFFORT * count);
   const rated = (from: Spot, to: Stop | null, least = 0): number => {
     const target = to ? targetOf(terrain, to) : goal, key = to ?? goal;
     let known = ratings.get(from);
@@ -297,8 +300,8 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   return { stages, stops: chosen, landmarks, directions: written.map(w => [w.text, ...w.about].join(' ')), brief: written.map(w => w.text), score };
 }
 
-// To the nearest five miles: enough to know when to start searching.
-export const roughMiles = (a: Spot, b: Spot) => Math.max(5, Math.round(distance(a, b) * MILES_PER_TILE / 5) * 5);
+// To the nearest two miles: enough to know when to start searching.
+export const roughMiles = (a: Spot, b: Spot) => Math.max(2, Math.round(distance(a, b) * MILES_PER_TILE / 2) * 2);
 
 // Each stage's heading, distance and landmark, then a word or two about the
 // country on the way: its rivers, woods and hills. Where an old road sets off

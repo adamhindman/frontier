@@ -19,7 +19,7 @@ export const walks = (['level', 'sloping'] as const).flatMap(g => ['a', 'b', 'c'
 // Everywhere you could walk to from outside, climbing steps and dropping off
 // ledges: for each half-metre square, the heights your feet could be at.
 function explore(blocks: Block[], ground: (x: number, z: number) => number) {
-  const STEP = 0.5, R = 56, n = (2 * R) / STEP, CELL = 4;
+  const STEP = 0.5, R = 63, n = (2 * R) / STEP, CELL = 4; // R: out past the corners of a town's wall
   // The blocks near each small square, so as not to look through them all every step.
   const cells = new Map<string, Solids>();
   const near = (x: number, z: number) => {

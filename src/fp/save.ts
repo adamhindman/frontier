@@ -1,6 +1,7 @@
 // A single autosave. Saving any world
 // replaces whatever was saved before, so there is only ever one game to resume.
 
+import { TILES_PER_MILE } from '../playerStats';
 import type { WorkshopSave } from './crafting';
 import type { ExpeditionSave } from './expedition';
 import type { InventorySave } from './inventory';
@@ -25,6 +26,7 @@ export interface FirstPersonSave {
   camp?: CampStage; // the expedition's camp at the start (expeditionCamp.ts); absent in saves from before there was one
   yaw: number;
   expedition: ExpeditionSave;
+  tilesPerMile?: number; // what a mile was when it was saved; absent in saves from when it was 20
   milesCounted?: number; // on the distance counter since it was last reset
   countFrom?: number;    // older saves: miles traveled when the counter was last reset
   journey?: JourneySave; // absent in saves from before quests
@@ -35,10 +37,26 @@ export interface FirstPersonSave {
   relations?: RelationsSave; // absent in saves from before you could speak to anyone
 }
 
+/** Puts a save's miles into today's, if a mile was fewer tiles then. Places are in tiles, so they stay put. */
+export function inMilesOfToday(save: FirstPersonSave): FirstPersonSave {
+  const k = (save.tilesPerMile ?? 20) / TILES_PER_MILE;
+  if (k === 1) return save;
+  const { stats } = save.expedition;
+  return {
+    ...save, tilesPerMile: TILES_PER_MILE,
+    expedition: { ...save.expedition, stats: { ...stats, milesTraveled: stats.milesTraveled * k } },
+    ...save.milesCounted !== undefined && { milesCounted: save.milesCounted * k },
+    ...save.countFrom !== undefined && { countFrom: save.countFrom * k },
+    ...save.journey && { journey: { ...save.journey, places: save.journey.places.map(p => ({ ...p, distanceMiles: p.distanceMiles * k })) } },
+    // To a tenth of a mile, as the map writes it beside each circle.
+    ...save.sketch?.circles && { sketch: { ...save.sketch, circles: save.sketch.circles.map(c => ({ ...c, miles: Math.max(0.1, Math.round(c.miles * k * 10) / 10) })) } },
+  };
+}
+
 function read(): FirstPersonSave | null {
   try {
     const data = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null');
-    return data?.version === VERSION && typeof data.seed === 'string' ? data : null;
+    return data?.version === VERSION && typeof data.seed === 'string' ? inMilesOfToday(data) : null;
   } catch {
     return null;
   }

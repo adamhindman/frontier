@@ -52,11 +52,11 @@ describe('directions', () => {
     expect(failing(s => finders(s) >= 3).length).toBeLessThanOrEqual(stages.length * 0.03);
   });
 
-  it('are true but rough: eight compass points, to the nearest five miles, no times', () => {
+  it('are true but rough: eight compass points, to the nearest two miles, no times', () => {
     expect(failing(({ stage: { from, to }, text }) => {
       const off = Math.abs(((bearingOf(to.x - from.x, to.y - from.y) - headingIn(text) + 540) % 360) - 180);
       const miles = Number(text.match(/(\d+) miles/)![1]), actual = distance(from, to) * MILES_PER_TILE;
-      return off <= 22.5 && miles % 5 === 0 && (miles === 5 ? actual < 7.5 : Math.abs(miles - actual) <= 2.5) && !/hour/.test(text);
+      return off <= 22.5 && miles % 2 === 0 && (miles === 2 ? actual < 3 : Math.abs(miles - actual) <= 1) && !/hour/.test(text);
     })).toEqual([]);
   });
 

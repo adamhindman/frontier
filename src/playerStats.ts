@@ -33,7 +33,8 @@ export interface PlayerStats {
 }
 
 export const SECONDS_PER_DAY    = 120;
-export const MILES_PER_TILE     = 0.05;
+export const TILES_PER_MILE     = 50; // still well short of a real mile's worth of ground
+export const MILES_PER_TILE     = 1 / TILES_PER_MILE;
 
 export const SUNRISE = 5  / 24; // 5 AM as a day fraction
 export const SUNSET  = 20 / 24; // 8 PM as a day fraction

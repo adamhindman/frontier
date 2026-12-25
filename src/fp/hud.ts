@@ -173,7 +173,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       if (l.carvings) {
         const { found, total, at } = l.carvings;
         el.append(Object.assign(document.createElement('p'), {
-          className: 'carvings', textContent: `Pieced together from ${found} of ${total} carvings at ${at}.`,
+          className: 'carvings', textContent: `Pieced together from ${found} of ${total} inscriptions at ${at}.`,
         }));
       }
       return el;
@@ -186,7 +186,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('quests').replaceChildren(...journey.questLog.map(q => line(q.title, q.isDone ? 'Done' : '')));
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
       line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' ')
-        + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} carvings read` : ''))));
+        + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} inscriptions read` : ''))));
 
     // Renown, and what earned it, newest first.
     const day = (d: number) => `day ${Math.floor(d) + 1}`;

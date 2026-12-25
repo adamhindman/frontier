@@ -30,7 +30,7 @@ export const SECONDS_PER_DAY = 600;
 const REST_PACE = 0.35;
 // Building a canoe is a day's work, but you watch it go by like a rest.
 const CANOE_SECONDS = 10; // real seconds for a whole canoe
-const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking a mile and a half
+const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking half a day
 const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour it takes
 export const CRAFT_PACE = 2; // how many times faster the day goes by while you sit making something
 const TOO_TIRED = 10;     // energy below which you can't work

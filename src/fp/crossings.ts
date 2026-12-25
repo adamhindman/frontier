@@ -1,5 +1,5 @@
 // Stepping stones the old people set across rivers and lakes. Found from the
-// land, one at most every few miles, the same in
+// land, one at most every mile or so, the same in
 // every visit. You walk across them dry-shod: they're blocks in `solids`, like
 // ruins, so standing, collision and footsteps all come from there.
 
@@ -16,7 +16,7 @@ export interface Crossing {
   b: { x: number; y: number };
 }
 
-const CELL = 60;           // tiles, three miles: at most one crossing in each
+const CELL = 60;           // tiles, a bit over a mile: at most one crossing in each
 const MARGIN = 8;          // tiles kept clear of a cell's edges, so neighbours' crossings aren't side by side
 const COMB = 3;            // tiles between looks for water
 const RIVER_WIDEST = 12;   // tiles of water the stones span across a river
