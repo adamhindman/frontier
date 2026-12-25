@@ -11,30 +11,7 @@ import { TRADES as LETHMARI_TRADES, RIVER, fromBox, gap, planLethmari, type Leth
 import { LethmariVillage } from './lethmariVillage';
 import { fromPath, type Village } from './village';
 import { HAIRS } from './peoples';
-import type { Waterside } from './waterside';
-
-// Smoke's puffs are painted on a canvas, which there isn't one of here.
-beforeAll(() => {
-  const context = { createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} };
-  (globalThis as { document?: unknown }).document ??= { createElement: () => ({ getContext: () => context }) };
-});
-
-const material = new THREE.MeshBasicMaterial();
-const PLACES: Record<string, () => Village> = {
-  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Aurenni village ${seed}`, () => new AurenniVillage(material, seed)])),
-  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Hargan village ${seed}`, () => new HarganVillage(material, seed)])),
-  'two Aurenni families’ home': () => new AurenniHomestead(material, 2),
-  'one Aurenni family’s home': () => new AurenniHomestead(material, 1),
-  'two Hargan families’ home': () => new HarganHomestead(material, 2),
-  'one Hargan family’s home': () => new HarganHomestead(material, 1),
-  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Lethmari village ${seed}`, () => new LethmariVillage(material, seed)])),
-  ...Object.fromEntries(['1', '2', '3', '4', '5', '6'].map(seed => [`Lethmari river village ${seed}`, () => new LethmariVillage(material, seed, true)])),
-  'two Lethmari families’ home': () => new LethmariHomestead(material, 2),
-  'one Lethmari family’s home': () => new LethmariHomestead(material, 1),
-  ...Object.fromEntries(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(seed => [`Brennoi village ${seed}`, () => new BrennoiVillage(material, seed)])),
-  'two Brennoi families’ home': () => new BrennoiHomestead(material, 2),
-  'one Brennoi family’s home': () => new BrennoiHomestead(material, 1),
-};
+import { PLACES, material } from './villagePlaces';
 
 // Walks in short steps towards each point in turn, climbing what can be climbed, and says where it ends up.
 function stroll(village: Village, from: [number, number], points: [number, number][]) {
@@ -111,6 +88,9 @@ describe('Aurenni villages', () => {
 const BRENNOI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
 describe('Brennoi villages', () => {
+  const built = new Map<string, BrennoiVillage>(); // only walked about in, so shared
+  const villageOf = (seed: string) => { if (!built.has(seed)) built.set(seed, new BrennoiVillage(material, seed)); return built.get(seed)!; };
+
   it('come in every sort there is', () => {
     const plans = BRENNOI.map(planBrennoi), sorts = (of: (p: BrennoiPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
     expect(sorts(p => [p.layout])).toBe(3);
@@ -140,7 +120,7 @@ describe('Brennoi villages', () => {
   }, 30000);
 
   it.each(BRENNOI)('can be walked into and all round: %s', seed => {
-    const village = new BrennoiVillage(material, seed), { paths } = village.plan;
+    const village = villageOf(seed), { paths } = village.plan;
     for (const path of paths) {
       const points = path.map(({ x, z }): [number, number] => [x, z]), end = points[points.length - 1], at = stroll(village, points[0], points.slice(1));
       expect(Math.hypot(at.x - end[0], at.z - end[1]), `stopped at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`).toBeLessThan(0.1);
@@ -149,7 +129,7 @@ describe('Brennoi villages', () => {
 
   it('have a stair up the oak that you can climb to the loft, if there is one', () => {
     for (const seed of BRENNOI) {
-      const village = new BrennoiVillage(material, seed), { oak } = village.plan;
+      const village = villageOf(seed), { oak } = village.plan;
       if (!oak.loft) continue;
       const round = (a: number, r: number): [number, number] => { const { x, z } = within(oak, Math.sin(a) * r, Math.cos(a) * r); return [x, z]; };
       expect(stroll(village, round(0.6, 6), Array.from({ length: 60 }, (_, i) => round(0.8 + i * 0.1, 3))).y, seed).toBeCloseTo(7.4);
@@ -213,55 +193,6 @@ describe('Lethmari villages', () => {
       }
     }
   });
-});
-
-describe.each(Object.keys(PLACES))('%s', name => {
-  it('has nobody standing or walking inside anything, all day', () => {
-    const village = PLACES[name]();
-    const stuck = new Set<string>();
-    for (let t = 0; t < 120; t += 0.1) {
-      village.update(0.1, t, 1, null);
-      for (const { person, role } of village.people) {
-        const { x, y, z } = person.position;
-        // Sitters are up against their seats.
-        if (person.act !== 'sit' && village.solids.blocked(x, z, y)) stuck.add(`${role} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
-      }
-      for (const { beast } of village.riders) {
-        const { x, y, z } = beast.group.position;
-        if (village.solids.blocked(x, z, y)) stuck.add(`a rider at ${x.toFixed(1)}, ${z.toFixed(1)}`);
-      }
-    }
-    expect([...stuck]).toEqual([]);
-  });
-});
-
-describe.each(Object.keys(PLACES).filter(n => n.includes('Lethmari')))('%s, on the water', name => {
-  it('keeps everyone’s feet dry, and boats clear of decks, the bottom and each other', () => {
-    const village = PLACES[name]() as Waterside, wrong = new Set<string>();
-    for (let t = 0; t < 400; t += 0.2) {
-      village.update(0.2, t, 1, null);
-      for (const { person, role } of village.people) if (person.act !== 'sit' && person.position.y < 0.3) wrong.add(`${role} in the water at ${person.position.x.toFixed(1)}, ${person.position.z.toFixed(1)}`);
-      village.boats.forEach((o, i) => {
-        const { x, z } = o.group.position, a = o.group.rotation.y, where = `${i} at ${x.toFixed(0)}, ${z.toFixed(0)}`;
-        for (const along of [-2, 0, 2]) {
-          const px = x + Math.sin(a) * along, pz = z + Math.cos(a) * along;
-          if (village.solids.blocked(px, pz, 0)) wrong.add(`boat ${where} under a deck`);
-          if (village.groundAt(px, pz) > -0.35) wrong.add(`boat ${where} aground`);
-        }
-        village.boats.slice(i + 1).forEach(p => { if (Math.hypot(p.group.position.x - x, p.group.position.z - z) < 2) wrong.add(`boat ${where} struck another`); });
-      });
-    }
-    expect([...wrong]).toEqual([]);
-  });
-});
-
-describe('a homestead', () => {
-  it('is small enough to fit where a village wouldn’t', () => {
-    for (const [name, build] of Object.entries(PLACES)) {
-      const reach = Math.max(...build().people.map(v => Math.hypot(v.home.x, v.home.z)));
-      if (name.includes('village')) expect(reach, name).toBeGreaterThan(25); else expect(reach, name).toBeLessThan(16);
-    }
-  }, 30000); // it builds every place there is
 });
 
 // Seeds that between them have every layout, way in, stand for the horn and trade, with and without a statue.

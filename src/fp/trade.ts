@@ -9,7 +9,7 @@ import { saying } from './tongues';
 
 // What each thing is worth, in pelts. Clothes are worth what they take to make (crafting.ts).
 export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10 };
-export const MARKUP = 1.25;   // what a trader asks, over what a thing is worth
+export const MARKUP = 3.75;   // what a trader asks of a stranger, over what a thing is worth (reputation.ts `markup()`)
 // What they'll take, in the order they'd rather have it. Never your rifle, or your cartridges.
 const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
 
@@ -44,7 +44,8 @@ export function paying(worth: number, spare: (item: Item) => number, except?: It
 export interface Trader { nation: NationId; woman: boolean; fluency?: number }
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
-const number = (n: number) => NUMBERS[n] ?? String(n);
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const number = (n: number) => NUMBERS[n] ?? (n < 100 ? TENS[Math.floor(n / 10) - 2] + (n % 10 ? `-${NUMBERS[n % 10]}` : '') : String(n));
 const yours: Partial<Record<Item, string>> = { pelts: 'your pelts', meat: 'your raw meat', cooked: 'your cooked meat' };
 
 // How they show how many of a thing they want.
@@ -85,6 +86,18 @@ export function traded(t: Trader, called: string, item: Item, count: number, giv
   const He = t.woman ? 'She' : 'He', name = ITEMS[item].name.toLowerCase();
   const got = called.toLowerCase().includes(name) ? called : `${called} (${some(item, count)})`;
   return [`You hand over ${listed(give.map(p => some(p.item, p.count)))}. ${He} nods, and you put ${got} in your pack.`];
+}
+
+// The label on a lot as you look at it: what it is, and under that what the
+// trader would take for it, just as they'd ask, or if you haven't enough, what
+// it comes to in pelts. Without a markup they aren't dealing, so there's no price.
+export function priceTag(called: string, item: Item, count: number, spare: (item: Item) => number, markup: number | null): string {
+  const bare = called.replace(/^(an?|the) /, ''), name = bare.charAt(0).toUpperCase() + bare.slice(1);
+  const what = count === 1 || bare.includes(ITEMS[item].name.toLowerCase()) ? name : `${name} (${some(item, count)})`;
+  if (markup === null) return what;
+  const give = payment(item, count, spare, markup);
+  if (give) return `${what}\nCosts ${listed(give.map(p => some(p.item, p.count)))}`;
+  return `${what}\nCosts ${some('pelts', Math.ceil(asking(item, count, markup) - 1e-9))}, or their worth: more than you have`;
 }
 
 // When you've nothing they'd take enough of.

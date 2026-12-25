@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './inventory';
-import { WORTH, asking, offer, payment, refusal, traded, type Part } from './trade';
+import { MARKUP, WORTH, asking, offer, payment, priceTag, refusal, traded, type Part } from './trade';
 
 const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
 const worth = (give: Part[]) => give.reduce((sum, { item, count }) => sum + WORTH[item]! * count, 0);
@@ -8,17 +8,17 @@ const rand = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2
 
 describe('what a trader asks', () => {
   it('is pelts, when you have enough, and no more than the price', () => {
-    expect(payment('coat', 1, pack({ pelts: 30 }))).toEqual([{ item: 'pelts', count: 13 }]);
-    expect(payment('cartridges', 10, pack({ pelts: 30 }))).toEqual([{ item: 'pelts', count: 2 }]);
+    expect(payment('coat', 1, pack({ pelts: 50 }))).toEqual([{ item: 'pelts', count: 38 }]);
+    expect(payment('cartridges', 10, pack({ pelts: 30 }))).toEqual([{ item: 'pelts', count: 4 }]);
   });
 
   it('makes up what pelts don’t cover with meat', () => {
-    expect(payment('cartridges', 10, pack({ pelts: 30, meat: 5 }))).toEqual([{ item: 'pelts', count: 1 }, { item: 'meat', count: 1 }]);
-    expect(payment('hat', 1, pack({ meat: 20 }))).toEqual([{ item: 'meat', count: 10 }]);
+    expect(payment('cartridges', 10, pack({ pelts: 30, meat: 5 }))).toEqual([{ item: 'pelts', count: 3 }, { item: 'meat', count: 3 }]);
+    expect(payment('hat', 1, pack({ meat: 40 }))).toEqual([{ item: 'meat', count: 30 }]);
   });
 
   it('takes spare clothes, but never the thing you’re buying, nor cartridges', () => {
-    const give = payment('coat', 1, pack({ boots: 2, trousers: 1, bedroll: 1, cartridges: 999 }))!;
+    const give = payment('coat', 1, pack({ boots: 4, trousers: 2, bedroll: 2, cartridges: 999 }))!;
     expect(give.some(p => p.item === 'cartridges')).toBe(false);
     expect(worth(give)).toBeGreaterThanOrEqual(asking('coat', 1));
     expect(payment('hat', 1, pack({ hat: 5 }))).toBeNull();
@@ -27,7 +27,7 @@ describe('what a trader asks', () => {
   it('always covers the price, never with more than you have, and never with much to spare', () => {
     const items: Item[] = ['pelts', 'meat', 'cooked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
     for (let k = 0; k < 500; k++) {
-      const counts = Object.fromEntries(items.map(i => [i, Math.floor(rand() * rand() * 12)])) as Record<Item, number>;
+      const counts = Object.fromEntries(items.map(i => [i, Math.floor(rand() * rand() * 30)])) as Record<Item, number>;
       const [item, count] = ([['cartridges', 10], ['cooked', 3], ['hat', 1], ['boots', 1], ['coat', 1]] as const)[Math.floor(rand() * 5)];
       const give = payment(item, count, pack(counts)), price = asking(item, count);
       const have = items.filter(i => i !== item).reduce((sum, i) => sum + WORTH[i]! * counts[i], 0);
@@ -60,6 +60,14 @@ describe('what the trader does', () => {
       .toBe('You hand over two pelts. He nods, and you put a smoked haunch (three pieces of cooked meat) in your pack.');
     expect(traded({ nation: 'brennoi', woman: false }, 'the fur coat', 'coat', 1, [{ item: 'pelts', count: 9 }, { item: 'cooked', count: 2 }, { item: 'hat', count: 1 }])[0])
       .toBe('You hand over nine pelts, two pieces of cooked meat and your spare fur hat. He nods, and you put the fur coat in your pack.');
+  });
+
+  it('labels each lot with what it is and what they’d take for it', () => {
+    expect(priceTag('the fur hat', 'hat', 1, pack({ pelts: 30 }), MARKUP)).toBe('Fur hat\nCosts eight pelts');
+    expect(priceTag('a bundle of ten cartridges', 'cartridges', 10, pack({ pelts: 30 }), MARKUP)).toBe('Bundle of ten cartridges\nCosts four pelts');
+    expect(priceTag('a smoked haunch', 'cooked', 3, pack({ pelts: 30 }), MARKUP)).toBe('Smoked haunch (three pieces of cooked meat)\nCosts five pelts');
+    expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 2 }), MARKUP)).toBe('Fur coat\nCosts thirty-eight pelts, or their worth: more than you have');
+    expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 30 }), null)).toBe('Fur coat');
   });
 
   it('shakes their head when you’ve not enough', () => {

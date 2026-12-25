@@ -4,11 +4,26 @@ import { createTerrain, findStart } from './terrain';
 import { createStats } from '../playerStats';
 import { bearingOf, milesBetween } from '../ruins';
 
+// Planning the routes takes seconds, and they come only of the seed, the start
+// and the goals, so journeys alike in those share them. That they're planned
+// the same each time is for route.test.ts.
+const planned = new Map<string, Journey['routes']>();
+class SharedJourney extends Journey {
+  get routes() {
+    const key = JSON.stringify([this['seed'], this.start, this.goals]);
+    if (!planned.has(key)) planned.set(key, super.routes);
+    return planned.get(key)!;
+  }
+}
+
 function create(seed = 'expedition-1', save?: ReturnType<Journey['toSave']>) {
   const terrain = createTerrain(seed), stats = { ...createStats(), daysTraveled: 0.4 };
   const at = findStart(terrain), start = { tileX: Math.round(at.x), tileY: Math.round(at.y) };
-  return { stats, terrain, start, journey: new Journey(terrain, stats, seed, start, save) };
+  return { stats, terrain, start, journey: new SharedJourney(terrain, stats, seed, start, save) };
 }
+// Worlds only looked at, never played in, so that tests can share them.
+const worlds = new Map<number, ReturnType<typeof create>>();
+const world = (i: number) => { if (!worlds.has(i)) worlds.set(i, create(`world-${i}`)); return worlds.get(i)!; };
 const ruins = (j: Journey, i: number) => j.find(`ruins_${i}`)!;
 
 describe('Journey', () => {
@@ -28,7 +43,7 @@ describe('Journey', () => {
   it('finds dry sites at sensible distances on many seeds', () => {
     const failed: string[] = [];
     for (let i = 0; i < 15; i++) {
-      const { journey, terrain } = create(`world-${i}`);
+      const { journey, terrain } = world(i);
       const stops = journey.reserved; // start, ruins in order, the City, and the same again
       [...RUINS_LEG_MILES, CAPITAL_LEG_MILES, ...ONWARD_LEG_MILES].forEach((miles, leg) => {
         const site = stops[leg + 1];
@@ -106,7 +121,7 @@ describe('Journey', () => {
   it('leads off whichever way you were going, not always the same', () => {
     const headings: number[] = [];
     for (let i = 0; i < 12; i++) {
-      const { journey } = create(`world-${i}`), [city] = journey.cities, to = journey.goals[5].tile;
+      const { journey } = world(i), [city] = journey.cities, to = journey.goals[5].tile;
       const turn = (a: number, b: number) => Math.abs((a - b + 540) % 360 - 180);
       const into = bearingOf(city.tile.tileX - city.from.tileX, city.tile.tileY - city.from.tileY), out = bearingOf(to.tileX - city.tile.tileX, to.tileY - city.tile.tileY);
       expect(turn(into, out)).toBeLessThan(31);
@@ -262,7 +277,7 @@ describe('Journey', () => {
   it('labels only ruins with something unusual about where they stand, and says what', () => {
     const labels: string[] = [];
     for (let i = 0; i < 6; i++) {
-      const { journey, terrain } = create(`world-${i}`);
+      const { journey, terrain } = world(i);
       for (const site of journey.reserved.slice(1, 5)) {
         const label = labelFor(terrain, site);
         if (label) labels.push(label);

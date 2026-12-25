@@ -147,10 +147,17 @@ describe.each(['a', 'b', 'expedition-1'])('walking about the City (seed %s)', se
 });
 
 describe('the ground each city stands on', () => {
+  const worlds = new Map<string, { land: ReturnType<typeof createTerrain>; journey: Journey }>(); // slow to plan, and only looked at
+  const worldOf = (seed: string) => {
+    if (!worlds.has(seed)) {
+      const land = createTerrain(seed), start = findStart(land);
+      worlds.set(seed, { land, journey: new Journey(land, createStats(), seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) }) });
+    }
+    return worlds.get(seed)!;
+  };
+
   it.each(['expedition-1', 'a', 'b'].flatMap(s => [[s, 0], [s, 1]] as const))('is level, dry and clear of everything else, and joins the land about it (seed %s, city %i)', (seed, which) => {
-    const land = createTerrain(seed), start = findStart(land);
-    const journey = new Journey(land, createStats(), seed, { tileX: Math.round(start.x), tileY: Math.round(start.y) });
-    const { tileX, tileY } = journey.cities[which].tile, ground = new CityGround(land, tileX, tileY);
+    const { land, journey } = worldOf(seed), { tileX, tileY } = journey.cities[which].tile, ground = new CityGround(land, tileX, tileY);
     const at = (r: number, a: number) => {
       const x = tileX + Math.cos(a) * r / METRES_PER_TILE, y = tileY + Math.sin(a) * r / METRES_PER_TILE, s = land.sample(x, y), was = s.height;
       ground.ease(x, y, s);

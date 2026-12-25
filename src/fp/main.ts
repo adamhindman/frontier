@@ -98,7 +98,7 @@ import { NaturalFinds } from './naturalFinds';
 import { Relations } from './relations';
 import { Renown, withRenown, type Sighting } from './renown';
 import { greeting, titleOf } from './talk';
-import { offer, payment, refusal, traded, type Part } from './trade';
+import { offer, payment, priceTag, refusal, traded, type Part } from './trade';
 import { EARSHOT as VILLAGE_EARSHOT, KNOWN_DAYS, MILES_PER_DAY, NEAR_MISS, OFFENCE, SHUNNED, aloof, arrival, bedOffered, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, struck, tellsTheWay, theWay } from './reputation';
 import { isBedtime } from '../survival';
 import type { Village, Villager } from './village';
@@ -1649,7 +1649,7 @@ function giveGift() {
   const { village, site, villager } = person, { who } = villager.person;
   if (!isHead(who.role)) { hud.say('Only a chief or an elder takes gifts.'); return; }
   if (villager.hurt) return;
-  const spare = (item: Item) => inventory.contents.find(c => c.item === item)?.count ?? 0, give = gift(spare);
+  const give = gift(spare);
   if (!give) { hud.say('You’ve nothing worth giving.'); return; }
   village.attend(villager);
   const before = relations.gifts(site.id), shunned = relations.regard(village.nation) < SHUNNED;
@@ -1665,11 +1665,20 @@ function giveGift() {
   persist();
 }
 
+// How many of a thing you carry and could part with: not what you're wearing.
+const spare = (item: Item) => inventory.contents.find(c => c.item === item)?.count ?? 0;
+
 // What's on a trader's blanket under the pointer, if in reach.
 function wareUnder(sx: number, sy: number) {
   if (player.fly || seated || bed) return null;
   const ray = reachFor(sx, sy);
   return settlementModels.wareOn(ray.ray, ray.far);
+}
+
+// What a lot is and what it costs you, or only what it is if the trader won't or can't deal.
+function wareLabel({ village, ware }: NonNullable<ReturnType<typeof wareUnder>>): string {
+  const regard = relations.regard(village.nation), deals = village.trader && !village.trader.hurt && regard >= SHUNNED;
+  return priceTag(ware.called, ware.item, ware.count, spare, deals ? markup(regard) : null);
 }
 
 // The first click on a lot asks the trader for it; another soon after, before
@@ -1685,7 +1694,6 @@ function barter({ village, site, ware }: NonNullable<ReturnType<typeof wareUnder
   const title = titleOf({ role: trader.role, nation: village.nation, woman: !!who.woman, child: false, as: 'trader' });
   const say = (said: { lines: string[] }) => { tell(title, said.lines); hearFrom(village, site.id, trader); };
   if (regard < SHUNNED) { asked = null; say(shunning(t, Math.random)); return; }
-  const spare = (item: Item) => inventory.contents.find(c => c.item === item)?.count ?? 0;
   const give = payment(ware.item, ware.count, spare, markup(regard)), same = (a: Part[], b: Part[]) => JSON.stringify(a) === JSON.stringify(b);
   if (give && asked && asked.village === village && asked.ware === ware && performance.now() - asked.at < OFFER_STANDS && same(asked.give, give)) {
     for (const { item, count } of give) inventory.take(item, count);
@@ -2259,16 +2267,19 @@ const isClickable = (x: number, y: number) => {
   return inscriptionUnder(x, y) !== null || wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
 };
 
-// What a click would do to the camp thing under the screen position, in the
-// order the click looks for them, or null if it's something else.
-function campLabel(x: number, y: number): string | null {
+// What to say of what's under the screen position, in the order a click looks
+// for them: what a click would do to things in camp, or what something on a
+// trader's blanket is and costs. Null if it's something else.
+function labelAt(x: number, y: number): string | null {
   const inTent = campThingUnder(x, y);
   if (inTent) return (inTent.gear ?? inTent.thing)?.label ?? null;
   if (pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)) return null;
   const steak = steakUnder(x, y);
   if (steak) return doneness(steak.steak) === 'burnt' ? 'Throw away steak' : 'Take steak';
   if (stoneUnder(x, y)) return 'Cook steak';
-  if (wareUnder(x, y) || villagerUnder(x, y)) return null;
+  const ware = wareUnder(x, y);
+  if (ware) return wareLabel(ware);
+  if (villagerUnder(x, y)) return null;
   const fire = fireAt(x, y), own = expedition.camp?.fire;
   if (fire) return own && own.x === fire.x && own.y === fire.y ? 'Douse fire and pack up camp' : 'Douse fire';
   const thing = campUnder(x, y);
@@ -2276,7 +2287,7 @@ function campLabel(x: number, y: number): string | null {
 }
 
 // The reticle: a dot that opens into a ring over anything you can click, with
-// a word on what clicking does to things in camp.
+// a word on what clicking does to things in camp, or on what's for trade.
 const reticle = document.getElementById('reticle')!;
 const reticleLabel = document.getElementById('reticle-label')!;
 let aimedAt = 0;
@@ -2287,7 +2298,7 @@ function updateReticle(now: number) {
   aimedAt = now;
   const on = isClickable(innerWidth / 2, innerHeight / 2);
   reticle.classList.toggle('on', on);
-  const label = on ? campLabel(innerWidth / 2, innerHeight / 2) : null;
+  const label = on ? labelAt(innerWidth / 2, innerHeight / 2) : null;
   reticleLabel.hidden = !label;
   if (label) reticleLabel.textContent = label;
 }

@@ -8,7 +8,8 @@ A first-person expedition game in the browser. You cross a procedurally generate
 npm install
 npm run dev      # dev server
 npm run build    # production build
-npm test         # run tests
+npm test         # run the quick tests
+npm run test:all # run every test, including the slow checks of whole worlds (a couple of minutes)
 ```
 
 ## Controls

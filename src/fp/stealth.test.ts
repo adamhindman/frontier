@@ -54,6 +54,7 @@ describe('stalking', () => {
       const plan = herdIn(flat(HOME[kind]), 'test', cx, 0);
       if (plan?.kind !== kind) continue;
       const herds = new Herds(flat(HOME[kind]), 'test');
+      herds.shuns = (x, y) => x !== plan.x || y !== plan.y; // no others, which are slow to build
       const step = (px: number, pz: number, as = you(), dt = 1 / 20) => {
         herds.update(dt, px, pz, M, 1, 12, as);
         for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);

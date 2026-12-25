@@ -83,19 +83,22 @@ describe('birds', () => {
   });
 
   it('geese fly in a V behind the leader', () => {
-    const { flock, step } = flockOf('goose');
-    const px = flock.x, pz = flock.z + 10;
     let behind = 0, samples = 0;
-    for (let t = 0; t < 20 * 20; t++) {
-      step(1 / 20, px, pz);
-      const [lead, ...rest] = flock.birds;
-      if (flock.mode !== 'flying' || flock.since < 3 || !lead.aloft) continue;
-      // Near where they come down, the V breaks up.
-      if (flock.target && Math.hypot(flock.target[0] - lead.x, flock.target[1] - lead.z) < 40) continue;
-      const speed = Math.hypot(lead.vx, lead.vz) || 1;
-      for (const b of rest) if (b.aloft) {
-        samples++;
-        if ((b.x - lead.x) * lead.vx / speed + (b.z - lead.z) * lead.vz / speed < 0) behind++;
+    // Several flights, as some, by chance, are too short to form up in.
+    for (let flight = 0; flight < 8; flight++) {
+      const { flock, step } = flockOf('goose');
+      const px = flock.x, pz = flock.z + 10;
+      for (let t = 0; t < 20 * 20; t++) {
+        step(1 / 20, px, pz);
+        const [lead, ...rest] = flock.birds;
+        if (flock.mode !== 'flying' || flock.since < 3 || !lead.aloft) continue;
+        // Near where they come down, the V breaks up.
+        if (flock.target && Math.hypot(flock.target[0] - lead.x, flock.target[1] - lead.z) < 40) continue;
+        const speed = Math.hypot(lead.vx, lead.vz) || 1;
+        for (const b of rest) if (b.aloft) {
+          samples++;
+          if ((b.x - lead.x) * lead.vx / speed + (b.z - lead.z) * lead.vz / speed < 0) behind++;
+        }
       }
     }
     expect(samples).toBeGreaterThan(20);

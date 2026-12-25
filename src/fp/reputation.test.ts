@@ -4,17 +4,17 @@ import { Relations } from './relations';
 import { ELDER_GIFT, GIFT_REGARD, GIFT_WORTH, MILES_PER_DAY, OFFENCE, SHUNNED, aloof, bedOffered, daysOff, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival, tellsTheWay, theWay } from './reputation';
 import { MILES_PER_TILE } from '../playerStats';
 import { randomFrom } from './landmarks';
-import { WORTH, asking, payment } from './trade';
+import { MARKUP, WORTH, asking, payment } from './trade';
 
 const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
 const rand = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
 const chief = { nation: 'hargan' as const, woman: true };
 
 describe('what regard does to prices', () => {
-  it('asks a stranger a quarter over, a friend only what things are worth, and an enemy twice', () => {
-    expect(markup(0)).toBeCloseTo(1.25);
-    expect(markup(1)).toBeCloseTo(1);
-    expect(markup(-1)).toBeCloseTo(2);
+  it('asks a friend less than a stranger, and an enemy twice what a friend pays', () => {
+    expect(markup(0)).toBeCloseTo(MARKUP);
+    expect(markup(1)).toBeCloseTo(3);
+    expect(markup(-1)).toBeCloseTo(6);
   });
 
   it('only ever asks more the less you’re liked', () => {
@@ -22,11 +22,11 @@ describe('what regard does to prices', () => {
   });
 
   it('asks fewer pelts of a friend for the same coat', () => {
-    const plenty = pack({ pelts: 40 }), count = (r: number) => payment('coat', 1, plenty, markup(r))![0].count;
-    expect(count(1)).toBe(10);
-    expect(count(0)).toBe(13);
-    expect(count(SHUNNED + 0.01)).toBeGreaterThan(13);
-    expect(asking('coat', 1, markup(-1))).toBe(20);
+    const plenty = pack({ pelts: 60 }), count = (r: number) => payment('coat', 1, plenty, markup(r))![0].count;
+    expect(count(1)).toBe(30);
+    expect(count(0)).toBe(38);
+    expect(count(SHUNNED + 0.01)).toBeGreaterThan(38);
+    expect(asking('coat', 1, markup(-1))).toBeCloseTo(60);
   });
 });
 

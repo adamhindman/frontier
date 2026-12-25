@@ -83,6 +83,7 @@ describe('herds', () => {
       const plan = herdIn(flat(biome), 'test', cx, 0);
       if (plan?.kind !== kind) continue;
       const herds = new Herds(flat(biome), 'test');
+      herds.shuns = (x, y) => x !== plan.x || y !== plan.y; // no others, which are slow to build
       // Only this cell's herd: live within LIVE metres, the next cells' herds are dropped.
       herds.update(0, plan.x * M, plan.y * M, M, 1);
       for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
@@ -230,6 +231,7 @@ describe('herds', () => {
       const plan = warrenIn(flat('plains'), 'test', cx, 0);
       if (!plan || plan.members.length < 3) continue;
       const herds = new Herds(flat('plains'), 'test');
+      herds.shuns = (x, y) => x !== plan.x || y !== plan.y; // no others, which are slow to build
       const step = (dt: number, px: number, pz: number, hour = 12) => {
         herds.update(dt, px, pz, M, 1, hour);
         for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);

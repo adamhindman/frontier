@@ -8,7 +8,7 @@ import { bearingOf } from '../ruins';
 import { NATIONS, type NationId } from './peoples';
 import { COMPASS } from './route';
 import { saying } from './tongues';
-import { listed, paying, some, type Part } from './trade';
+import { MARKUP, listed, paying, some, type Part } from './trade';
 import type { Item } from './inventory';
 
 // What things do to a nation's regard, from -1 to 1.
@@ -24,9 +24,9 @@ export const GIFT_REGARD = 0.1; // the first gift to a village's chief; each aft
 export const ELDER_GIFT = 0.5;  // what a gift to a homestead's elder counts for, of one to a chief, as homesteads are many
 export const SHUNNED = -0.4;  // below this, traders won't deal with you
 
-// What a trader asks, over what a thing is worth: 1.25 to a stranger, less to a friend, up to twice to an enemy.
+// What a trader asks, over what a thing is worth: `MARKUP` to a stranger, down to a fifth less to a friend, and up to three fifths more to an enemy.
 export function markup(regard: number): number {
-  return regard >= 0 ? 1.25 - 0.25 * regard : 1.25 - 0.75 * regard;
+  return MARKUP * (1 - (regard >= 0 ? 0.2 : 0.6) * regard);
 }
 
 // The regard a gift to a village's chief (or with `elder`, a homestead's) wins, when `before` gifts have been given there already.

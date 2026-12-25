@@ -18,6 +18,7 @@ function packNear(away: number, bold = 1) {
     const plan = herdIn(flat('snow'), 'test', cx, 0);
     if (plan?.kind !== 'wolf') continue;
     const herds = new Herds(flat('snow'), 'test');
+    herds.shuns = (x, y) => x !== plan.x || y !== plan.y; // no others, which are slow to build
     herds.boldness = () => bold;
     herds.update(0, plan.x * M, plan.y * M, M, 1, NIGHT);
     for (const key of [...herds.live.keys()]) if (key !== plan.id) herds.live.delete(key);
