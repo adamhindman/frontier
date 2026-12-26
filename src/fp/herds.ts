@@ -142,7 +142,7 @@ export const HERDS: Record<string, HerdKind> = {
   wolf:  { members: ['alpha', 'wolf'], size: [3, 7], home: { forest: 0.03, hills: 0.03, mountains: 0.03, snow: 0.07, plains: 0.015 }, spread: 4,
     wary: 33, flight: 20, pressed: 1, patience: 10, settle: 30, lookout: 0.5, run: 180, bolt: 16, lag: 0.6, climber: false, health: 80,
     pack: { roam: TROT * 0.85, range: 500, gap: 3.2, howlEvery: 150 },
-    hunt: { think: 30, chance: 0.3, from: 280, flank: 2.3, far: 80, near: 20, creep: 0.45, cone: 0.6, faced: 14,
+    hunt: { think: 30, chance: 0.6, from: 280, flank: 2.3, far: 80, near: 20, creep: 0.45, cone: 0.6, faced: 14,
       between: [5, 10], rush: 13, reach: 1.7, shot: 0.6, bolder: 0.5, flinch: 25, scared: 180, bereft: [300, 600],
       stare: 20, fire: 12, keep: 26, patience: 60, lost: 450 } },
   // Rabbits sit tight until you're close, then dash for their burrows.
