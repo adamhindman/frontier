@@ -137,4 +137,15 @@ describe('settlements', () => {
     const kept = new Settlements(terrain, SEED, banned);
     for (const s of [...sitesIn(kept, 'village', 6), ...sitesIn(kept, 'homestead', 10)]) expect(Math.abs(s.y), s.id).toBeGreaterThan(300);
   });
+
+  it('do the slow work of avoiding things a little at a time first, and end up in the same places', () => {
+    const steps = new Map<string, number>(), key = (...at: number[]) => at.join();
+    let unready = 0;
+    const patient = new Settlements(terrain, SEED, (x, y, r) => { if ((steps.get(key(x, y, r)) ?? 0) < 3) unready++; return false; },
+      (x, y, r) => { const n = (steps.get(key(x, y, r)) ?? 0) + 1; steps.set(key(x, y, r), n); return n >= 3; });
+    for (const [cx, cy] of [[-3, -3], [0, 0], [2, 1]]) expect(patient.at('village', cx, cy)).toEqual(settlements.at('village', cx, cy));
+    for (const [cx, cy] of [[-5, -5], [0, 0], [4, 2], [-2, 3]]) expect(patient.at('homestead', cx, cy)).toEqual(settlements.at('homestead', cx, cy));
+    expect(steps.size).toBeGreaterThan(0);
+    expect(unready).toBe(0);
+  });
 });

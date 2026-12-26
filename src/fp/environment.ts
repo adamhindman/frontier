@@ -331,6 +331,7 @@ vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in
 // something lies on the ground (uBare: x, z and radius); bow in the wind, in
 // gusts you can see cross a meadow; and lean away from your feet.
 export const MOST_BARE = 12;
+export const PLANTS_THIN = 0.4; // the share of uReach at which the first of them are gone
 export const plantUniforms = {
   uReach: { value: 100 },
   uWind:  { value: 0.15 },
@@ -352,10 +353,10 @@ export function createPlantMaterial(): THREE.Material {
       .replace('#include <project_vertex>', `
         vec3 root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         vec2 corner = modelMatrix[3].xz, here = root.xz + (corner - uHome), there = root.xz + corner;
-        float edge = uReach * mix(0.4, 1.0, fract(float(gl_InstanceID) * 0.61803));
+        float edge = uReach * mix(${glsl(PLANTS_THIN)}, 1.0, instanceMatrix[0].w); // its luck (grass.ts), kept where a matrix has only a 0
         float grown = 1.0 - smoothstep(edge * 0.8, edge, distance(here, cameraPosition.xz - uHome));
         for (int i = 0; i < ${MOST_BARE}; i++) if (uBare[i].z > 0.0) grown *= smoothstep(uBare[i].z, uBare[i].z + 0.3, distance(here, uBare[i].xy));
-        vec4 standing = instanceMatrix * vec4(transformed * grown, 1.0);
+        vec4 standing = vec4((instanceMatrix * vec4(transformed * grown, 1.0)).xyz, 1.0);
         float bend = max(0.0, standing.y - root.y);
         float gust = 0.5 + 0.5 * sin(uTime * 1.6 - dot(there, vec2(0.21, 0.09)) + 1.5 * sin(dot(there, vec2(-0.05, 0.11))));
         float flutter = sin(uTime * 5.0 + root.x * 3.1 + root.z * 4.7);

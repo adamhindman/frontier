@@ -193,6 +193,9 @@ export class Roads {
     return this.near(x, y, r + GRID * 2).some(road => road.line.some(p => Math.hypot(p.x - x, p.y - y) < r));
   }
 
+  // Plans at most one of the roads passes() would need. True once there are none left.
+  preparePasses(x: number, y: number, r: number): boolean { return this.prepare(x, y, r + GRID * 2); }
+
   // The road from a town's gate, if it has one.
   townRoad(id: string): Road | null { return this.townRoads.find(r => r.id === `road_town_${id}`) ?? null; }
 

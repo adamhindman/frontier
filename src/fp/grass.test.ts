@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { PLANTS_THIN } from './environment';
 import { Grass, coverAt, grassTuning } from './grass';
 import { Solids } from './solids';
 import { METRES_PER_TILE as M, createTerrain, findStart } from './terrain';
@@ -90,6 +91,26 @@ describe('Grass', () => {
     expect(cover(at('snow'))).toEqual({});
     expect(cover(at('plains')).reed).toBeUndefined();
     expect(Object.keys(cover(find(s => s.wet > -0.1 && s.wet < -0.03 && terrain.biomeOf(s) === 'plains')))).toContain('reed');
+  });
+
+  it('leaves out only plants too far off to be seen, and brings them back', () => {
+    const { grass } = plant(start.x, start.y), X = start.x * M, Z = start.y * M, matrix = new THREE.Matrix4(), at = new THREE.Vector3();
+    const meshes = [...grass.group.children] as THREE.InstancedMesh[], counts = () => meshes.map(m => m.count);
+    let left = 0;
+    for (const mesh of meshes) for (let i = mesh.count; i < mesh.instanceMatrix.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix).add(mesh.position);
+      // As createPlantMaterial has it: gone this far from you, by its luck.
+      const gone = grassTuning.reach * (PLANTS_THIN + (1 - PLANTS_THIN) * matrix.elements[3]);
+      expect(Math.hypot(at.x - X, at.z - Z)).toBeGreaterThan(gone);
+      left++;
+    }
+    expect(left).toBeGreaterThan(5000);
+    const before = counts(), go = (x: number) => grass.update(x, start.y, M, 1, Infinity, new THREE.Vector3(x * M, 0, Z), [], 0);
+    go(start.x + 3);
+    expect(counts()).not.toEqual(before);
+    go(start.x);
+    expect(counts()).toEqual(before);
   });
 
   it('is cleared behind you as you go', () => {

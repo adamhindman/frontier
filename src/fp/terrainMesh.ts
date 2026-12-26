@@ -20,7 +20,9 @@ const ROOT_SIZE = 1024;  // tiles
 const SPLIT     = 1.4;   // split when closer than SPLIT * patch size
 const EVICT_FRAMES = 240;
 const FLOW_CELL = 8;     // tiles: patches coarser than this show no current (it's faded out by then)
-const FAR_PATCH = 256;   // tiles: patches this big or bigger, never nearer than 1.4 times half that, take their ground from `far`
+// tiles: patches this big or bigger take their ground from `far`. They're drawn only from SPLIT times this off, further
+// than villages are built; smaller ones reach no further than settlements are worked out ahead (SMOKE in settlementModels.ts).
+const FAR_PATCH = 128;
 
 const BIOME_COLORS = Object.fromEntries(
   Object.entries(BIOMES).map(([k, v]) => {

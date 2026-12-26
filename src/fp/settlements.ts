@@ -114,7 +114,9 @@ export class Settlements {
   private pending: Record<Size, Map<number, Generator<void, Site | null>>> = { village: new Map(), homestead: new Map() };
 
   // avoid(x, y, r): whether anything is in the way within r tiles of (x, y), such as ruins, roads and landmarks.
-  constructor(private terrain: SettleTerrain, private seed: string, private avoid: (x: number, y: number, r: number) => boolean = () => false) {}
+  // ready(x, y, r): does a little of the slow work avoid() would need there, such as planning a road, and says whether that's all done.
+  constructor(private terrain: SettleTerrain, private seed: string, private avoid: (x: number, y: number, r: number) => boolean = () => false,
+    private ready: (x: number, y: number, r: number) => boolean = () => true) {}
 
   // The sites whose ground (x, y) is part of, if any: a terrace's, or, over water, its whole reach.
   // Working out where they are is slow, so with `settle` false it goes only by the cells already worked out.
@@ -295,6 +297,7 @@ export class Settlements {
         const fit = fitAt(t, here.x, here.y, grid.reach, true);
         if (fit.beyond > grid.around) continue;
         if (nation === 'hargan' && size === 'village' && !this.watered(here.x, here.y)) continue;
+        while (!this.ready(here.x, here.y, R + 2)) yield;
         if (!free(here.x, here.y, R + 2)) continue;
         best = { ...here, fit };
       }
@@ -313,8 +316,14 @@ export class Settlements {
         yield;
       }
       shores.sort((a, b) => a.fit.eased - b.fit.eased);
-      const shore = shores.find(s => inside(s.x, s.y) && free(s.x, s.y, (s.g.out + s.g.back) / 2 / M + 2));
-      if (shore) candidates.push(site('lethmari', shore.x, shore.y, shore.facing, shore.fit, shore.river));
+      for (const s of shores) {
+        const r = (s.g.out + s.g.back) / 2 / M + 2;
+        if (!inside(s.x, s.y)) continue;
+        while (!this.ready(s.x, s.y, r)) yield;
+        if (!free(s.x, s.y, r)) continue;
+        candidates.push(site('lethmari', s.x, s.y, s.facing, s.fit, s.river));
+        break;
+      }
     }
 
     if (!candidates.length) return null;

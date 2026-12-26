@@ -397,7 +397,8 @@ if (params.get('near') === 'citycamp') { // for testing
   const stops = journey.routes.flatMap(r => r?.stops ?? []).map(s => ({ x: s.x, y: s.y, r: (isNatural(s) ? s.reach : 0) + 15 }));
   settlements = new Settlements(land, seed, (x, y, r) =>
     [...sites, ...stops].some(s => Math.hypot(s.x - x, s.y - y) < s.r + r)
-    || roads.passes(x, y, r + 2) || landmarks.near(x, y, r + CLEARING).length > 0);
+    || roads.passes(x, y, r + 2) || landmarks.near(x, y, r + CLEARING).length > 0,
+    (x, y, r) => roads.preparePasses(x, y, r + 2));
 }
 const landView: Land = {
   height: (x, z) => drawnAt(x, z),

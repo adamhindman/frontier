@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import type { Biome } from '../biomes';
-import { createPlantMaterial, plantUniforms, FADED, FADES, MOST_BARE } from './environment';
+import { createPlantMaterial, plantUniforms, FADED, FADES, MOST_BARE, PLANTS_THIN } from './environment';
 import { LITTER_REACH, litterAt, type Broadleaf, type Leaves } from './foliage';
 import { randomFrom } from './landmarks';
 import { snowless } from './snowfall';
@@ -234,6 +234,17 @@ export function coverAt(terrain: Terrain, s: TerrainSample, x: number, y: number
 
 interface Cell { meshes: THREE.InstancedMesh[]; stale?: boolean } // stale: to be planted afresh
 
+// Leaves out the plants that the shader would have shrunk to nothing anyway, in a cell whose nearest
+// edge is `metres` off: the last ones in each mesh, as they're in order of luck.
+function thin(cell: Cell, metres: number) {
+  const SWAY = 1; // metres your head may be from where you stand
+  const luck = Math.min(1, Math.max(0, ((metres - SWAY) / grassTuning.reach - PLANTS_THIN) / (1 - PLANTS_THIN)));
+  for (const mesh of cell.meshes) {
+    mesh.count = Math.ceil(mesh.instanceMatrix.count * (1 - luck));
+    mesh.visible = mesh.count > 0;
+  }
+}
+
 export class Grass {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
@@ -272,7 +283,8 @@ export class Grass {
       Math.hypot(Math.max(cx * CELL - px, 0, px - (cx + 1) * CELL), Math.max(cy * CELL - py, 0, py - (cy + 1) * CELL));
     for (const [key, cell] of this.cells) {
       const [cx, cy] = key.split(',').map(Number);
-      if (away(cx, cy) > reach + CELL) { this.remove(cell); this.cells.delete(key); }
+      const d = away(cx, cy);
+      if (d > reach + CELL) { this.remove(cell); this.cells.delete(key); } else thin(cell, d * metresPerTile);
     }
     const span = Math.ceil(reach / CELL), pcx = Math.floor(px / CELL), pcy = Math.floor(py / CELL);
     const missing: { cx: number; cy: number; d: number }[] = [];
@@ -281,10 +293,11 @@ export class Grass {
       if (d < reach && (!cell || cell.stale)) missing.push({ cx, cy, d });
     }
     missing.sort((a, b) => a.d - b.d);
-    for (const { cx, cy } of missing) {
-      const old = this.cells.get(`${cx},${cy}`);
+    for (const { cx, cy, d } of missing) {
+      const old = this.cells.get(`${cx},${cy}`), cell = this.plant(cx, cy, metresPerTile, verticalScale);
       if (old) this.remove(old);
-      this.cells.set(`${cx},${cy}`, this.plant(cx, cy, metresPerTile, verticalScale));
+      thin(cell, d * metresPerTile);
+      this.cells.set(`${cx},${cy}`, cell);
       if (performance.now() > deadline) return;
     }
   }
@@ -384,6 +397,9 @@ export class Grass {
     return {
       meshes: [...planted].map(([id, { matrices, tints }]) => {
         const mesh = new THREE.InstancedMesh(PLANTS[id], this.material, matrices.length / 16);
+        // Each plant's luck, from 1 down to 0: the less it has, the nearer you it shrinks away (createPlantMaterial).
+        // They were scattered at random, so those without it are spread evenly. It goes where a matrix has only a 0.
+        for (let i = 0, n = matrices.length / 16; i < n; i++) matrices[i * 16 + 3] = 1 - (i + 0.5) / n;
         mesh.instanceMatrix.array.set(matrices);
         mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(tints), 3);
         mesh.boundingSphere = bounds;
