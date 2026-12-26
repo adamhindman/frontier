@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Expedition } from './expedition';
-import { Foliage, frostAt, litterAt, type Leaves } from './foliage';
+import { Foliage, frostAt, inFruit, litterAt, type Leaves } from './foliage';
 import { Grass, coverAt } from './grass';
 import { peltsOf } from './harvest';
 import { HERDS, Herds, RUTTING, inRut } from './herds';
@@ -141,6 +141,11 @@ describe('late in the year', () => {
     expect(peltsOf('bison', 59)).toBe(9);
     expect(peltsOf('doe', 61)).toBe(3);
     expect(peltsOf('rabbit', 50)).toBe(1);
+  });
+
+  it('berries ripen in summer, and last till late in the fall or the leaves come down', () => {
+    expect([5, 19, 20, 35, 41, 55, 60 + 25].map(day => inFruit(day, day === 35 ? 'turned' : 'green'))).toEqual([false, false, true, true, false, false, true]);
+    expect(inFruit(39.5, 'bare')).toBe(false);
   });
 
   it('deer in rut mind you less, all fall', () => {

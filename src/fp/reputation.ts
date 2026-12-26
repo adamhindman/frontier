@@ -21,6 +21,7 @@ export const NEAR_MISS = 1.5; // metres from someone a ball must pass within to 
 export const GIFT_WORTH = 2;  // in pelts (trade.ts `WORTH`)
 export const GIFT_REGARD = 0.1; // the first gift to a village's chief; each after it there counts half the last
 export const ELDER_GIFT = 0.5;  // what a gift to a homestead's elder counts for, of one to a chief, as homesteads are many
+export const GOODS_GIFT = 2;    // how many times more regard a piece of trade goods wins than anything else you'd give
 export const SHUNNED = -0.4;  // below this, traders won't deal with you
 
 // What a trader asks, over what a thing is worth: `MARKUP` to a stranger, down to a fifth less to a friend, and up to three fifths more to an enemy.
@@ -29,10 +30,11 @@ export function markup(regard: number): number {
 }
 
 // The regard a gift to a village's chief (or with `elder`, a homestead's) wins, when `before` gifts have been given there already.
-export const giftRegard = (before: number, elder = false) => GIFT_REGARD * (elder ? ELDER_GIFT : 1) / 2 ** before;
+// `goods` if it was trade goods.
+export const giftRegard = (before: number, elder = false, goods = false) => GIFT_REGARD * (elder ? ELDER_GIFT : 1) * (goods ? GOODS_GIFT : 1) / 2 ** before;
 
-// What you'd give as a gift from what you can spare, or null if you've nothing worth giving.
-export const gift = (spare: (item: Item) => number): Part[] | null => paying(GIFT_WORTH, spare);
+// What you'd give as a gift from what you can spare, or null if you've nothing worth giving: a piece of trade goods, if you have any.
+export const gift = (spare: (item: Item) => number): Part[] | null => spare('goods') > 0 ? [{ item: 'goods', count: 1 }] : paying(GIFT_WORTH, spare);
 
 // Whether you're a guest in a village or homestead: you've given its chief or elder a gift, and its people don't distrust you (`standing`).
 export const isGuest = (gifted: boolean, regard: number) => gifted && regard >= GUESTS - 1e-9;

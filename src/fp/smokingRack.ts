@@ -15,6 +15,7 @@ const LONG = 2.1, SPREAD = 0.5, HIGH = 1.55;
 const RAILS = [{ z: -0.2, y: 1.18 }, { z: 0.2, y: 1.18 }];
 const WOOD = '#6b5138', CUT = '#8d6e4a', CORD = '#a08a62';
 const RAW = new THREE.Color('#8a443c'), SMOKED = new THREE.Color('#43261c');
+const RAW_FISH = new THREE.Color('#a3aaa0'), SMOKED_FISH = new THREE.Color('#7d5523');
 const SHADES = 5; // from raw to smoked, so it's only redrawn now and then
 const SMOKE_TALL = 6;
 
@@ -48,6 +49,13 @@ function build(rack: Rack, shade: number): THREE.BufferGeometry {
   // The meat: each piece cut in two strips, folded over a rail.
   rack.hung.forEach((_, i) => {
     const { y, z } = RAILS[i % 2], x = (Math.floor(i / 2) + 0.5) / (RACK_HOLDS / 2) * (LONG - 0.3) - (LONG - 0.3) / 2;
+    if (i >= rack.hung.length - (rack.fish ?? 0)) {
+      // A fish, split and hung by its tail.
+      const color = `#${RAW_FISH.clone().lerp(SMOKED_FISH, shade / SHADES).multiplyScalar(b.random(0.88, 1.1)).getHexString()}`, long = b.random(0.34, 0.42);
+      const cut = (dy: number, half: number, t: number): [number, number, number][] => [[-half, -t], [half, -t], [half, t], [-half, t], [-half, -t]].map(([dx, dz]) => [x + dx, y + 0.07 - dy, z + dz]);
+      b.loft([cut(0, 0.055, 0.004), cut(0.07, 0.014, 0.01), cut(long * 0.45, 0.05, 0.022), cut(long * 0.75, 0.056, 0.024), cut(long * 0.94, 0.034, 0.018), cut(long, 0.006, 0.006)], color, 0.12);
+      return;
+    }
     for (const dx of [-0.085, 0.085]) {
       const color = `#${RAW.clone().lerp(SMOKED, shade / SHADES).multiplyScalar(b.random(0.85, 1.12)).getHexString()}`;
       const w = b.random(0.05, 0.068), thin = 1 - 0.25 * shade / SHADES, front = b.random(0.3, 0.44), back = b.random(0.26, 0.4);
@@ -94,7 +102,7 @@ export class Racks {
     for (const rack of racks) {
       const state = rackState(rack), shade = Math.min(SHADES, Math.floor(rack.days / SMOKE_DAYS * SHADES + 1e-6));
       const tracked = rack.raided !== undefined && today - rack.raided < TRACKS_LAST;
-      const look = `${state === 'unfinished'}|${rack.hung.length}|${shade}|${tracked}`, x = rack.x * metresPerTile, z = rack.y * metresPerTile;
+      const look = `${state === 'unfinished'}|${rack.hung.length}|${rack.fish ?? 0}|${shade}|${tracked}`, x = rack.x * metresPerTile, z = rack.y * metresPerTile;
       let s = this.shown.get(rack);
       if (!s || s.look !== look) {
         if (s) this.remove(s);

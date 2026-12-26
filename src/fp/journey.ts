@@ -288,8 +288,7 @@ export class Journey {
     const { id } = this.goals[leg], to = this.find(id);
     const isDone = to !== undefined && !this.activeQuests.some(q => q.data.pinId === to.id);
     const title = isDone ? `To ${to.name}` : id === 'capital' ? 'To the City' : id === NEXT_CITY ? `To ${this.nameFor(id)}` : leg ? 'To the next ruins' : 'To the first ruins';
-    const stops = this.routes[leg]?.stops ?? [];
-    const struck = isDone ? this.stages(leg).length : stops.reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
+    const struck = isDone ? this.stages(leg).length : this.reachedOn(leg);
     const at = this.fromId(leg), total = this.carvings(at);
     if (!leg || isCity(at)) return { title, text: this.stages(leg), isDone, struck };
     return {
@@ -354,16 +353,37 @@ export class Journey {
   // furthest you've come to, or the leg's end. Only what you've read of, so
   // null where the directions you have run out.
   get nextWaypoint(): { id: string; x: number; y: number; reach: number; isStop: boolean } | null {
-    let leg = this.goals.length - 1;
-    while (leg > 0 && this.foundAt(this.fromId(leg)) === 0) leg--;
-    const { id, tile } = this.goals[leg];
+    const leg = this.latestLeg, { id, tile } = this.goals[leg];
     if (this.find(id)?.known === 'found') return null;
-    const stops = this.routes[leg]?.stops ?? [];
-    const reached = stops.reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
+    const reached = this.reachedOn(leg);
     const next = this.knownStops.find(s => s.leg === leg && s.stage >= reached);
     if (next) return { id: next.id, x: next.x, y: next.y, reach: next.reach, isStop: true };
     if (!this.hasRead(leg, this.stageCount(leg) - 1)) return null;
     return { id, x: tile.tileX, y: tile.tileY, reach: (isCity(id) ? CAPITAL_FIND_TILES : FIND_RADIUS_TILES) - 0.5, isStop: false };
+  }
+
+  // What high ground hints at: the very next stop, or where the leg ends once
+  // you're past them all. Never anything beyond it, so null if you haven't read
+  // the directions to it, or have already seen the ruins or city that's next.
+  get ahead(): { id: string; name: string; x: number; y: number; isStop: boolean } | null {
+    const leg = this.latestLeg, { id, tile } = this.goals[leg], place = this.find(id);
+    if (place?.known === 'found') return null;
+    const reached = this.reachedOn(leg), stop = this.routes[leg]?.stops[reached];
+    if (!this.hasRead(leg, reached)) return null;
+    if (stop) return { id: stop.id, name: this.stopName(stop), x: stop.x, y: stop.y, isStop: true };
+    return place?.known === 'spotted' ? null : { id, name: this.nameFor(id), x: tile.tileX, y: tile.tileY, isStop: false };
+  }
+
+  // The furthest leg you've read any directions for.
+  private get latestLeg(): number {
+    let leg = this.goals.length - 1;
+    while (leg > 0 && this.foundAt(this.fromId(leg)) === 0) leg--;
+    return leg;
+  }
+
+  // How many of a leg's stops are behind you: all up to the furthest you've come to.
+  private reachedOn(leg: number): number {
+    return (this.routes[leg]?.stops ?? []).reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
   }
 
   // Notes that you've come up to a stop, which strikes out the directions that
@@ -473,16 +493,6 @@ export class Journey {
     ];
   }
 
-  // What you've been told of but haven't seen: ruins, and a city once a
-  // carving at the ruins before it has told you something of the way there.
-  get sought(): { id: string; tileX: number; tileY: number }[] {
-    const sought: { id: string; tileX: number; tileY: number }[] = this.places.filter(p => p.known === 'rumoured');
-    this.goals.forEach(({ id, tile }, leg) => {
-      if (isCity(id) && !this.find(id) && this.foundAt(this.fromId(leg)) > 0) sought.push({ id, ...tile });
-    });
-    return sought;
-  }
-
   find(id: string): Place | undefined { return this.places.find(p => p.id === id); }
 
   // Notices places the player has walked up to: messages to show, each with
@@ -520,12 +530,12 @@ export class Journey {
     return 'You’ve spotted the ruins!';
   }
 
-  // A pin the player drops. Each takes the next colour after the last one's.
+  // A pin the player drops, just where they put it, not at the middle of a tile. Each takes the next colour after the last one's.
   addLandmark(x: number, y: number, name: string, day: number): Place {
     const pins = this.places.filter(p => p.id.startsWith('pin_')), last = pins[pins.length - 1];
     let id = `pin_${Date.now()}`;
     for (let n = 2; this.find(id); n++) id = `pin_${Date.now()}_${n}`;
-    const place = this.addPlace(id, { tileX: Math.round(x), tileY: Math.round(y) }, name, 'found', false, day);
+    const place = this.addPlace(id, { tileX: x, tileY: y }, name, 'found', false, day);
     place.color = PIN_COLORS[(PIN_COLORS.indexOf(last?.color ?? '') + 1) % PIN_COLORS.length];
     return place;
   }

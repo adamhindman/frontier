@@ -79,7 +79,7 @@ export class SketchMap {
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
     private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => [],
-    private villages: () => KnownVillage[] = () => []) {
+    private villages: () => KnownVillage[] = () => [], private ahead: () => string | null = () => null) {
     this.ctx = canvas.getContext('2d')!;
     let drag: { x: number; y: number } | null = null, press: { x: number; y: number; moved: number } | null = null;
     canvas.addEventListener('pointerdown', e => {
@@ -213,8 +213,8 @@ export class SketchMap {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const places = this.places(), marks = this.marks(), finds = this.finds().filter(f => !marks.some(m => m.id === f.id));
-    const here = this.here(), villages = this.villages();
-    const key = JSON.stringify([view, width, height, this.sketch.version, places.map(p => [p.name, p.known, p.color]), marks,
+    const here = this.here(), villages = this.villages(), ahead = this.ahead();
+    const key = JSON.stringify([view, width, height, this.sketch.version, ahead, places.map(p => [p.name, p.known, p.color]), marks,
       finds.map(f => [f.id, f.name]), villages.map(v => [v.id, v.visited]), here && [Math.round(here.x * 4), Math.round(here.y * 4)],
       this.instrument?.kind === 'string' ? this.instrument.points : null]);
     if (key === this.drawn) return;
@@ -257,13 +257,13 @@ export class SketchMap {
       ctx.stroke();
     }
 
-    // A ? about where you made out ruins from high ground, until you've seen them properly.
+    // A ? about where you reckoned, from high ground, the next place on your way lies, until you've come to it.
     ctx.font = 'bold 17px Alegreya, Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     for (const g of this.sketch.guesses) {
-      if (places.some(p => p.id === g.id)) continue;
+      if (g.id !== ahead) continue;
       const [sx, sy] = toScreen(g.x, g.y);
       ctx.fillText('?', sx, sy);
     }

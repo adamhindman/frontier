@@ -63,13 +63,13 @@ describe('stalking', () => {
       return { herds, herd: herds.live.get(plan.id)!, step };
     }
   };
-  // Goes straight at them from 220 m. How near you are when they look up, and when they bolt.
+  // Goes straight at them from 220 m. How near you are when they look up, and when they bolt (or, for a moose, may turn on you).
   const approach = (kind: string, speed: number, as: ReturnType<typeof you>, hidden = false) => {
     const { herds, herd, step } = herdOf(kind);
     if (hidden) herds.sight = () => 0;
     const near = () => Math.min(...herd.animals.map(a => Math.hypot(a.x - herd.x, a.z - pz)));
     let pz = herd.z + 220, noticed = 0;
-    while (herd.mode !== 'flee' && near() > 2) {
+    while (herd.mode !== 'flee' && herd.mode !== 'warn' && near() > 2) {
       pz -= speed / 20;
       step(herd.x, pz, as);
       if (herd.mode === 'wary' && !noticed) noticed = near();

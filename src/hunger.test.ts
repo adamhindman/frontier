@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { afterCaps, afterSteak, CAP_HOURS, capsAtOnce, FAMISHED, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, STEAK_HOURS, Stomach, WASTING, weakness } from './hunger';
+import { afterSnacks, afterSteak, BERRY_HOURS, CAP_HOURS, FAMISHED, growHungry, hungerHealthLoss, hungerStage, HUNGRY, snacksAtOnce, STARVING, STEAK_HOURS, Stomach, WASTING, weakness } from './hunger';
 
 describe('hunger', () => {
   it('goes from fed to wasting', () => {
@@ -25,12 +25,18 @@ describe('hunger', () => {
   });
 
   it('is sated by enough mushrooms, though a few do little', () => {
-    const meal = capsAtOnce(HUNGRY, 1000);
+    const meal = snacksAtOnce(HUNGRY, 1000, CAP_HOURS);
     expect(meal).toBeGreaterThan(20);
-    expect(afterCaps(HUNGRY, meal)).toBe(0);
-    expect(capsAtOnce(HUNGRY, 5)).toBe(5);
-    expect(capsAtOnce(60, 1000) * CAP_HOURS).toBeCloseTo(STEAK_HOURS); // no more at a sitting than a steak
-    expect(hungerStage(afterCaps(60, 8))).toBe('wasting');
+    expect(afterSnacks(HUNGRY, meal, CAP_HOURS)).toBe(0);
+    expect(snacksAtOnce(HUNGRY, 5, CAP_HOURS)).toBe(5);
+    expect(snacksAtOnce(60, 1000, CAP_HOURS) * CAP_HOURS).toBeCloseTo(STEAK_HOURS); // no more at a sitting than a steak
+    expect(hungerStage(afterSnacks(60, 8, CAP_HOURS))).toBe('wasting');
+  });
+
+  it('is sated by several bushes of berries, but not by one', () => {
+    expect(snacksAtOnce(HUNGRY, 1000, BERRY_HOURS)).toBe(200);
+    expect(afterSnacks(HUNGRY, 40, BERRY_HOURS)).toBeCloseTo(6.4);
+    expect(afterSnacks(HUNGRY, 200, BERRY_HOURS)).toBe(0);
   });
 });
 

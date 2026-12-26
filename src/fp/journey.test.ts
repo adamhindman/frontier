@@ -121,7 +121,7 @@ describe('Journey', () => {
     expect(message.way.join(' ')).toMatch(new RegExp(`${first.name} is somewhere`));
     expect(message.way.join(' ')).not.toMatch(/[{}]/);
     expect(journey.readMessage()).toEqual({ ...message, first: false });
-    expect(journey.sought.map(p => p.id)).toContain('ruins_4');
+    expect(journey.ahead?.id).toBe(journey.routes[5]!.stops[0]?.id ?? 'ruins_4');
     expect(journey.directions[0]).toMatchObject({ title: 'To the next ruins', isDone: false });
     expect(journey.directions[0].text).not.toContain(UNREAD);
     expect(save().directions).toEqual(journey.directions);
@@ -132,7 +132,7 @@ describe('Journey', () => {
       expect(read).toMatchObject({ first: true, leadsTo: i < 6 ? 'ruins' : 'capital_2' });
       if (i === 6) expect(read.goal).toBe(message.to);
     }
-    expect(journey.sought.map(p => p.id)).toContain('capital_2');
+    expect(journey.ahead?.id).toBe(journey.routes[8]!.stops[0]?.id ?? 'capital_2');
     const where = (j: Journey) => j.goals.map(g => [g.id, g.tile.tileX, g.tile.tileY]);
     expect(where(save())).toEqual(where(journey));
     expect(journey.update(next.tile.tileX + 5, next.tile.tileY).arrived).toMatchObject({ id: 'capital_2', name: message.to, isCapital: true });
@@ -215,19 +215,30 @@ describe('Journey', () => {
     expect(create('expedition-1', save).journey.capital).toEqual({ tileX: city.tileX, tileY: city.tileY });
   });
 
-  it('has you seek the ruins you know of, and the capital once a carving at the last ruins tells of it', () => {
+  it('hints from high ground only at the next place on the way, never past a stop', () => {
     const { journey } = create();
-    const ids = () => journey.sought.map(p => p.id);
-    expect(ids()).toEqual(['ruins_0']);
-    for (let i = 0; i < 4; i++) {
-      expect(ids()).toEqual([`ruins_${i}`]);
-      journey.spot(`ruins_${i}`);
-      expect(ids()).toEqual([]);
-      journey.readCarving(`ruins_${i}`, 0);
-    }
-    expect(journey.sought).toEqual([{ id: 'capital', ...journey.capital }]);
-    journey.spot('capital');
-    expect(ids()).toEqual([]);
+    ['ruins_0', 'ruins_1', 'ruins_2', 'ruins_3', 'capital'].forEach((goal, leg) => {
+      for (const s of journey.routes[leg]!.stops) {
+        expect(journey.ahead).toEqual({ id: s.id, name: journey.stopName(s), x: s.x, y: s.y, isStop: true });
+        journey.see(s.id);
+      }
+      expect(journey.ahead).toMatchObject({ id: goal, isStop: false });
+      journey.spot(goal);
+      expect(journey.ahead).toBeNull(); // you've seen where it is
+      const { tileX, tileY } = journey.goals[leg].tile;
+      journey.update(tileX, tileY);
+      expect(journey.ahead).toBeNull(); // till you've read the way on
+      for (let k = 0; k < journey.carvings(goal); k++) journey.readCarving(goal, k);
+    });
+  });
+
+  it('hints at nothing from high ground if you haven’t read the way to the next stop', () => {
+    const { journey } = create(), last = journey.carvings('ruins_0') - 1;
+    expect(last).toBeGreaterThan(0);
+    journey.readCarving('ruins_0', last);
+    expect(journey.ahead).toBeNull();
+    journey.readCarving('ruins_0', 0);
+    expect(journey.ahead?.id).toBe(journey.routes[1]!.stops[0].id);
   });
 
   it('keeps carvings read through a save, and gives old saves their directions whole', () => {

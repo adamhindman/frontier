@@ -728,14 +728,14 @@ export class Sound {
     this.burst(t, 0.03, 'bandpass', 1900, 0.4 * level, { attack: 0.001, pan });
   }
 
-  // A bear's blow landing on you: a heavy, deep thump, a tearing rasp, and you hitting the ground.
-  mauled() {
+  // A bear's or moose's blow landing on you: a heavy, deep thump, a tearing rasp if it has claws, and you hitting the ground.
+  mauled(claws: boolean) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime + 0.005;
     this.thud(t, 110, 38, 0.35, 1.4);
     this.burst(t, 0.18, 'lowpass', 900, 1.1, { attack: 0.002, sweepTo: 160, buffer: this.brown });
-    this.burst(t + 0.02, 0.22, 'bandpass', 2600, 0.25, { Q: 1.2, attack: 0.01, sweepTo: 1200 });
+    if (claws) this.burst(t + 0.02, 0.22, 'bandpass', 2600, 0.25, { Q: 1.2, attack: 0.01, sweepTo: 1200 });
     this.thud(t + 0.55, 90, 40, 0.25, 0.9);
     this.burst(t + 0.55, 0.3, 'lowpass', 600, 0.6, { attack: 0.004, sweepTo: 120, buffer: this.brown });
   }

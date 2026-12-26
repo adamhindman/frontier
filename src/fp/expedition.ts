@@ -3,7 +3,7 @@
 // DOM or Three.js, so it can be tested headlessly.
 
 import { BIOMES, type Biome } from '../biomes';
-import { afterCaps, afterSteak, capsAtOnce, hungerStage, Stomach, type StomachNoise } from '../hunger';
+import { afterSnacks, afterSteak, hungerStage, snacksAtOnce, STEAK_HOURS, Stomach, type StomachNoise } from '../hunger';
 import {
   createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_ICY, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
@@ -12,10 +12,11 @@ import {
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
-import { createWeatherSystem, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
+import { createWeatherSystem, dayOfYear, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
 import { PROJECTS, type ProjectId, type Workshop } from './crafting';
-import { Foliage, type FoliageSave } from './foliage';
+import { FISH_PACE, type Landed } from './fishing';
+import { BERRIES_AT, Foliage, type FoliageSave } from './foliage';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
 import { FIRE_GUARDS, RACK_HOLDS, RACK_TIMBER, RACK_TREES, RACK_WORK_DAYS, raidChance, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
@@ -44,7 +45,8 @@ const RACK_REACH = 0.7;   // tiles: near enough to a rack to go on building it
 const RACKS_WATCHED = 150; // tiles, 900 m: this near one, any bear that comes to it is really there (LIVE in herds.ts)
 const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour it takes
 export const CRAFT_PACE = 4; // how many times faster the day goes by while you sit making something
-const TOO_TIRED = 10;     // energy below which you can't work
+const FISH_FROM = 0.6;    // metres of water you can still stand and fish from
+const TOO_TIRED = 10;    // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const FIRE_NOT_ENOUGH = 'On a night like this a fire isn’t enough without furs to wear or sleep in.';
@@ -58,7 +60,7 @@ export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell fo
 // What being swept under costs you. By itself it never takes you below `least`.
 const SWEPT = { health: { loss: 25, least: 25 }, warmth: { loss: 25, least: 45 }, hours: 1.5 };
 const OVER_BOOTS = 0.35; // metres of water that soaks you in winter; less only wets your feet
-// And being mauled by a bear and left lying: it never kills you outright, but
+// And being mauled by a bear, or trampled by a moose, and left lying: it never kills you outright, but
 // you come round badly hurt.
 export const MAULED = { health: { loss: 85, least: 10 }, warmth: { loss: 15, least: 50 }, hours: 1 };
 export const WOLF_BITE = 12; // health one wolf's bite takes
@@ -118,11 +120,14 @@ export interface ExpeditionSave {
   racks?: Rack[];            // absent in saves from before there were smoking racks
   traps?: Trap[];            // and from before there were traps
   trapWork?: number;
+  landed?: Landed[];         // and from before fish you caught lay on the bank
   camp?: Camp | null;        // absent in saves from before there were camps
   snow?: SnowSave;           // absent in saves from before snow lay in winter
   foliage?: FoliageSave;     // and from before the leaves turned
   picked?: Record<string, number>; // and from before you could pick mushrooms
 }
+
+interface Taken { raw: number[]; cooked: number }
 
 const REGROW_DAYS = 10; // before mushrooms come up again where you picked them
 
@@ -140,10 +145,11 @@ export class Expedition {
   canoes: Canoe[];          // on land; the one carried or paddled is stats.canoes
   racks: Rack[];            // for smoking meat (smoking.ts)
   traps: Trap[];            // for rabbits (traps.ts), where you've set them
+  landed: Landed[];         // fish lying on the bank where you caught them (fishing.ts)
   private trapWork: { built: number }; // the one you're making: there's nothing to see of it till it's in your pack
   private dawns: number;    // as of the last step (dawnsBy)
   private woke = -Infinity; // when you last finished a rest, in days
-  private picked: Record<string, number>; // the day you picked each patch of mushrooms, by its tile
+  private picked: Record<string, number>; // the day you picked each patch of mushrooms, by its tile, and each berry bush
   weatherOverride: WeatherEvent | null = null;
 
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
@@ -177,7 +183,7 @@ export class Expedition {
   onHarvested: ((carcass: Carcass) => void) | null = null;
   // Called when you take up what was cooking, because its fire is out or
   // you've left it. Burnt steaks are left behind. raw is the day you got each piece.
-  onStoneCleared: ((left: { raw: number[]; cooked: number }) => void) | null = null;
+  onStoneCleared: ((left: Taken & { fish: Taken }) => void) | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -193,6 +199,7 @@ export class Expedition {
     this.canoes = save?.canoes ?? [];
     this.racks = save?.racks ?? [];
     this.traps = save?.traps ?? [];
+    this.landed = save?.landed ?? [];
     this.trapWork = { built: save?.trapWork ?? 0 };
     this.dawns = dawnsBy(this.stats.daysTraveled);
     this.picked = { ...save?.picked };
@@ -213,6 +220,7 @@ export class Expedition {
       racks: this.racks,
       traps: this.traps,
       trapWork: this.trapWork.built,
+      landed: this.landed,
       camp: this.camp?.made ? this.camp : null,
       snow: this.snow.toSave(),
       foliage: this.foliage.toSave(),
@@ -400,12 +408,12 @@ export class Expedition {
   }
 
   // Lays a raw steak on a fire's stone, as near as there's room to the place wanted.
-  // got is the day you got the meat.
-  cook(fire: Campfire, place = 0, got = this.stats.daysTraveled): string | null {
+  // got is the day you got the meat, and fish whether it's a fish instead.
+  cook(fire: Campfire, place = 0, got = this.stats.daysTraveled, fish = false): string | null {
     const refusal = this.cookRefusal(fire);
     if (refusal) return refusal;
     const steaks = fire.steaks ?? [];
-    fire.steaks = [...steaks, { place: freePlace(steaks, place)!, days: 0, got }];
+    fire.steaks = [...steaks, { place: freePlace(steaks, place)!, days: 0, got, ...(fish ? { fish } : {}) }];
     return null;
   }
 
@@ -420,10 +428,34 @@ export class Expedition {
 
   private clearStone(fire: Campfire) {
     if (!fire.steaks?.length) return;
-    const those = (d: Doneness) => fire.steaks!.filter(s => doneness(s) === d);
-    const left = { raw: those('raw').map(s => s.got ?? this.stats.daysTraveled), cooked: those('cooked').length };
+    const { steaks } = fire, those = (d: Doneness, fish: boolean) => steaks.filter(s => doneness(s) === d && !!s.fish === fish);
+    const left = (fish: boolean) => ({ raw: those('raw', fish).map(s => s.got ?? this.stats.daysTraveled), cooked: those('cooked', fish).length });
     fire.steaks = [];
-    this.onStoneCleared?.(left);
+    this.onStoneCleared?.({ ...left(false), fish: left(true) });
+  }
+
+  // ── Fishing (fishing.ts) ──
+
+  fishRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (this.action) return 'Your hands are busy.';
+    const { wet, waterLevel, height } = this.ground(x, y);
+    return wet > 0 && !this.dryFooting?.(x, y) && waterLevel - height > FISH_FROM ? 'You’re too deep in to fish. Do it from the bank.' : null;
+  }
+
+  // The line's out until you pull it in or walk off, and the clock runs FISH_PACE times faster. Nothing else comes of it here.
+  startFishing(x: number, y: number): string | null {
+    const refusal = this.fishRefusal(x, y);
+    if (!refusal) this.begin(x, y, { id: 'fish', label: 'Fishing', durationDays: Infinity, progressDays: 0 });
+    return refusal;
+  }
+  get isFishing() { return this.action?.id === 'fish'; }
+
+  // Picks a fish up off the bank. False if it's already gone.
+  takeLanded(fish: Landed): boolean {
+    if (!this.landed.includes(fish)) return false;
+    this.landed = this.landed.filter(f => f !== fish);
+    return true;
   }
 
   // ── Eating ──
@@ -433,24 +465,29 @@ export class Expedition {
     return hungerStage(this.stats.hunger) === 'fed' ? 'You’re not hungry.' : null;
   }
 
-  // Eats a cooked steak. The game takes it from your pack.
-  eat(): string | null {
+  // Eats a cooked steak, or something else worth `hours`. The game takes it from your pack.
+  eat(hours = STEAK_HOURS): string | null {
     const refusal = this.eatRefusal();
-    if (!refusal) this.stats.hunger = afterSteak(this.stats.hunger);
+    if (!refusal) this.stats.hunger = afterSteak(this.stats.hunger, hours);
     return refusal;
   }
 
-  // Eats mushrooms, of those you have, and says how many. The game takes them from your pack.
-  eatCaps(have: number): number {
+  // Eats mushrooms or berries, each worth so many hours, of those you have, and says how many. The game takes them from your pack.
+  eatSnacks(have: number, each: number): number {
     if (this.eatRefusal()) return 0;
-    const n = capsAtOnce(this.stats.hunger, have);
-    this.stats.hunger = afterCaps(this.stats.hunger, n);
+    const n = snacksAtOnce(this.stats.hunger, have, each);
+    this.stats.hunger = afterSnacks(this.stats.hunger, n, each);
     return n;
   }
 
-  // Mushrooms picked from a tile, and whether they've yet to grow back there.
-  pick(tile: string) { this.picked[tile] = this.stats.daysTraveled; }
-  isPicked(tile: string): boolean { return this.stats.daysTraveled - (this.picked[tile] ?? -Infinity) < REGROW_DAYS; }
+  // What's been picked, by where it grew (debris.ts), and whether it's yet to
+  // grow back: mushrooms in days, but a bush fruits only once a year.
+  pick(patch: string) { this.picked[patch] = this.stats.daysTraveled; }
+  isPicked(patch: string): boolean {
+    const day = this.picked[patch], today = this.stats.daysTraveled;
+    if (day === undefined) return false;
+    return patch.startsWith(BERRIES_AT) ? day >= today - dayOfYear(today) : today - day < REGROW_DAYS;
+  }
 
   // Time passing at the fires and smoking racks.
   private burn(days: number) {
@@ -475,7 +512,7 @@ export class Expedition {
     this.burn(days);
   }
 
-  // A bear knocked you down and mauled you, and you come round some time later.
+  // A bear or moose knocked you down and mauled you, and you come round some time later.
   maul() {
     this.cancelAction();
     for (const f of this.fires) this.clearStone(f);
@@ -626,28 +663,33 @@ export class Expedition {
     return this.action ? 'Your hands are busy.' : null;
   }
 
-  // Hangs raw meat on an empty rack to smoke: the day you got each piece, RACK_HOLDS at most.
-  hang(rack: Rack, got: number[]): string | null {
+  // Hangs raw meat and fish on an empty rack to smoke: the day you got each piece, RACK_HOLDS at most in all, the fish first.
+  hang(rack: Rack, got: number[], fish: number[] = []): string | null {
     const refusal = this.hangRefusal(rack);
     if (refusal) return refusal;
-    rack.hung = got.slice(0, RACK_HOLDS);
+    const fishes = fish.slice(0, RACK_HOLDS);
+    rack.hung = [...got.slice(0, RACK_HOLDS - fishes.length), ...fishes];
+    if (fishes.length) rack.fish = fishes.length; else delete rack.fish;
     rack.days = 0;
     delete rack.raided;
     return null;
   }
 
   // Takes down what's on a rack: smoked, or if it isn't done, still raw, with the day you got each piece.
-  takeDown(rack: Rack): { smoked: number; raw: number[] } {
-    const { hung } = rack, done = rackState(rack) === 'done';
+  takeDown(rack: Rack): { smoked: number; raw: number[]; fish?: { smoked: number; raw: number[] } } {
+    const { hung, fish = 0 } = rack, done = rackState(rack) === 'done';
+    const down = (got: number[]) => done ? { smoked: got.length, raw: [] } : { smoked: 0, raw: got };
     rack.hung = [];
     rack.days = 0;
-    return done ? { smoked: hung.length, raw: [] } : { smoked: 0, raw: hung };
+    delete rack.fish;
+    return { ...down(hung.slice(0, hung.length - fish)), ...(fish ? { fish: down(hung.slice(-fish)) } : {}) };
   }
 
   // A bear has eaten everything on it.
   raid(rack: Rack) {
     rack.hung = [];
     rack.days = 0;
+    delete rack.fish;
     rack.raided = this.stats.daysTraveled;
   }
 
@@ -878,7 +920,7 @@ export class Expedition {
       : before?.id === 'build_rack' ? dt * RACK_WORK_DAYS * RULES_SECONDS_PER_DAY / RACK_SECONDS
       : before?.id === 'build_trap' ? dt * TRAP_WORK_DAYS * RULES_SECONDS_PER_DAY / TRAP_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
-      : dt * (before?.id === 'craft' ? CRAFT_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
+      : dt * (before?.id === 'craft' ? CRAFT_PACE : before?.id === 'fish' ? FISH_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     const sheltered = before?.id === 'rest' && !!before.sheltered;
     const felt = here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
     updateStats(

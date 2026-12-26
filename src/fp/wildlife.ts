@@ -11,8 +11,8 @@
 import * as THREE from 'three';
 import type { Biome } from '../biomes';
 import type { WeatherType } from '../weather';
-import { CURRENT } from './current';
 import { createModelMaterial } from './environment';
+import { holdsFish, RISE } from './fishing';
 import { randomFrom } from './landmarks';
 import { Builder, type Point } from './modelBuilder';
 import type { Sound } from './sound';
@@ -58,6 +58,9 @@ export class Wildlife {
     this.rises.update(dt, a);
     this.raptors.update(dt, a);
   }
+
+  // Whether a fish has risen near a spot (in metres) not long since.
+  hasRisen(x: number, z: number): boolean { return this.rises.hasRisen(x, z); }
 
   clear() { this.fireflies.clear(); this.raptors.clear(); this.rises.clear(); }
 }
@@ -207,6 +210,7 @@ class Rises {
   private leaps: Leap[] = [];
   private next = 2;
   private plops: { at: number; x: number; z: number; level: number }[] = [];
+  private risen: { at: number; x: number; z: number }[] = []; // of late, for fishing
   private clock = 0;
 
   constructor(private terrain: WildTerrain, private sound: Sound) {
@@ -237,7 +241,10 @@ class Rises {
     for (const b of this.bursts) b.age = Infinity;
     for (const l of this.leaps) { l.age = Infinity; l.fish.object.visible = false; }
     this.plops = [];
+    this.risen = [];
   }
+
+  hasRisen(x: number, z: number) { return this.risen.some(r => this.clock - r.at < RISE.lasts && Math.hypot(r.x - x, r.z - z) < RISE.reach); }
 
   private ripple(x: number, y: number, z: number, delay: number) {
     const free = this.rings.filter(r => r.age === Infinity);
@@ -324,11 +331,10 @@ class Rises {
       const turn = Math.random() < 0.75 ? ahead + (Math.random() - 0.5) * 2 : Math.random() * Math.PI * 2;
       const d = 5 + Math.random() ** 1.5 * 20;
       const x = a.x + Math.sin(turn) * d, z = a.z + Math.cos(turn) * d, s = this.terrain.sample(x / a.m, z / a.m);
-      // Out on fresh water (not the sea: as main.ts hears it), away from the edge,
-      // in lakes and in rivers short of white water (as current.ts reckons it).
-      if (s.wet < 0.4 || s.elev < 0.33 || s.waterLevel - s.height < 0.4) continue;
-      if (CURRENT.base + CURRENT.perSlope * this.terrain.flow(x / a.m, z / a.m).fall * a.vs / a.m > 0.8) continue;
+      // Where you could catch one, away from the edge.
+      if (s.wet < 0.4 || !holdsFish(this.terrain, x / a.m, z / a.m, a.m, a.vs)) continue;
       const y = s.waterLevel * a.vs;
+      this.risen = [...this.risen.filter(r => this.clock - r.at < RISE.lasts), { at: this.clock, x, z }];
       const leap = Math.random() < 0.7 ? this.leaps.find(l => l.age === Infinity) : undefined;
       if (leap) {
         // Clear of the water, a fish's length or two along, side-on to you more often than not.

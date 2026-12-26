@@ -16,6 +16,7 @@ export interface Rack {
   heading: number;           // radians, as the player's yaw: its long side lies across it
   built: number;             // share of the work done, 0 to 1
   hung: number[];            // the meat on it: the day you got each piece
+  fish?: number;             // how many of those, the last ones, are fish
   days: number;              // smoked so far
   raided?: number;           // the day a bear last emptied it
 }

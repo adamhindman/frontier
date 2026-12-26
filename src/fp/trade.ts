@@ -8,10 +8,11 @@ import type { NationId } from './peoples';
 import { saying } from './tongues';
 
 // What each thing is worth, in pelts. Clothes are worth what they take to make (crafting.ts).
-export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, smoked: 0.5, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10 };
+export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, smoked: 0.5, fish: 0.12, cookedFish: 0.2, smokedFish: 0.25, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10, goods: 3 };
 export const MARKUP = 3.75;   // what a trader asks of a stranger, over what a thing is worth (reputation.ts `markup()`)
-// What they'll take, in the order they'd rather have it. Never your rifle, or your cartridges.
-const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
+// What they'll take, in the order they'd rather have it. Never your rifle, your cartridges or your
+// medal. Trade goods come last, only to make up what you're short, as you can't get more.
+const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'hat', 'boots', 'trousers', 'bedroll', 'coat', 'goods'];
 
 export interface Part { item: Item; count: number }
 
@@ -35,6 +36,11 @@ export function paying(worth: number, spare: (item: Item) => number, except?: It
     else for (const i of [...TAKES].sort((a, b) => WORTH[a]! - WORTH[b]!)) if (owed > 0) takeSome(i, Math.min(left(i), Math.ceil(owed / WORTH[i]!)));
   }
   if (owed > 0) return null;
+  // Whatever that last thing makes needless, you keep.
+  for (const i of TAKES) {
+    const over = Math.min(give.get(i) ?? 0, Math.floor(-owed / WORTH[i]! + 1e-9));
+    if (over > 0) takeSome(i, -over);
+  }
   return TAKES.filter(i => (give.get(i) ?? 0) > 0).map(i => ({ item: i, count: give.get(i)! }));
 }
 
@@ -46,7 +52,7 @@ export interface Trader { nation: NationId; woman: boolean; fluency?: number }
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const number = (n: number) => NUMBERS[n] ?? (n < 100 ? TENS[Math.floor(n / 10) - 2] + (n % 10 ? `-${NUMBERS[n % 10]}` : '') : String(n));
-const yours: Partial<Record<Item, string>> = { pelts: 'your pelts', meat: 'your raw meat', cooked: 'your cooked meat', smoked: 'your smoked meat' };
+const yours: Partial<Record<Item, string>> = { pelts: 'your pelts', meat: 'your raw meat', cooked: 'your cooked meat', smoked: 'your smoked meat', fish: 'your raw fish', cookedFish: 'your cooked fish', smokedFish: 'your smoked fish', goods: 'your trade goods' };
 
 // How they show how many of a thing they want.
 function showing(n: number, his: string): string {
@@ -76,6 +82,8 @@ export function some(item: Item, n: number): string {
   if (item === 'pelts') return n === 1 ? 'a pelt' : `${number(n)} pelts`;
   if (item === 'cartridges') return `${number(n)} cartridges`;
   const name = ITEMS[item].name.toLowerCase();
+  if (item === 'fish' || item === 'cookedFish' || item === 'smokedFish') return `${n === 1 ? 'a' : number(n)} ${name}`;
+  if (item === 'goods') return `${n === 1 ? 'a piece' : `${number(n)} pieces`} of your trade goods`;
   if (item === 'meat' || item === 'cooked' || item === 'smoked') return n === 1 ? `a piece of ${name}` : `${number(n)} pieces of ${name}`;
   return n === 1 ? `your spare ${name}` : `${number(n)} spare ${name}s`;
 }

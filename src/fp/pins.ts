@@ -72,22 +72,21 @@ export class Pins {
   pick(screenX: number, screenY: number, camera: THREE.PerspectiveCamera, width: number, height: number): { id: string; point: THREE.Vector3 } | null {
     const toScreen = (v: THREE.Vector3) => {
       const s = v.clone().project(camera);
-      return s.z > 1 ? null : new THREE.Vector2((s.x + 1) / 2 * width, (1 - s.y) / 2 * height);
+      return new THREE.Vector2((s.x + 1) / 2 * width, (1 - s.y) / 2 * height);
     };
+    const ahead = (v: THREE.Vector3) => -v.clone().applyMatrix4(camera.matrixWorldInverse).z - camera.near * 1.01; // under 0 if it's behind you
     const click = new THREE.Vector2(screenX, screenY);
     let best: { id: string; point: THREE.Vector3; distance: number } | null = null;
     for (const [id, s] of this.shown) {
       if (!s.root.visible || s.beam.material.opacity < 0.2) continue;
       const base = s.root.position, distance = base.distanceTo(camera.position);
       if (best && distance > best.distance) continue;
-      let point: THREE.Vector3 | null = null;
-      // Near the line up the column's middle.
-      const top = base.clone().setY(base.y + BEAM_HEIGHT * 0.6), a = toScreen(base), b = toScreen(top);
-      if (a && b) {
-        const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(click.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
-        if (a.clone().addScaledVector(ab, t).distanceTo(click) < PICK_PIXELS) point = base.clone().lerp(top, t);
-      }
-      if (point) best = { id, point, distance };
+      // Near the line up the column's middle, or as much of it as is before you: close to, its top or its foot may not be.
+      const foot = base.clone(), top = base.clone().setY(base.y + BEAM_HEIGHT * 0.6), f = ahead(foot), t = ahead(top);
+      if (f <= 0 && t <= 0) continue;
+      if (t < 0) top.lerpVectors(foot, top, f / (f - t)); else if (f < 0) foot.lerp(top, f / (f - t));
+      const a = toScreen(foot), ab = toScreen(top).sub(a), along = THREE.MathUtils.clamp(click.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-6), 0, 1);
+      if (a.addScaledVector(ab, along).distanceTo(click) < PICK_PIXELS) best = { id, point: foot.lerp(top, along), distance };
     }
     return best && { id: best.id, point: best.point };
   }

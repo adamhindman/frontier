@@ -330,7 +330,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       progress.hidden = !action;
       if (action) {
         const finite = Number.isFinite(action.durationDays);
-        progress.hidden = action.id === 'survey'; // the spyglass says it
+        progress.hidden = action.id === 'survey' || action.id === 'fish'; // the spyglass says it, or the cork does
         const hours = (days: number) => Math.floor(days * 24 + 1e-6);
         progress.querySelector('span')!.textContent = action.id === 'craft'
           ? `${action.label}, ${hours(action.progressDays)} of ${hours(action.durationDays)} hours` : `${action.label}…`;

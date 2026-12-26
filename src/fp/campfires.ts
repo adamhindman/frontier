@@ -193,7 +193,7 @@ export class CampfireSprites {
     for (const fire of fires) for (const steak of fire.steaks ?? []) {
       let shown = this.steaks.get(steak);
       if (!shown) {
-        shown = { fire, model: new SteakModel(steak.place) };
+        shown = { fire, model: new SteakModel(steak.place, steak.fish) };
         this.models.get(fire)!.add(shown.model.group);
         this.steaks.set(steak, shown);
       }

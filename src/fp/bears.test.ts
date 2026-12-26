@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Biome } from '../biomes';
 import { RUN_SPEED } from './expedition';
-import { bearLives, HERDS, Herds, MAUL_REACH, PROWL, type Herd, type HerdTerrain } from './herds';
+import { bearLives, HERDS, Herds, MAUL_REACH, PROWL, type Herd, type HerdTerrain, type Larder } from './herds';
 import type { Presence } from './stealth';
 
 const flat = (biome: Biome): HerdTerrain => ({
@@ -47,7 +47,7 @@ describe('grizzlies', () => {
     expect(herd.mode).toBe('wary');
     step(20);
     expect(['warn', 'charge', 'maul']).toContain(herd.mode);
-    step(B.bear!.warn + 6);
+    step(B.temper!.warn + 6);
     expect(herd.mode).toBe('maul');
     expect(struck.length).toBe(1);
     expect(struck[0]).toBeLessThan(MAUL_REACH);
@@ -138,7 +138,7 @@ describe('grizzlies', () => {
     }
     // Too far off to tell where it came from, it only flees.
     vi.spyOn(Math, 'random').mockReturnValue(0);
-    const { herds, herd, you } = bearAt(B.bear!.provoke + 40);
+    const { herds, herd, you } = bearAt(B.temper!.provoke + 40);
     herds.startle(you.x, you.z, 300);
     expect(herd.mode).toBe('flee');
   });
@@ -231,6 +231,37 @@ describe('grizzlies', () => {
     rack.guarded = false;
     step(260);
     expect(raided).toEqual([rack.key]);
+  });
+
+  it('go from berry bush to berry bush, but not by a fire, nor when there’s meat', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(1000);
+    you.x = a.x - 600; you.z = a.z;
+    const bush = (off: number, more = {}) => ({ x: a.x + off, z: a.z, reach: 180, key: { off }, berries: true, ...more });
+    let left: Larder[] = [bush(60), bush(75), bush(90, { guarded: true }), bush(600)];
+    const stripped: unknown[] = [];
+    herds.larders = () => left;
+    herds.raided = l => { stripped.push(l.key); left = left.filter(o => o.key !== l.key); };
+    step(240);
+    expect(stripped).toEqual([{ off: 60 }, { off: 75 }]);
+    expect(herd.scent).toBeNull(); // it doesn't prowl round the one by the fire
+    // Meat comes first, though it's further.
+    const rack = { x: a.x + 120, z: a.z, reach: 400, key: {} };
+    left = [bush(30), rack];
+    step(5);
+    expect(herd.scent!.food).toBe(rack);
+  });
+
+  it('don’t guard berries as they would a kill', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    const { herds, herd, a, step } = bearAt(B.flight * 1.8);
+    const bush = { x: a.x, z: a.z, reach: 180, key: {}, berries: true };
+    herds.larders = () => [bush];
+    herd.meal = bush;
+    let struck = false;
+    herds.strike = () => (struck = true);
+    step(10); // as long as it takes one at a kill to come at you
+    expect(struck).toBe(false);
   });
 
   it('leave a rack they’re at once a fire is lit by it', () => {

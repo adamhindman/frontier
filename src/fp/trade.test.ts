@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Item } from './inventory';
+import { GOODS, Inventory, type Item } from './inventory';
 import { MARKUP, WORTH, asking, offer, payment, priceTag, refusal, traded, type Part } from './trade';
 
 const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
@@ -24,8 +24,20 @@ describe('what a trader asks', () => {
     expect(payment('hat', 1, pack({ hat: 5 }))).toBeNull();
   });
 
+  it('takes trade goods only for what you’re otherwise short, and nothing they make needless', () => {
+    expect(payment('cartridges', 10, pack({ pelts: 30, goods: 12 }))).toEqual([{ item: 'pelts', count: 4 }]);
+    expect(payment('hat', 1, pack({ goods: 12 }))).toEqual([{ item: 'goods', count: 3 }]);
+    expect(payment('cartridges', 10, pack({ pelts: 3, goods: 12 }))).toEqual([{ item: 'pelts', count: 1 }, { item: 'goods', count: 1 }]);
+    expect(payment('hat', 1, pack({ medal: 1, fishing: 1 }))).toBeNull();
+  });
+
+  it('names fish and trade goods', () => {
+    expect(traded({ nation: 'hargan', woman: true }, 'the fur hat', 'hat', 1, [{ item: 'smokedFish', count: 3 }, { item: 'goods', count: 2 }])[0])
+      .toBe('You hand over three smoked fish and two pieces of your trade goods. She nods, and you put the fur hat in your pack.');
+  });
+
   it('always covers the price, never with more than you have, and never with much to spare', () => {
-    const items: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
+    const items: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'hat', 'boots', 'trousers', 'bedroll', 'coat', 'goods'];
     for (let k = 0; k < 500; k++) {
       const counts = Object.fromEntries(items.map(i => [i, Math.floor(rand() * rand() * 30)])) as Record<Item, number>;
       const [item, count] = ([['cartridges', 10], ['smoked', 3], ['hat', 1], ['boots', 1], ['coat', 1]] as const)[Math.floor(rand() * 5)];
@@ -37,6 +49,19 @@ describe('what a trader asks', () => {
       expect(worth(give) - price).toBeLessThan(Math.max(...give.map(p => WORTH[p.item]!)) + 1e-6);
     }
   });
+});
+
+it('trade goods are a stock that runs out for good, and an old save’s one bundle becomes all of it', () => {
+  const old = new Inventory({ goods: 1 });
+  expect(old.count('goods')).toBe(GOODS);
+  old.take('goods', GOODS - 1);
+  const later = new Inventory(old.toSave());
+  expect(later.count('goods')).toBe(1);
+  later.take('goods');
+  const spent = new Inventory(JSON.parse(JSON.stringify(later.toSave())));
+  expect(spent.has('goods')).toBe(false);
+  expect(spent.hasHad('goods')).toBe(true);
+  expect(new Inventory().hasHad('goods')).toBe(false);
 });
 
 describe('what the trader does', () => {

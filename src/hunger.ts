@@ -10,6 +10,7 @@ export const WASTING = 48;  // your health goes fast
 const WEAKEST = 72;
 
 export const STEAK_HOURS = 8;  // what one takes off your hunger
+export const FISH_HOURS = 4;   // and a fish
 const ASLEEP = 0.5;            // how fast you get hungry at rest, against awake
 
 const HEALTH_LOSS = { starving: 5, wasting: 25 }; // a day
@@ -44,22 +45,23 @@ export function growHungry(hunger: number, days: number, resting: boolean): numb
   return hunger + days * 24 * (resting ? ASLEEP : 1);
 }
 
-// Your hunger after a steak. However long you've gone without, the first stops you wasting.
-export function afterSteak(hunger: number): number {
-  return Math.max(0, Math.min(hunger, WASTING) - STEAK_HOURS);
+// Your hunger after a steak, or something else worth `hours`. However long you've gone without, the first stops you wasting.
+export function afterSteak(hunger: number, hours = STEAK_HOURS): number {
+  return Math.max(0, Math.min(hunger, WASTING) - hours);
 }
 
-// Mushrooms fill you slowly: about five patches of them (debris.ts) are worth a steak.
-export const CAP_HOURS = 0.2; // what one takes off your hunger
+// Mushrooms and berries fill you slowly: about five patches or bushes of them (debris.ts) are worth a steak.
+export const CAP_HOURS = 0.2;   // what one mushroom takes off your hunger
+export const BERRY_HOURS = 0.04; // and one berry
 
-// How many you'd eat at a sitting, of those you have: till you're full, or have had as much as a steak.
-export function capsAtOnce(hunger: number, have: number): number {
-  return Math.min(have, Math.ceil(Math.min(hunger, STEAK_HOURS) / CAP_HOURS));
+// How many you'd eat at a sitting, of those you have, each worth so many hours: till you're full, or have had as much as a steak.
+export function snacksAtOnce(hunger: number, have: number, each: number): number {
+  return Math.min(have, Math.ceil(Math.min(hunger, STEAK_HOURS) / each));
 }
 
 // Your hunger after n of them. Unlike a steak, a few won't bring you back from wasting.
-export function afterCaps(hunger: number, n: number): number {
-  return Math.max(0, hunger - n * CAP_HOURS);
+export function afterSnacks(hunger: number, n: number, each: number): number {
+  return Math.max(0, hunger - n * each);
 }
 
 // ── What you hear ─────────────────────────────────────────────────────────────

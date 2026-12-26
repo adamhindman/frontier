@@ -95,8 +95,9 @@ const trunk = (h: number, r: number, hex: string) => tinted(new THREE.CylinderGe
 
 // A tier of a conifer. Its rim is ragged, some branch tips out further and
 // drooping lower than others, and each tier is turned, tilted and set a little
-// off the one below, as a tree grows.
-const RAGGED = 0.5, DROOP = 0.22, TILT = 0.08, OFFSET = 0.07;
+// off the one below, as a tree grows. Only slightly, though: with so few corners
+// to a rim, more than this makes the whole tree look crooked.
+const RAGGED = 0.22, DROOP = 0.22, TILT = 0.03, OFFSET = 0.025, TIP = 0.06;
 function cone(y: number, r: number, h: number, hex: string): THREE.BufferGeometry {
   const key = y * 7.3 + r * 3.1;
   const g = new THREE.ConeGeometry(r, h, 7), pos = g.getAttribute('position');
@@ -104,10 +105,10 @@ function cone(y: number, r: number, h: number, hex: string): THREE.BufferGeometr
     const x = pos.getX(i), py = pos.getY(i), z = pos.getZ(i);
     const w = wobble(x, py, z, key);
     if (py > 0) { // the tip, a little off true
-      pos.setXYZ(i, x + (w - 0.5) * 0.16 * r, py, z + (wobble(z, py, x, key) - 0.5) * 0.16 * r);
+      pos.setXYZ(i, x + (w - 0.5) * TIP * r, py, z + (wobble(z, py, x, key) - 0.5) * TIP * r);
     } else if (Math.hypot(x, z) > r * 0.5) { // the rim; its middle under the tier stays
       const reach = 1 + (w - 0.5) * RAGGED;
-      pos.setXYZ(i, x * reach, py - r * DROOP * (0.3 + w), z * reach);
+      pos.setXYZ(i, x * reach, py - r * DROOP * (0.55 + w * 0.5), z * reach);
     }
   }
   const turn = wobble(key, 1, 2, 3) * 6.283, tiltX = (wobble(key, 2, 3, 4) - 0.5) * 2 * TILT, tiltZ = (wobble(key, 3, 4, 5) - 0.5) * 2 * TILT;

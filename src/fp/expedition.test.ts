@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CRAFT_PACE, Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
+import { BERRIES_AT } from './foliage';
 import { insulation, Workshop } from './crafting';
 import { HARVEST } from './harvest';
 import { Inventory, type Item } from './inventory';
@@ -576,9 +577,9 @@ describe('Expedition', () => {
 
     it('is sated by mushrooms, which grow back days after they’re picked', () => {
       const e = create(10);
-      expect(e.eatCaps(50)).toBe(0); // not hungry
+      expect(e.eatSnacks(50, 0.2)).toBe(0); // not hungry
       e.stats.hunger = 8;
-      expect(e.eatCaps(50)).toBe(40);
+      expect(e.eatSnacks(50, 0.2)).toBe(40);
       expect(e.stats.hunger).toBe(0);
       e.pick('3,-4');
       const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
@@ -586,6 +587,18 @@ describe('Expedition', () => {
       loaded.stats.daysTraveled += 11;
       expect(loaded.isPicked('3,-4')).toBe(false);
       expect(loaded.toSave().picked).toEqual({});
+    });
+
+    it('finds a berry bush it has picked bare till the next year', () => {
+      const e = create(10), bush = `${BERRIES_AT}3,-4`;
+      e.stats.daysTraveled = 60 + 21;
+      e.pick(bush);
+      expect([e.isPicked(bush), e.isPicked('3,-4')]).toEqual([true, false]);
+      e.stats.daysTraveled = 60 + 39;
+      expect(new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave()))).isPicked(bush)).toBe(true);
+      e.stats.daysTraveled = 120 + 1;
+      expect(e.isPicked(bush)).toBe(false);
+      expect(e.toSave().picked).toEqual({});
     });
 
     it('starts full in a save from before there was hunger', () => {

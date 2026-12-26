@@ -14,6 +14,7 @@ export interface Steak {
   place: number; // on the stone: 0 up to STEAKS
   days: number;  // since it was laid there
   got?: number;  // the day you got the meat (spoilage.ts); absent in saves from before it went bad
+  fish?: true;   // it's a fish, not a steak
 }
 export type Doneness = 'raw' | 'cooked' | 'burnt';
 

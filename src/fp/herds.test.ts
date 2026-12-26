@@ -95,7 +95,8 @@ describe('herds', () => {
       return { herds, herd, step };
     }
   };
-  const HOME: Record<string, Biome> = { deer: 'forest', moose: 'swamp', bison: 'plains', horse: 'plains', sheep: 'hills', goat: 'mountains' };
+  // (Moose stand their ground instead: moose.test.ts.)
+  const HOME: Record<string, Biome> = { deer: 'forest', bison: 'plains', horse: 'plains', sheep: 'hills', goat: 'mountains' };
 
   it('bolt from their own distances: deer from far off, bison when you are nearly among them', () => {
     const bolted = new Map<string, number>();

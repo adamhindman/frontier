@@ -42,6 +42,13 @@ describe('a gift to a chief', () => {
     expect(gift(pack({ meat: 1, cartridges: 999 }))).toBeNull();
   });
 
+  it('is a piece of trade goods before anything else, which wins twice the regard', () => {
+    expect(gift(pack({ pelts: 10, goods: 3 }))).toEqual([{ item: 'goods', count: 1 }]);
+    expect(giftRegard(0, false, true)).toBe(GIFT_REGARD * 2);
+    expect(giftRegard(1, true, true)).toBe(giftRegard(1, true) * 2);
+    expect(presented(chief, [{ item: 'goods', count: 1 }], 0, false, rand).lines[0]).toMatch(/^You hold out a piece of your trade goods\. She takes it/);
+  });
+
   it('wins less regard each time in the same village', () => {
     expect(giftRegard(0)).toBe(GIFT_REGARD);
     expect(giftRegard(1)).toBe(GIFT_REGARD / 2);

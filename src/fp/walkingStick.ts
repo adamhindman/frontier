@@ -1,5 +1,5 @@
 // What you see of yourself: a walking stick in your right hand, swung forward
-// and planted every other step. It turns with you but doesn't tilt with your
+// and planted every fourth step. It turns with you but doesn't tilt with your
 // gaze, so it reaches the ground.
 
 import * as THREE from 'three';
@@ -37,14 +37,14 @@ export class WalkingStick {
     this.group.rotation.y = yaw;
     const walking = Math.min(1, strength);
 
-    // The stick is planted ahead on one step, passes behind as you walk on,
-    // then swings forward through the next.
-    const cycle = ((steps / 2) % 1 + 1) % 1;   // one plant every two steps
+    // The stick is planted ahead, passes behind as you walk on for two steps,
+    // then swings forward through the next two.
+    const cycle = ((steps / 4) % 1 + 1) % 1;   // one plant every four steps
     const planted = cycle < 0.5;
     const through = planted ? cycle / 0.5 : (cycle - 0.5) / 0.5;
     const reach = Math.min(1.3, stepLength);
     const tipZ = walking > 0.05
-      // Planted, the tip falls behind as you walk a step past it: as far as an
+      // Planted, the tip falls behind as you walk past it: only as far as an
       // arm allows, since game steps are longer than real ones.
       ? (planted ? -reach / 2 + reach * through : reach / 2 - reach * through) * walking - 0.25 * (1 - walking)
       : -0.25;

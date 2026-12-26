@@ -51,6 +51,14 @@ export class Foliage {
   wake() { this.changed = false; }
 }
 
+// ── Berries ──
+
+export const BERRIES_AT = 'berries:'; // before a bush's tile, in what you've picked (expedition.ts); mushrooms have only the tile
+const RIPE_FROM = 20; // days into the year: a third of the way through the summer
+// Whether there are berries on the bushes (debris.ts): till the frosts late in the fall, or the leaves come down.
+export const inFruit = (daysTraveled: number, leaves: Leaves) =>
+  leaves !== 'bare' && dayOfYear(daysTraveled) >= RIPE_FROM && dayOfYear(daysTraveled) < LATE_FALL;
+
 // ── What has fallen ──
 
 export interface Broadleaf { x: number; y: number; species: 'oak' | 'birch' | 'willow' } // tiles

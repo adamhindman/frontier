@@ -2,6 +2,7 @@
 // Visuals only; the rules are in cooking.ts.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BURN_DAYS, COOK_DAYS, STEAKS } from './cooking';
 
 // In metres from the middle of the fire, with the stone towards +x.
@@ -66,23 +67,41 @@ const LOOKS = [0, 0.6, 1, 1.6, 2].map((at, i) => ({
   bone: new THREE.Color(['#7a8f88', '#768a7c', '#5f7868', '#505f4e', '#141614'][i]),
 }));
 
+// A trout lying on its side: its body in place of the lean, its fins and tail
+// of the fat, and its eye of the bone. Silver, then golden, then black.
+const BODY = slab([[0.155, 0], [0.12, 0.028], [0.05, 0.045], [-0.03, 0.036], [-0.1, 0.012], [-0.1, -0.012], [-0.03, -0.034], [0.05, -0.042], [0.12, -0.026]], 0.036, 0.012);
+const FINS = mergeGeometries([
+  slab([[-0.095, 0.008], [-0.125, 0.03], [-0.158, 0.048], [-0.142, 0], [-0.158, -0.048], [-0.125, -0.03], [-0.095, -0.008]], 0.014, 0.004).translate(0, 0.01, 0),
+  slab([[0.03, 0.035], [0, 0.066], [-0.035, 0.056], [-0.02, 0.03]], 0.012, 0.004).translate(0, 0.012, 0),
+])!;
+const EYE = new THREE.CylinderGeometry(0.0065, 0.0065, 0.004, 8).translate(0.122, 0.036, -0.006);
+const FISH_LOOKS = LOOKS.map(({ at }, i) => ({
+  at,
+  lean: new THREE.Color(['#5a7078', '#566a68', '#4a4c34', '#33301f', '#080908'][i]),
+  fat: new THREE.Color(['#3c4c48', '#3a4640', '#303222', '#221f15', '#060606'][i]),
+  bone: new THREE.Color(['#0a0c0c', '#1a2020', '#5f7868', '#4a5648', '#101010'][i]),
+}));
+
 export class SteakModel {
   readonly group = new THREE.Group();
-  private mats = [LEAN, FAT, BONE].map(g => {
-    const mat = new THREE.MeshLambertMaterial();
-    this.group.add(new THREE.Mesh(g, mat));
-    return mat;
-  });
+  private mats: THREE.MeshLambertMaterial[];
+  private looks: typeof LOOKS;
 
   // On its place on the stone, each lying a little differently.
-  constructor(place: number) {
+  constructor(place: number, fish = false) {
+    this.looks = fish ? FISH_LOOKS : LOOKS;
+    this.mats = (fish ? [BODY, FINS, EYE] : [LEAN, FAT, BONE]).map(g => {
+      const mat = new THREE.MeshLambertMaterial();
+      this.group.add(new THREE.Mesh(g, mat));
+      return mat;
+    });
     this.group.position.set(STONE.out + [0.01, -0.015, 0.012][place % 3], STONE.top, placeZ(place));
     this.group.rotation.y = [0.14, -0.1, 0.2][place % 3];
   }
 
   update(days: number) {
-    const i = Math.max(1, LOOKS.findIndex(l => l.at >= days)), past = days >= BURN_DAYS;
-    const a = LOOKS[past ? LOOKS.length - 2 : i - 1], b = LOOKS[past ? LOOKS.length - 1 : i];
+    const { looks } = this, i = Math.max(1, looks.findIndex(l => l.at >= days)), past = days >= BURN_DAYS;
+    const a = looks[past ? looks.length - 2 : i - 1], b = looks[past ? looks.length - 1 : i];
     const t = past ? 1 : (days - a.at) / (b.at - a.at);
     (['lean', 'fat', 'bone'] as const).forEach((part, k) => this.mats[k].color.copy(a[part]).lerp(b[part], t));
     // It draws in as it cooks.

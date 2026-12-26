@@ -39,12 +39,17 @@
 // rifle starts with it in your hands. kill lays the nearest animal dead just in
 // front of you, to harvest; with near=herd:bison, say, a bison. meat=5 puts
 // that much in your pack, to cook, and cooked=3 or smoked=3 that much ready to
-// eat. rack=10 puts a smoking rack in front of you with that much raw meat on it.
+// eat; likewise fish=3, cookedFish and smokedFish. fishing gives you the line,
+// and goods=12 trade goods; near=water starts you on a bank to fish from.
+// near=berries starts you by the nearest thicket of berry bushes (day=25 has
+// fruit on them), and berries=40 puts that many in your pack.
+// rack=10 puts a smoking rack in front of you with that much raw meat on it.
 // traps lays a rabbit trap in each state in front of you, and trap=3 gives you
 // that many to set. pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll and
 // coat. camp makes camp as you start.
 // hungry=30 starts you that many hours from your last full meal (see hunger.ts).
 // perf shows a frame profiler (perfProbe.ts): ` copies a report, Shift+` resets it.
+// It also shows the seed and where you are on the pause screen.
 // pr=2 draws at that pixel ratio (by default 1).
 // To see every landmark, open landmarks.html.
 
@@ -52,7 +57,7 @@ import './fonts';
 import * as THREE from 'three';
 import GUI from 'three/examples/jsm/libs/lil-gui.module.min.js';
 import { SEED } from '../constants';
-import { hungerStage, weakness } from '../hunger';
+import { BERRY_HOURS, CAP_HOURS, FISH_HOURS, hungerStage, STEAK_HOURS, weakness } from '../hunger';
 import { MILES_PER_TILE, TILES_PER_MILE } from '../playerStats';
 import type { WeatherEvent, WeatherType } from '../weather';
 import { DAYS_PER_SEASON, getSeasonLabel, isWinter } from '../weather';
@@ -73,9 +78,12 @@ import { TerrainMesh } from './terrainMesh';
 import { Trees, speciesAt, treeTuning, type SpeciesId } from './trees';
 import { Grass, coverAt, grassTuning } from './grass';
 import { CROUCH, coverFrom, pastTrunks, presence, type Presence } from './stealth';
-import { CAPS_IN_PATCH, Debris, debrisTuning, type Patch } from './debris';
+import { BERRIES_ON_SPRIG, CAPS_IN_PATCH, Debris, debrisAt, debrisTuning, isBerries, type FruitingBush, type Patch } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, leavesUniform, snowUniform } from './environment';
-import { CANOE_WORK_DAYS, Expedition, type Campfire, type Canoe } from './expedition';
+import { CANOE_WORK_DAYS, Expedition, SECONDS_PER_DAY, type Campfire, type Canoe } from './expedition';
+import { biteRate, Cast, CAST_REACH, FISH_PACE, holdsFish, landingSpot, type Landed } from './fishing';
+import { FishingLine } from './fishingLine';
+import { LandedFish } from './landedFish';
 import { WeatherFx } from './weatherFx';
 import { CampfireSprites } from './campfires';
 import { CampModel, SEAT_HEIGHT } from './campModel';
@@ -122,14 +130,14 @@ import { Solids } from './solids';
 import { castToGround, canSee, raiseGaze } from './sight';
 import { isModalOpen, showModal } from './modal';
 import { saveFirstPerson, loadFirstPerson, deleteFirstPerson, lastWorld, type CampStage } from './save';
-import { bearLives, CELL as HERD_CELL, HERDS, Herds, LIVE as HERDS_LIVE, type Animal, type BearTime, type Herd, WARREN_CELL, herdIn, inRut, packBoldness, rabbitsFeed, warrenIn, warrenLawns } from './herds';
+import { bearLives, BERRY_SMELL, CELL as HERD_CELL, HERDS, Herds, LIVE as HERDS_LIVE, type Animal, type BearTime, type Herd, WARREN_CELL, herdIn, inRut, packBoldness, rabbitsFeed, warrenIn, warrenLawns } from './herds';
 import { Animals } from './animalModels';
 import { Wildlife } from './wildlife';
 import { HerdSound } from './herdSound';
 import { Murmur } from './murmur';
 import { BIRDS, Flocks, flockIn } from './birds';
 import { Birds } from './birdModels';
-import { Inventory, ITEMS, type Item } from './inventory';
+import { GOODS, Inventory, ITEMS, type Item } from './inventory';
 import { insulation, PROJECT_IDS, PROJECTS, Workshop, type ProjectId } from './crafting';
 import { NearView } from './nearView';
 import { WorkView } from './workView';
@@ -138,14 +146,14 @@ import { RifleView } from './rifleModel';
 import { Gunsmoke } from './gunsmoke';
 import { fallenUnder, hitAnimal, middleOf } from './animalHits';
 import { doneness } from './cooking';
-import { dawnsBy, lostLine } from './spoilage';
+import { dawnsBy, isBad, lostLine } from './spoilage';
 import { TRAP_SMELT, TRAP_WORK_DAYS, type Trap } from './traps';
 import { RABBIT_AT, TrapModels } from './trapModels';
 import { FIRE_GUARDS, RACK_HOLDS, RACK_WORK_DAYS, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
 import { Racks } from './smokingRack';
 import { HARVEST, peltsOf } from './harvest';
 import { FallingLeaves } from './fallingLeaves';
-import { LITTER_REACH, frostAt, litterAt } from './foliage';
+import { LITTER_REACH, frostAt, inFruit, litterAt } from './foliage';
 import { Remains } from './remains';
 import { BearSigns } from './bearSigns';
 import { NO_PROBE, PerfProbe, type Probe } from './perfProbe';
@@ -341,7 +349,7 @@ const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, ra
     && !campAt(expedition.racks, 1.4) && !campAt(expedition.traps, 1) && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5)
     && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
 });
-debris.isPicked = tile => expedition.isPicked(tile);
+debris.isPicked = patch => expedition.isPicked(patch);
 scene.add(debris.group);
 const herds = new Herds(terrain, seed), animals = new Animals(), remains = new Remains(), bearSigns = new BearSigns(terrain, seed);
 // Animals won't set foot in the City, or the expedition's camp while it stands.
@@ -366,11 +374,19 @@ function showSeason() {
   leavesUniform.value = { green: 0, turned: 1, bare: 2 }[leaves];
   trees.setBare(leaves === 'bare');
   fallingLeaves.falling = leaves === 'turned';
-  grass.leaves = leaves;
+  grass.leaves = debris.leaves = leaves;
+  ripen();
   grass.snowy = debris.snowy = lying;
   grass.replant(0, 0, Infinity);
   debris.clear();
   bearSigns.group.visible = !lying; // they den all winter, and what they dug is buried
+}
+// Puts berries on the bushes, or takes them off, in their season: likewise only with your eyes shut.
+function ripen() {
+  const ripe = inFruit(expedition.stats.daysTraveled, expedition.foliage.leaves);
+  if (ripe === debris.inFruit) return;
+  debris.inFruit = ripe;
+  debris.clear();
 }
 showSeason();
 // Whether snow lies at a spot, in tiles: on the high peaks it always does.
@@ -431,7 +447,7 @@ scene.add(trapModels.group);
 const sketch = new Sketch(save?.sketch);
 const renown = new Renown(save?.renown);
 const inventory = new Inventory(save?.inventory, () => expedition.stats.daysTraveled);
-for (const item of ['meat', 'cooked', 'smoked', 'pelts', 'trap', ...PROJECT_IDS] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
+for (const item of ['meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'berries', 'fishing', 'goods', 'pelts', 'trap', ...PROJECT_IDS] as const) if (params.has(item)) inventory.add(item, Number(params.get(item)) || 1);
 const workshop = new Workshop(inventory, save?.workshop);
 const relations = new Relations(save?.relations);
 if (params.has('regard')) for (const n of NATION_IDS) relations.changeRegard(n, num('regard', 0) - relations.regard(n));
@@ -440,7 +456,7 @@ expedition.insulation = sleepingInCamp => insulation(item => inventory.has(item)
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
-  () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'), () => relations.villages);
+  () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'), () => relations.villages, () => journey.ahead?.id ?? null);
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyL', 'KeyN', 'KeyT', 'KeyI'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
@@ -457,60 +473,53 @@ function takeBearings(where: string, at: string | null) {
   sketch.note(`Day ${day}, ${where}. ${lines.join(' ')}`);
 }
 
-// From high ground you judge roughly where the ruins or City you're looking for lie,
-// however far off or hidden: a ? on your map, a way out for the lost. While
-// that survey lasts, a triangle over the horizon points that way too.
-let pointing: string[] = [];
-function reckonRuins() {
-  pointing = [];
-  for (const p of journey.sought) {
-    if (sketch.guess(p.id, player.x, player.y, p.tileX, p.tileY)) {
-      hud.say(`From up here, you reckon roughly where the ${p.id === 'capital' ? 'City lies' : isCity(p.id) ? 'city lies' : 'ruins lie'}, and mark a ? on your map (M).`);
-    }
-    pointing.push(p.id);
-  }
+// From high ground you judge roughly where to go next, the next stop on your
+// directions or the ruins or City they end at, however far off or hidden: a ? on
+// your map, a way out for the lost. Never anything beyond that, so it skips no
+// stops. While that survey lasts, a triangle over the horizon points that way too.
+let pointing: string | null = null;
+function reckonAhead() {
+  const next = journey.ahead;
+  pointing = next?.id ?? null;
+  if (!next || !sketch.guess(next.id, player.x, player.y, next.x, next.y)) return;
+  const what = next.isStop ? `${next.name} lies` : next.id === 'capital' ? 'the City lies' : isCity(next.id) ? 'the city lies' : 'the ruins lie';
+  hud.say(`From up here, you reckon roughly where ${what}, and mark a ? on your map (M).`);
 }
 
-// Triangles pointing down at the horizon towards where you reckon the ruins
-// lie: big when they're near, never smaller than legible.
+// A triangle pointing down at the horizon towards where you reckon the next
+// place lies: big when it's near, never smaller than legible.
 const pointersEl = document.getElementById('pointers')!;
 const POINTER_PX = { min: 14, max: 90, mileScale: 72 }; // height is mileScale / miles, clamped
-const POINTER_EDGE = 16; // px from the screen's edge when the ruins are out of view
+const POINTER_EDGE = 16; // px from the screen's edge when it's out of view
 function updatePointers(surveying: boolean) {
-  if (!surveying) pointing = [];
-  if (pointing.length) pointing = pointing.filter(id => journey.sought.some(p => p.id === id));
-  pointersEl.hidden = !pointing.length;
-  if (!pointing.length) return;
-  while (pointersEl.children.length < pointing.length) pointersEl.append(document.createElement('div'));
-  [...pointersEl.children].forEach((el, i) => {
-    const div = el as HTMLElement;
-    const guess = sketch.guesses.find(g => g.id === pointing[i]);
-    div.hidden = !guess;
-    if (!guess) return;
-    const dx = guess.x - player.x, dy = guess.y - player.y, d = Math.hypot(dx, dy) || 1;
-    const ahead = camera.position.clone().add(new THREE.Vector3(dx / d * 1000, 0, dy / d * 1000));
-    const screen = ahead.clone().project(camera);
-    const miles = d * MILES_PER_TILE;
-    const h = Math.round(THREE.MathUtils.clamp(POINTER_PX.mileScale / miles, POINTER_PX.min, POINTER_PX.max));
-    const w = Math.round(h * 0.4);
-    div.style.borderWidth = `${h}px ${w}px 0`;
-    if (ahead.applyMatrix4(camera.matrixWorldInverse).z < 0 && Math.abs(screen.x) <= 1) {
-      // In view: over the horizon, pointing down at it.
-      div.style.transform = '';
-      div.style.left = `${(screen.x + 1) / 2 * innerWidth - w}px`;
-      div.style.top = `${(1 - screen.y) / 2 * innerHeight - h - 6}px`;
-      return;
-    }
-    // Out of view: at the edge of the screen on the side to turn towards,
-    // level with the horizon, pointing that way.
-    const right = ahead.x >= 0;
-    const level = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(1000)).project(camera);
-    const centreY = THREE.MathUtils.clamp((1 - level.y) / 2 * innerHeight, h, innerHeight - h);
-    const centreX = right ? innerWidth - POINTER_EDGE - h / 2 : POINTER_EDGE + h / 2;
-    div.style.transform = `rotate(${right ? -90 : 90}deg)`;
-    div.style.left = `${centreX - w}px`;
-    div.style.top = `${centreY - h / 2}px`;
-  });
+  if (pointing && (!surveying || pointing !== journey.ahead?.id)) pointing = null;
+  const guess = pointing ? sketch.guesses.find(g => g.id === pointing) : undefined;
+  pointersEl.hidden = !guess;
+  if (!guess) return;
+  const div = (pointersEl.firstElementChild ?? pointersEl.appendChild(document.createElement('div'))) as HTMLElement;
+  const dx = guess.x - player.x, dy = guess.y - player.y, d = Math.hypot(dx, dy) || 1;
+  const ahead = camera.position.clone().add(new THREE.Vector3(dx / d * 1000, 0, dy / d * 1000));
+  const screen = ahead.clone().project(camera);
+  const miles = d * MILES_PER_TILE;
+  const h = Math.round(THREE.MathUtils.clamp(POINTER_PX.mileScale / miles, POINTER_PX.min, POINTER_PX.max));
+  const w = Math.round(h * 0.4);
+  div.style.borderWidth = `${h}px ${w}px 0`;
+  if (ahead.applyMatrix4(camera.matrixWorldInverse).z < 0 && Math.abs(screen.x) <= 1) {
+    // In view: over the horizon, pointing down at it.
+    div.style.transform = '';
+    div.style.left = `${(screen.x + 1) / 2 * innerWidth - w}px`;
+    div.style.top = `${(1 - screen.y) / 2 * innerHeight - h - 6}px`;
+    return;
+  }
+  // Out of view: at the edge of the screen on the side to turn towards,
+  // level with the horizon, pointing that way.
+  const right = ahead.x >= 0;
+  const level = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(1000)).project(camera);
+  const centreY = THREE.MathUtils.clamp((1 - level.y) / 2 * innerHeight, h, innerHeight - h);
+  const centreX = right ? innerWidth - POINTER_EDGE - h / 2 : POINTER_EDGE + h / 2;
+  div.style.transform = `rotate(${right ? -90 : 90}deg)`;
+  div.style.left = `${centreX - w}px`;
+  div.style.top = `${centreY - h / 2}px`;
 }
 
 // The known place you're at, if any, so arriving at one takes your bearings.
@@ -595,6 +604,36 @@ if (/^birds(:|$)/.test(params.get('near') ?? '')) {
       player.x = x; player.y = y;
       if (!params.has('yaw')) yaw = Math.atan2(-(best.x - x), -(best.y - y));
       found = true;
+      break;
+    }
+  }
+}
+if (params.get('near') === 'berries') {
+  // The nearest thicket of berry bushes, from a few metres south of it, facing it.
+  const from = { x: player.x, y: player.y };
+  for (let r = 0, found = false; !found && r < 3000; r += 4) for (let a = 0; !found && a < Math.PI * 2; a += 4 / Math.max(4, r)) {
+    const x = from.x + Math.cos(a) * r, y = from.y + Math.sin(a) * r;
+    if ((debrisAt(terrain, terrain.sample(x, y), x, y, 0).bush ?? 0) < 0.3 * debrisTuning.amount) continue;
+    found = true;
+    player.x = x; player.y = y + num('away', 8) / settings.metresPerTile;
+    if (!params.has('yaw')) yaw = 0;
+  }
+}
+if (params.get('near') === 'water') {
+  // The nearest bank with fish within a cast of it, facing them.
+  const m = settings.metresPerTile, fishy = (x: number, y: number) => holdsFish(terrain, x, y, m, settings.verticalScale), from = { x: player.x, y: player.y };
+  for (let r = 0, found = false; !found && r < 3000; r += 8) for (let a = 0; !found && a < Math.PI * 2; a += 8 / Math.max(8, r)) {
+    const x = from.x + Math.cos(a) * r, y = from.y + Math.sin(a) * r;
+    if (!fishy(x, y)) continue;
+    for (let b = 0; !found && b < Math.PI * 2; b += Math.PI / 8) for (let d = 0; !found && d < 30; d += 0.2) {
+      const dx = Math.cos(b), dy = Math.sin(b);
+      if (terrain.sample(x + dx * d, y + dy * d).wet > -0.02) continue;
+      if (fishy(x + dx * (d - 6 / m), y + dy * (d - 6 / m))) {
+        found = true;
+        player.x = x + dx * d; player.y = y + dy * d;
+        if (!params.has('yaw')) yaw = Math.atan2(dx, dy);
+        if (!params.has('pitch')) pitch = -0.27;
+      }
       break;
     }
   }
@@ -811,7 +850,7 @@ function act(code: string) {
       sketch.survey(x, y);
       if (isLookout(x, y, (a, b) => { const s = terrain.sample(a, b); return Math.max(s.height, s.waterLevel); })) {
         takeBearings('from high ground', null);
-        reckonRuins();
+        reckonAhead();
       }
     }
   }
@@ -905,19 +944,25 @@ async function chooseBuild() {
 const rackUnder = (sx: number, sy: number) => player.fly ? null : racks.pick(reachFor(sx, sy));
 let rackUsedAt = -Infinity;
 
-// Hangs your raw meat on an empty rack, the oldest first, or takes down what's on it.
+// What you'd cook next, if you've anything raw: fish first, as it goes bad sooner.
+const rawFood = () => inventory.has('fish') ? 'fish' : inventory.has('meat') ? 'meat' : null;
+
+// Hangs your raw meat and fish on an empty rack, the oldest first, or takes down what's on it.
 function useRack(rack: Rack) {
   const now = performance.now();
   if (now - rackUsedAt < DOUBLE_CLICK) return;
   if (rackState(rack) === 'empty') {
-    const refusal = inventory.has('meat') ? expedition.hangRefusal(rack) : 'You’ve no raw meat to smoke.';
+    const refusal = rawFood() ? expedition.hangRefusal(rack) : 'You’ve no raw meat to smoke.';
     if (refusal) { hud.say(refusal); return; }
-    expedition.hang(rack, inventory.takeOldest('meat', RACK_HOLDS));
+    const fish = inventory.takeOldest('fish', RACK_HOLDS); // first, as it goes bad sooner
+    expedition.hang(rack, inventory.takeOldest('meat', RACK_HOLDS - fish.length), fish);
   } else {
     if (expedition.action) { hud.say('Your hands are busy.'); return; }
-    const { smoked, raw } = expedition.takeDown(rack);
+    const { smoked, raw, fish } = expedition.takeDown(rack);
     if (smoked) inventory.add('smoked', smoked);
     inventory.putBack('meat', raw);
+    if (fish?.smoked) inventory.add('smokedFish', fish.smoked);
+    if (fish) inventory.putBack('fish', fish.raw);
   }
   rackUsedAt = now;
   sound.barter();
@@ -926,11 +971,12 @@ function useRack(rack: Rack) {
 
 // What clicking a rack does, and how long what's on it has to go.
 function rackLabel(rack: Rack): string {
-  const state = rackState(rack);
-  if (state === 'empty') return 'Hang meat to smoke';
-  if (state === 'done') return 'Take smoked meat';
+  const state = rackState(rack), named = (meat: number, fish: number) => !fish ? 'meat' : meat ? 'meat and fish' : 'fish';
+  if (state === 'empty') return `Hang ${named(inventory.count('meat'), inventory.count('fish'))} to smoke`;
+  const { fish = 0 } = rack, what = named(rack.hung.length - fish, fish);
+  if (state === 'done') return `Take smoked ${what}`;
   const hours = Math.max(1, Math.round((SMOKE_DAYS - rack.days) * 24));
-  return `Take down meat, still raw\nSmoked in about ${hours === 1 ? 'an hour' : `${hours} hours`}`;
+  return `Take down ${what}, still raw\nSmoked in about ${hours === 1 ? 'an hour' : `${hours} hours`}`;
 }
 
 function toggleLantern() {
@@ -1229,7 +1275,7 @@ function raiseCamp() {
   if (isAtCity()) {
     if (campStage) campStage = 'gone';
     camp = new CampInWorld(cityPitch, settings.metresPerTile, pitchGround!.level * settings.verticalScale, landView, solids);
-    camp.camp.showGear(new Set(GIFTS.map(g => g.id).filter(id => inventory.has(id))));
+    camp.camp.showGear(new Set(GIFTS.map(g => g.id).filter(id => inventory.hasHad(id))));
     camp.camp.showMedal(journey.muster === 'arrived');
     scene.add(camp.group);
     return;
@@ -1402,8 +1448,8 @@ function watchHim(dt: number) {
 
 function takeGift({ id, title, lines }: Gear) {
   const gift = GIFTS.find(g => g.id === id);
-  if (!gift || inventory.has(gift.id)) return;
-  inventory.add(gift.id);
+  if (!gift || inventory.hasHad(gift.id)) return; // even once the goods are all gone
+  inventory.add(gift.id, gift.id === 'goods' ? GOODS : 1);
   camp?.camp.handOver(id);
   tell(title, lines);
   persist();
@@ -1628,14 +1674,14 @@ function comeAshore() {
   persist();
 }
 
-// Struck by a bear (herds.ts): it throws you back across the ground, if
+// Struck by a bear or moose (herds.ts): it throws you back across the ground, if
 // there's room, and you lie there while it stands over you, till your eyes
 // close. You come round where you fell, badly hurt (expedition.maul), and it's
 // gone. It never kills you outright.
 const THROWN = { speed: 10, slowing: 3.5, seconds: 0.7 }; // m/s, how fast that falls away, and how long till you're down
 const LIE_THERE = 1.8; // seconds you see it over you before your eyes close
 let knocked: {
-  t: number; bear: Herd;
+  t: number; by: Herd;
   throw: { x: number; y: number }; // m/s
   yaw: number; face: number;      // which way you looked as it struck, and which way you end up looking: at it
   spin: number;                   // which way you tumble, 1 or -1
@@ -1650,19 +1696,20 @@ herds.strike = (herd, a) => {
   crouching = false;
   velocity.x = velocity.y = 0;
   knocked = {
-    t: 0, bear: herd, throw: { x: dx / d * THROWN.speed, y: dz / d * THROWN.speed },
+    t: 0, by: herd, throw: { x: dx / d * THROWN.speed, y: dz / d * THROWN.speed },
     yaw, face: Math.atan2(dx, dz), spin: Math.random() < 0.5 ? 1 : -1, out: false, dark: 0,
   };
   hurt = 1;
-  sound.mauled();
+  sound.mauled(!!herd.kind.bear);
   return true;
 };
 
-// Bears smell meat on you, from further off the more you carry, but not by a
+// Bears smell meat and fish on you, from further off the more you carry, but not by a
 // burning fire. One that eats a carcass leaves only its bones.
 const SMELT = { least: 40, each: 12, most: 350, fire: FIRE_GUARDS }; // metres: of any meat, more for each piece, at most; and a fire's reach
 herds.scents = () => {
-  const m = settings.metresPerTile, pieces = inventory.count('meat') + (inventory.count('cooked') + inventory.count('smoked')) * 0.5;
+  const m = settings.metresPerTile, count = (...items: Item[]) => items.reduce((n, i) => n + inventory.count(i), 0);
+  const pieces = count('meat', 'fish') + count('cooked', 'smoked', 'cookedFish', 'smokedFish') * 0.5;
   const byFire = expedition.fires.some(f => f.litDays !== null && Math.hypot(f.x - player.x, f.y - player.y) * m < SMELT.fire);
   if (!pieces || byFire || player.fly) return [];
   return [{ x: player.x * m, z: player.y * m, reach: Math.min(SMELT.most, SMELT.least + SMELT.each * pieces) }];
@@ -1676,9 +1723,18 @@ herds.larders = () => {
     ...expedition.racks.filter(r => r.hung.length).map(r => ({ at: r, reach: smeltFrom(r) })),
     ...expedition.traps.filter(t => t.state === 'caught').map(t => ({ at: t, reach: TRAP_SMELT })),
   ];
-  return meat.map(({ at, reach }) => ({ x: at.x * m, z: at.y * m, reach, key: at, guarded: expedition.isGuarded(at, m) }));
+  return [
+    ...meat.map(({ at, reach }) => ({ x: at.x * m, z: at.y * m, reach, key: at, guarded: expedition.isGuarded(at, m) })),
+    // And the bushes with berries on them, of those near enough you to be there (debris.ts).
+    ...[...debris.fruiting.values()].map(bush => ({ x: bush.x, z: bush.z, reach: BERRY_SMELL, key: bush, berries: true, guarded: expedition.isGuarded({ x: bush.x / m, y: bush.z / m }, m) })),
+  ];
 };
-herds.raided = ({ key }) => { if ('hung' in key) expedition.raid(key as Rack); else expedition.raidTrap(key as Trap); persist(); };
+herds.raided = ({ key }) => {
+  if ('sprigs' in key) debris.strip(key as FruitingBush).forEach(sprig => expedition.pick(sprig));
+  else if ('hung' in key) expedition.raid(key as Rack);
+  else expedition.raidTrap(key as Trap);
+  persist();
+};
 const BEAR_STRAYS = 150; // metres from its home, as in herds.ts
 expedition.bearsAbout = ({ x, y }, reach) => settings.animals && bearLives(terrain, seed, x, y, settings.metresPerTile, reach + BEAR_STRAYS);
 
@@ -1740,19 +1796,19 @@ function wokenByBear() {
   hud.say('Something heavy is moving about the camp.');
 }
 
-// Out cold: time passes, the bear goes, and you come round lying where you fell.
+// Out cold: time passes, the animal goes, and you come round lying where you fell.
 function comeRoundMauled() {
   if (!knocked) return;
   const m = settings.metresPerTile;
   expedition.maul();
-  herds.sendOff(knocked.bear, player.x * m, player.y * m, m, 260);
+  herds.sendOff(knocked.by, player.x * m, player.y * m, m, 260);
   yaw = knocked.face; pitch = 0;
   bed = { eye: new THREE.Vector3(player.x * m, herds.surface!(player.x * m, player.y * m) + LYING.eye, player.y * m), yaw }; // maybe out on the ice
   repose.comeRound();
   persist();
 }
 
-// While you're knocked flying and lying there: you fall, tumbling, and end up looking at the bear.
+// While you're knocked flying and lying there: you fall, tumbling, and end up looking at what struck you.
 function tumble() {
   if (!knocked || knocked.out) return;
   const fall = THREE.MathUtils.smoothstep(knocked.t, 0, THROWN.seconds);
@@ -1812,7 +1868,7 @@ function thaw(left: Canoe[], you: boolean) {
 // open on it, or so much changed at once is a jolt.
 let overnight: (() => [title: string, lines: string[]]) | null = null;
 
-// At each dawn, meat past its time is gone from your pack (spoilage.ts), and you're told once you're awake.
+// At each dawn, food past its time is gone from your pack (spoilage.ts), and you're told once you're awake.
 let dawns = dawnsBy(expedition.stats.daysTraveled), wentBad: string | null = null;
 function spoilMeat() {
   const now = dawnsBy(expedition.stats.daysTraveled);
@@ -1848,8 +1904,9 @@ function settle(dt: number) {
     if (knocked.out) knocked.dark += dt;
     else if (repose.lids === 1) { comeRoundMauled(); knocked.out = true; }
     if (knocked.dark > OUT_COLD) {
+      const did = knocked.by.kind.bear ? 'bear mauled' : 'moose trampled';
       knocked = null;
-      hud.say('The bear mauled you and left you lying. You come round some while later, badly hurt.');
+      hud.say(`The ${did} you and left you lying. You come round some while later, badly hurt.`);
     }
   }
   // Asleep, you never see the leaves turn or fall, the snow settle or melt, or the lakes freeze or thaw.
@@ -1859,7 +1916,7 @@ function settle(dt: number) {
     const canoesOnIce = expedition.canoes.filter(c => expedition.isIce(c.x, c.y));
     const { snow, foliage, stats: { daysTraveled } } = expedition;
     const leaves = foliage.settle(daysTraveled), snowed = snow.settle(daysTraveled);
-    if (leaves || snowed) showSeason();
+    if (leaves || snowed) showSeason(); else ripen();
     if (leaves) overnight = () => foliage.leaves === 'turned' ? ['Fall', ['While you slept, fall came to the land. The leaves have turned red and gold.']]
       : foliage.leaves === 'green' ? ['Spring', [SPRING]]
       : [isWinter(daysTraveled) ? 'Winter' : 'Fall', [foliage.stormed ? 'While you slept, the storm stripped the trees. Their leaves lie thick on the ground.' : 'While you slept, the last of the leaves came down.']];
@@ -1877,11 +1934,11 @@ function settle(dt: number) {
   spoilMeat();
   if (!isRoused && !resting && !dead && repose.lids < 1) rouse(!!(overnight || wentBad));
   if ((overnight || wentBad) && !resting && !dead && repose.lids < 1) {
-    const [title, lines] = overnight?.() ?? ['Spoiled meat', []];
+    const [title, lines] = overnight?.() ?? ['Spoiled food', []];
     tell(title, wentBad ? [...lines, wentBad] : lines);
     overnight = wentBad = null;
   }
-  // Knocked down, you see the bear over you a moment before your eyes close.
+  // Knocked down, you see the animal over you a moment before your eyes close.
   const closing = resting && !(knocked && !knocked.out && knocked.t < THROWN.seconds + LIE_THERE);
   repose.update(dt, closing, held('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown') > 0);
   repose.drowse(dt, expedition.stats.energy, !resting && !swept && !dead && !player.fly && repose.lids === 0);
@@ -2014,8 +2071,8 @@ function stayTheNight() {
 }
 
 // G, looking at a village's chief or a homestead's elder: you give them
-// something you can spare, which wins their people's regard, the more for the
-// first in each place, and half as much in a homestead. Until you have, a chief
+// something you can spare, trade goods if you have any, which wins their
+// people's regard, twice as much for those, the more for the first in each place, and half as much in a homestead. Until you have, a chief
 // won't speak to you.
 function giveGift() {
   const person = villagerUnder(innerWidth / 2, innerHeight / 2);
@@ -2029,7 +2086,7 @@ function giveGift() {
   const before = relations.gifts(site.id), shunned = relations.regard(village.nation) < SHUNNED;
   for (const { item, count } of give) inventory.take(item, count);
   relations.gave(site.id);
-  relations.changeRegard(village.nation, giftRegard(before, who.role === 'elder'));
+  relations.changeRegard(village.nation, giftRegard(before, who.role === 'elder', give.some(p => p.item === 'goods')));
   const giver = { nation: village.nation, woman: !!who.woman, fluency: relations.fluency(village.nation) };
   const said = presented(giver, give, before, shunned, Math.random);
   if (who.role === 'elder' && !shunned && tellsTheWay(true, relations.regard(village.nation))) said.lines.push(...wayFrom(site, giver).lines);
@@ -2107,16 +2164,16 @@ const FRYING_EARSHOT = 12;    // metres
 let steakTakenAt = -Infinity, laid = { place: -1, at: -Infinity };
 const steakUnder = (sx: number, sy: number) => player.fly ? null : fires.pickSteak(reachFor(sx, sy));
 const stoneUnder = (sx: number, sy: number) => player.fly ? null : fires.pickStone(reachFor(sx, sy));
-const cookRefusal = (fire: Campfire) => inventory.has('meat') ? expedition.cookRefusal(fire) : 'You’ve no raw meat to cook.';
+const cookRefusal = (fire: Campfire) => rawFood() ? expedition.cookRefusal(fire) : 'You’ve no raw meat to cook.';
 
-// Lays a steak on the flat stone by a fire, where you clicked it.
+// Lays a steak, or a fish, on the flat stone by a fire, where you clicked it.
 function cook({ fire, place }: NonNullable<ReturnType<typeof stoneUnder>>) {
   const now = performance.now();
   if (now - steakTakenAt < DOUBLE_CLICK || (place === laid.place && now - laid.at < DOUBLE_CLICK)) return;
-  const refusal = cookRefusal(fire);
-  if (refusal) { hud.say(refusal); return; }
+  const refusal = cookRefusal(fire), raw = rawFood();
+  if (refusal || !raw) { if (refusal) hud.say(refusal); return; }
   laid = { place, at: now };
-  expedition.cook(fire, place, inventory.takeOldest('meat', 1)[0]);
+  expedition.cook(fire, place, inventory.takeOldest(raw, 1)[0], raw === 'fish');
   sound.sear();
   persist();
 }
@@ -2126,36 +2183,165 @@ function takeSteak({ fire, steak }: NonNullable<ReturnType<typeof steakUnder>>) 
   const done = expedition.takeSteak(fire, steak);
   if (done === null || done === 'raw') return;
   steakTakenAt = performance.now();
-  if (done === 'cooked') inventory.add('cooked');
+  if (done === 'cooked') inventory.add(steak.fish ? 'cookedFish' : 'cooked');
   persist();
 }
 
-expedition.onStoneCleared = ({ raw, cooked }) => {
+expedition.onStoneCleared = ({ raw, cooked, fish }) => {
   inventory.putBack('meat', raw);
   if (cooked) inventory.add('cooked', cooked);
+  inventory.putBack('fish', fish.raw);
+  if (fish.cooked) inventory.add('cookedFish', fish.cooked);
   persist();
 };
 
-// --- Mushrooms ---
-// The brown caps under the pointer (screen position), if in reach. They have no label, which would be a distraction in the woods.
-const capsUnder = (sx: number, sy: number) => player.fly || seated ? null : debris.patchUnder(reachFor(sx, sy).ray, REACH);
-function pickCaps(patch: Patch) {
+// --- Fishing (fishing.ts) ---
+const fishingLine = new FishingLine(), landedFish = new LandedFish();
+scene.add(fishingLine.group, landedFish.group);
+let cast: Cast | null = null; // while your line's out
+let castAt = { x: 0, z: 0 };  // metres
+let landedAt = -Infinity;     // when you last caught one, or picked one up: a second click then mustn't cast again
+
+// The water under the pointer (screen position) where you could cast, if in
+// reach, and if there's nothing else to click there. A lake or stop you haven't
+// discovered or marked yet comes first.
+function castUnder(sx: number, sy: number) {
+  if (player.fly || seated || bed || briefing || !inventory.has('fishing') || expedition.hasCanoe || expedition.action) return null;
+  const { origin, direction } = reachFor(sx, sy).ray, m = settings.metresPerTile;
+  const hit = castToGround(origin, direction, CAST_REACH, waterOrGround);
+  if (!hit || !holdsFish(terrain, hit.x / m, hit.z / m, m, settings.verticalScale) || expedition.isIce(hit.x / m, hit.z / m)) return null;
+  if (solids.strike(origin, direction, hit.distance) !== null) return null;
+  if (inscriptionUnder(sx, sy) || carcassUnder(sx, sy) || patchUnder(sx, sy)) return null;
+  const stop = stopUnder(sx, sy);
+  if (stop && !journey.seenStops.some(s => s.id === stop.id && s.marked)) return null;
+  return findUnder(sx, sy) ? null : hit;
+}
+
+function castLine(at: NonNullable<ReturnType<typeof castUnder>>) {
+  if (performance.now() - landedAt < DOUBLE_CLICK) return;
+  const refusal = rifle.out ? 'Put the rifle away first (1).' : expedition.startFishing(player.x, player.y);
+  if (refusal) { hud.say(refusal); return; }
+  cast = new Cast();
+  castAt = { x: at.x, z: at.z };
+  fishingLine.cast(at.x, at.y, at.z);
+}
+
+// Your eyes follow a fish to where it drops, as the bank's mostly beside or
+// behind you, unless you look away yourself (`look`): at, for how many seconds
+// more, and how far you've moved the mouse since, in radians.
+let following: { at: THREE.Vector3; left: number; fought: number } | null = null;
+function followFish(dt: number) {
+  if (!following) return;
+  const to = following.at.clone().sub(camera.position), off = Math.atan2(-to.x, -to.z) - yaw, k = 1 - Math.exp(-dt * 4.5);
+  yaw += Math.atan2(Math.sin(off), Math.cos(off)) * k;
+  pitch += (Math.atan2(to.y, Math.hypot(to.x, to.z)) - pitch) * k;
+  if ((following.left -= dt) <= 0 || isHelpless()) following = null;
+}
+
+// The height of dry footing at a spot in metres, for a fish to lie on, and
+// whether that's stonework or planks. Null if it's water, or there's something in the way.
+function bankAt(x: number, z: number): { height: number; built: boolean } | null {
+  const m = settings.metresPerTile, floor = solids.floorAt(x, z, player.feet), s = terrain.sample(x / m, z / m), water = s.waterLevel * settings.verticalScale;
+  if (solids.blocked(x, z, player.feet, 0.2) || (settings.trees && trees.blocks(x / m, z / m, 0.2, m))) return null;
+  const ground = drawnAt(x, z) + raisedAt(x / m, z / m), built = floor !== null && floor > ground;
+  const height = built ? floor : ground;
+  if (Math.abs(height - player.feet) > 1.5) return null;
+  return (built || s.wet <= 0) && (height > water + 0.08 || s.wet < -3) ? { height, built } : null; // clear of the ripples
+}
+
+// Where a fish you've just caught drops, or null if there's only water round you.
+function landFish(): Landed | null {
+  const m = settings.metresPerTile, metres = (p: { x: number; y: number }) => ({ x: p.x * m, z: p.y * m });
+  // With room for all of it, if there is any.
+  const clear = (x: number, z: number) => [[0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35]].every(([dx, dz]) => bankAt(x + dx, z + dz));
+  const find = (roomy: boolean) => landingSpot(metres(player), -Math.sin(yaw), -Math.cos(yaw), (x, z) => (!roomy || clear(x, z) ? bankAt(x, z)?.height : null) ?? null, expedition.landed.map(metres));
+  const spot = find(true) ?? find(false);
+  if (!spot) return null;
+  const { built } = bankAt(spot.x, spot.z)!, raised = raisedAt(spot.x / m, spot.z / m) > 0;
+  const fish: Landed = {
+    x: spot.x / m, y: spot.z / m, got: expedition.stats.daysTraveled,
+    heading: Math.atan2(spot.z - player.y * m, player.x * m - spot.x) + (Math.random() - 0.5) * 0.8, // across your view, its silver belly to you
+    ...(built || raised) && { top: spot.top },
+  };
+  following = { at: new THREE.Vector3(spot.x, spot.top, spot.z), left: 1.6, fought: 0 };
+  expedition.landed.push(fish);
+  landedFish.swing(fish);
+  fishingLine.reel(true, new THREE.Vector3(spot.x, spot.top, spot.z));
+  return fish;
+}
+
+// You click with the line out: lands the fish, frightens it off, or pulls in the line.
+function strikeLine() {
+  const struck = cast?.strike();
+  if (struck === 'early') { fishingLine.ripple(); sound.plop(0, 0.5); return; }
+  if (struck === 'caught') {
+    if (!landFish()) inventory.add('fish'); // nowhere to put it down
+    landedAt = performance.now();
+    sound.stroke();
+  }
+  fishingLine.reel(struck === 'caught'); // unless it's already on its way in
+  expedition.cancelAction();
+  cast = null;
+  persist();
+}
+
+function tendLine(dt: number) {
+  if (cast && !expedition.isFishing) { cast = null; fishingLine.reel(false); } // you walked off, or something stopped you
+  if (cast && dt) {
+    const { weather } = expedition.conditions(player.x, player.y);
+    const rate = biteRate({ hour: expedition.hour, weather: weather.type, winter: isWinter(expedition.stats.daysTraveled), rising: wildlife.hasRisen(castAt.x, castAt.z) });
+    const event = cast.update(dt, dt * FISH_PACE * 24 / SECONDS_PER_DAY, rate);
+    if (event === 'landed') { fishingLine.ripple(); sound.plop(0, 0.6); }
+    if (event === 'twitch') { fishingLine.twitch(); sound.plop(0, 0.25); }
+    if (event === 'under') { fishingLine.ripple(); sound.plop(0, 1); }
+  }
+  followFish(dt);
+  fishingLine.update(dt, clock, cast, camera);
+  // Those left lying till they've gone bad are gone too, but never while you're looking.
+  const m = settings.metresPerTile, off = (f: Landed) => Math.hypot(f.x - player.x, f.y - player.y) * m;
+  if (expedition.landed.some(f => isBad('fish', f.got, expedition.stats.daysTraveled) && (repose.lids === 1 || off(f) > FISH_SEEN))) {
+    expedition.landed = expedition.landed.filter(f => !isBad('fish', f.got, expedition.stats.daysTraveled));
+    persist();
+  }
+  const slap = landedFish.update(dt, expedition.landed, m, drawnAt, player.x * m, player.y * m);
+  if (slap) sound.slap(0, 0, 0.35 * slap);
+}
+const FISH_SEEN = 60; // metres
+
+// The fish on the bank under the pointer (screen position), if in reach.
+const fishUnder = (sx: number, sy: number) => player.fly || seated || bed ? null : landedFish.pick(reachFor(sx, sy));
+function pickUpFish(fish: Landed) {
+  if (!expedition.takeLanded(fish)) return;
+  inventory.putBack('fish', [fish.got]);
+  landedAt = performance.now();
+  sound.barter();
+  persist();
+}
+
+// --- Mushrooms and berries ---
+// The brown caps, or bush with berries on it, under the pointer (screen position), if in reach. They have no label, which would be a distraction in the woods.
+const patchUnder = (sx: number, sy: number) => player.fly || seated ? null : debris.patchUnder(reachFor(sx, sy).ray, REACH);
+function pickPatch(patch: Patch) {
+  if (isBerries(patch)) inventory.add('berries', BERRIES_ON_SPRIG);
+  else inventory.add('caps', CAPS_IN_PATCH);
   expedition.pick(debris.pick(patch));
-  inventory.add('caps', CAPS_IN_PATCH);
   sound.pluck();
   persist();
 }
 
-// Eats a cooked steak from your pack, or failing that smoked meat, which keeps
-// longer, or failing that as many mushrooms as make a meal, on the move if you like.
+// Eats something from your pack, on the move if you like: the first you have of
+// these, those that go bad soonest coming first, and mushrooms, which never do,
+// last. Of mushrooms and berries you eat as many as make a meal.
+const FOODS = [['cookedFish', FISH_HOURS], ['berries', BERRY_HOURS], ['cooked', STEAK_HOURS], ['smokedFish', FISH_HOURS], ['smoked', STEAK_HOURS], ['caps', CAP_HOURS]] as const;
 function eat() {
   if (player.fly) return;
-  const steak = inventory.has('cooked') ? 'cooked' : inventory.has('smoked') ? 'smoked' : null;
-  const refusal = expedition.eatRefusal() ?? (steak || inventory.has('caps') ? null
-    : inventory.has('meat') ? 'Your meat is raw. Cook it on the stone by a campfire first.' : 'You’ve nothing to eat.');
-  if (refusal) { hud.say(refusal); return; }
-  if (steak) { inventory.take(steak); expedition.eat(); }
-  else inventory.take('caps', expedition.eatCaps(inventory.count('caps')));
+  const food = FOODS.find(([item]) => inventory.has(item)), raw = rawFood();
+  const refusal = expedition.eatRefusal() ?? (food ? null
+    : raw ? `Your ${raw} is raw. Cook it on the stone by a campfire first.` : 'You’ve nothing to eat.');
+  if (refusal || !food) { if (refusal) hud.say(refusal); return; }
+  const [item, hours] = food;
+  if (item === 'berries' || item === 'caps') inventory.take(item, expedition.eatSnacks(inventory.count(item), hours));
+  else { inventory.take(item); expedition.eat(hours); }
   sound.eat();
   persist();
 }
@@ -2505,9 +2691,29 @@ function surveyVillages() {
   }
 }
 
-// Drops a pin where the crosshair points and asks for its name.
+// What the crosshair falls on first, in metres: a landmark, ruins, the City, anything else that's built, or the
+// ground. By what you'd bump into, and by what's drawn where that's only roughly the same.
+const ON_FACE = 1; // metres this side of a wall that a pin stands, so its column isn't half sunk in it
+function markUnder(): { x: number; z: number } | null {
+  const ray = crosshairRay(), { origin, direction } = ray.ray;
+  const struck = solids.strike(origin, direction, ray.far);
+  ray.far = struck ?? ray.far;
+  const drawn = ray.intersectObjects([...ruins.outlines, landmarkModels.group, roadCrossings.group, ...cities.filter(c => c.isBuilt).map(c => c.group)], true)[0];
+  const distance = drawn?.distance ?? struck;
+  return distance === null ? groundUnder() : ray.ray.at(Math.max(0, distance - ON_FACE), new THREE.Vector3());
+}
+
+// The pin the crosshair is on, if any, unless a landmark or a wall hides it.
+function pinInGlass(): string | null {
+  const id = pinAt(innerWidth / 2, innerHeight / 2), pin = id && journey.find(id);
+  if (!pin) return null;
+  const mark = markUnder(), m = settings.metresPerTile, off = (x: number, z: number) => Math.hypot(x - camera.position.x, z - camera.position.z);
+  return !mark || off(pin.tileX * m, pin.tileY * m) <= off(mark.x, mark.z) + ON_FACE ? id : null;
+}
+
+// Drops a pin where the crosshair points.
 async function dropPin() {
-  const hit = groundUnder();
+  const hit = markUnder();
   if (!hit) { hud.say('That’s too far away to make out.'); return; }
   const x = hit.x / settings.metresPerTile, y = hit.z / settings.metresPerTile;
   journey.addLandmark(x, y, '', expedition.stats.daysTraveled); // pins go by colour, unnamed
@@ -2644,8 +2850,9 @@ const TURN_SPEED = 1.9;                       // radians per second, arrow keys
 function look(e: MouseEvent, sensitivity: number) {
   if (isHelpless() || isHeld()) return;
   sensitivity *= camera.fov / settings.fov; // steadier through the spyglass
+  if (following && (following.fought += Math.hypot(e.movementX, e.movementY) * sensitivity) > 0.2) following = null;
   yaw  -= e.movementX * sensitivity;
-  pitch = THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
+  pitch =THREE.MathUtils.clamp(pitch - e.movementY * sensitivity, -1.55, 1.55);
 }
 let freeMouse = !view.requestPointerLock || matchMedia('(pointer: coarse)').matches; // dragging, by choice or for want of a mouse
 let freedAt = -Infinity; // when Esc last took the mouse back
@@ -2697,6 +2904,7 @@ document.addEventListener('pointerlockchange', () => {
 
 // Whether a click at a screen point would do something.
 const isClickable = (x: number, y: number) => {
+  if (cast) return true; // it's for your line, wherever it is
   if (campThingUnder(x, y)) return true;
   if (pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)) return true;
   const steak = steakUnder(x, y);
@@ -2704,31 +2912,33 @@ const isClickable = (x: number, y: number) => {
   const stone = stoneUnder(x, y);
   if (stone) return cookRefusal(stone.fire) === null;
   const rack = rackUnder(x, y);
-  if (rack) return rack.hung.length > 0 || inventory.has('meat');
-  if (trapUnder(x, y)) return true;
-  return inscriptionUnder(x, y) !== null || wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || capsUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null;
+  if (rack) return rack.hung.length > 0 || !!rawFood();
+  if (trapUnder(x, y) || fishUnder(x, y)) return true;
+  return inscriptionUnder(x, y) !== null || wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || patchUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null || castUnder(x, y) !== null;
 };
 
 // What to say of what's under the screen position, in the order a click looks
 // for them: what a click would do to things in camp, or what something on a
 // trader's blanket is and costs. Null if it's something else.
 function labelAt(x: number, y: number): string | null {
+  if (cast) return 'Pull in your line';
   const inTent = campThingUnder(x, y);
   if (inTent) return (inTent.gear ?? inTent.thing)?.label ?? null;
   if (pinAt(x, y) !== null || (!player.fly && ruinThingAt(x, y) !== null)) return null;
   const steak = steakUnder(x, y);
-  if (steak) return doneness(steak.steak) === 'burnt' ? 'Throw away steak' : 'Take steak';
-  if (stoneUnder(x, y)) return 'Cook steak';
+  if (steak) return `${doneness(steak.steak) === 'burnt' ? 'Throw away' : 'Take'} ${steak.steak.fish ? 'fish' : 'steak'}`;
+  if (stoneUnder(x, y)) return rawFood() === 'fish' ? 'Cook fish' : 'Cook steak';
   const rack = rackUnder(x, y);
   if (rack) return rackLabel(rack);
   if (trapUnder(x, y)) return 'Take up trap';
+  if (fishUnder(x, y)) return 'Take fish';
   const ware = wareUnder(x, y);
   if (ware) return wareLabel(ware);
   if (villagerUnder(x, y)) return null;
   const fire = fireAt(x, y), own = expedition.camp?.fire;
   if (fire) return own && own.x === fire.x && own.y === fire.y ? 'Douse fire and pack up camp' : 'Douse fire';
   const thing = campUnder(x, y);
-  if (!thing) return null;
+  if (!thing) return castUnder(x, y) ? 'Cast your line' : null;
   if (thing.what === 'seat') return 'Sit and work';
   return thing.what === 'pack' || expedition.campFireOut() ? 'Pack up camp' : 'Sleep';
 }
@@ -2750,10 +2960,12 @@ function updateReticle(now: number) {
   if (label) reticleLabel.textContent = label;
 }
 
-// Whether a click there is the second one a message asked for: to delete a pin, or take a trader's offer.
+// Whether a click there is the second one a message asked for: to delete a pin, or take a trader's offer. Or it's for your line, which won't wait.
 function isAnswer(sx: number, sy: number): boolean {
   const now = performance.now();
-  if (isSurveying() || isHelpless()) return false;
+  if (isHelpless()) return false;
+  if (isSurveying()) return !!doomedPin.id && now < doomedPin.until && pinInGlass() === doomedPin.id;
+  if (cast) return true;
   if (doomedPin.id && now < doomedPin.until && pinAt(sx, sy) === doomedPin.id) return true;
   return !!asked && now - asked.at < OFFER_STANDS && wareUnder(sx, sy)?.ware === asked.ware;
 }
@@ -2776,15 +2988,16 @@ view.addEventListener('pointerup', e => {
   view.classList.remove('dragging');
   if (capturing || spent) { capturing = spent = false; return; }
   const locked = isCaptured();
-  // A click rather than a drag.
-  const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 5;
+  // A click rather than a drag, though a hasty one for your line may slip further.
+  const still = locked || Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < (cast ? 25 : 5);
   if (!still || e.button !== 0 || isPaused()) return;
   const sx = locked ? innerWidth / 2 : e.clientX, sy = locked ? innerHeight / 2 : e.clientY;
   // With a message up, a click only fades it out, unless you're being briefed, shooting, or it asked for the click.
   if (!briefing && !rifle.isAiming && !isAnswer(sx, sy) && hud.dismissNotice()) { sound.hush(); return; } // the Commodore stops with his words
   if (isHelpless() || isHeld()) return;
   if (rifle.isAiming) { fireRifle(); return; } // looking by dragging, only a click that didn't drag
-  if (isSurveying()) { void dropPin(); return; } // where the crosshair points, wherever the click was
+  if (isSurveying()) { const pin = pinInGlass(); if (pin) editPin(pin); else void dropPin(); return; } // where the crosshair points, wherever the click was
+  if (cast) { strikeLine(); return; } // wherever the click was
   if (clickCamp(sx, sy)) return;
   const id = pinAt(sx, sy);
   if (id) { editPin(id); return; }
@@ -2800,6 +3013,8 @@ view.addEventListener('pointerup', e => {
     if (rack) { useRack(rack); return; }
     const trap = trapUnder(sx, sy);
     if (trap) { takeUpTrap(trap); return; }
+    const fish = fishUnder(sx, sy);
+    if (fish) { pickUpFish(fish); return; }
     // What's on the blanket, before the trader sitting behind it.
     const ware = wareUnder(sx, sy);
     if (ware) { barter(ware); return; }
@@ -2812,8 +3027,10 @@ view.addEventListener('pointerup', e => {
     const inscription = fire ? null : inscriptionUnder(sx, sy);
     if (inscription === MESSAGE) { readMessage(); return; }
     if (inscription) { tell(inscription.title, inscription.lines); return; }
-    const carcass = fire ? null : carcassUnder(sx, sy), caps = fire || carcass ? null : capsUnder(sx, sy);
-    if (caps) { pickCaps(caps); return; }
+    const carcass = fire ? null : carcassUnder(sx, sy), patch = fire || carcass ? null : patchUnder(sx, sy);
+    if (patch) { pickPatch(patch); return; }
+    const water = fire ? null : castUnder(sx, sy);
+    if (water) { castLine(water); return; }
     const stop = fire || carcass ? null : stopUnder(sx, sy), find = fire || carcass || stop ? null : findUnder(sx, sy);
     if (fire && !again && expedition.douse(fire)) { sound.douse(); persist(); }
     if (carcass) harvest(carcass);
@@ -2845,7 +3062,7 @@ document.addEventListener('pointermove', e => {
 
 // --- Tuning panel ---
 const gui = new GUI({ title: 'Tuning' }).close();
-const rescale = () => { applyScale(); ruins.clear(); buildRuins(); for (const c of cities) { c.clear(); scene.remove(c.group); } cities = cityGrounds.map(raiseCity); landmarkModels.clear(); settlementModels.clear(); raiseCamp(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); racks.clear(); trapModels.clear(); trapped.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); remains.clear(); bearSigns.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); fallingLeaves.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
+const rescale = () => { applyScale(); ruins.clear(); buildRuins(); for (const c of cities) { c.clear(); scene.remove(c.group); } cities = cityGrounds.map(raiseCity); landmarkModels.clear(); settlementModels.clear(); raiseCamp(); crossings.clear(); roadModels.clear(); roadCrossings.clear(); pins.clear(); canoes.clear(); racks.clear(); trapModels.clear(); trapped.clear(); footprints.clear(); trees.clear(); debris.clear(); grass.clear(); herds.clear(); remains.clear(); bearSigns.clear(); herdSound.clear(); flocks.clear(); wildlife.clear(); fishingLine.clear(); landedFish.clear(); fallingLeaves.clear(); player.eye = Math.max(player.eye, floorHeight(player.x, player.y).eye); };
 holdToFly(gui.add({ fly: () => {} }, 'fly').name('Hold to fly to next waypoint (J)').domElement);
 gui.add(settings, 'metresPerTile', 2, 12, 0.5).name('metres per tile').onFinishChange(rescale);
 gui.add(settings, 'verticalScale', 0.25, 3, 0.05).name('vertical scale').onFinishChange(rescale);
@@ -3230,10 +3447,13 @@ function die() {
   hud.showDeath(loadFirstPerson(seed) ? () => location.reload() : null, restart);
 }
 
+// Where you are and how fast it draws: on the pause screen only with perf, but
+// scripts/fp-screenshot.mjs reads it, hidden or not, in games begun with run.
 const debug = document.getElementById('debug')!;
+debug.hidden = !params.has('perf');
 let fps = 60;
 function updateDebug() {
-  if (overlay.hidden && !autorun) return;
+  if (!autorun && (debug.hidden || overlay.hidden)) return;
   const s = terrain.sample(player.x, player.y);
   debug.textContent =
     `${terrain.biomeOf(s)} · ${Math.round(s.height * settings.verticalScale)} m · tile ${Math.floor(player.x)}, ${Math.floor(player.y)}\n` +
@@ -3475,6 +3695,7 @@ function tick(now: number) {
   }
   if (toTraps) layTraps();
   tendTraps();
+  tendLine(dt);
   racks.update(expedition.racks, settings.metresPerTile, drawnAt, clock, env.daylight, expedition.stats.daysTraveled);
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());

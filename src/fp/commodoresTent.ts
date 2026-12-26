@@ -119,7 +119,7 @@ export const GEAR: Gear[] = [
 export const GIFTS: (Gear & { id: 'fishing' | 'goods' })[] = [
   {
     id: 'fishing', label: 'Take the fishing line and hooks', title: 'Fishing line and hooks', box: [0.62, TOP + 0.05, 0.1, 0.44, 0.16, 0.4], keys: [],
-    lines: ['Waxed line on a wooden winder, and a few steel hooks stuck in a cork.'],
+    lines: ['By a lake or a slow river, click the water near you to cast. When the cork goes right under, click again to land the fish on the bank, and then click the fish to pick it up. A click before anything bites pulls the line in, as walking off does.', 'They bite best at dawn and dusk, and where you see them rising. A raw fish won’t keep more than a day.'],
     draw(b) {
       b.posed([0.55, TOP, 0.1], [0, 0.3, 0], () => {
         b.box(0, 0, 0, 0.09, 0.022, 0.26, WOOD, false);
@@ -132,7 +132,7 @@ export const GIFTS: (Gear & { id: 'fishing' | 'goods' })[] = [
   },
   {
     id: 'goods', label: 'Take the trade goods', title: 'Trade goods', box: [1.28, TOP + 0.09, 0.15, 0.6, 0.24, 0.5], keys: [],
-    lines: ['Beads, a mirror and cloth, for the people of the country.'],
+    lines: ['Beads, mirrors and cloth, for the people of the country. There won’t be any more.', 'Face a chief or a homestead’s elder and press G to give them a piece. Traders will take them too, for whatever else you’re short of.'],
     draw(b) {
       [CRIMSON, '#2d4c70', '#c98a2e'].forEach((hex, i) => b.box(1.38, TOP + i * 0.05, 0.16, 0.3 - i * 0.02, 0.048, 0.24, hex, false)); // folded cloth
       b.limb([[1.14, TOP + 0.008, 0.18], [1.12, TOP + 0.008, 0.1]], [0.009, 0.011], GOLD, 6); // a hand mirror, face up

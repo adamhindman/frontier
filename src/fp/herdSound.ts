@@ -7,7 +7,7 @@
 // themselves away, each from where it is: whimpers to each other while they
 // spread round you, then footfalls in the grass, growls and snarls, more often
 // the closer they are, and a louder snarl as one rushes in. A bear warning you huffs
-// and pops its jaws, over and over, and roars as it charges. Sounds only: herds.ts
+// and pops its jaws, over and over, and roars as it charges; a moose grunts, and bellows. Sounds only: herds.ts
 // decides what they do.
 
 import { isNight, type Animal, type Herd, type Herds } from './herds';
@@ -21,7 +21,7 @@ interface Voice {
   every: number;       // seconds between calls from a grazing herd, on average
   silent?: boolean;    // no footfalls
   near?: number;       // metres it's heard within, if not HEARD
-  threat?: AnimalCall; // over and over while it warns you (a bear)
+  threat?: AnimalCall; // over and over while it warns you (a bear or moose)
   charge?: AnimalCall; // as it charges, and over you once it has knocked you down
   rush?: AnimalCall;   // as one of a pack hunting you rushes in
   stalk?: { far: AnimalCall; close: AnimalCall[] }; // now and then while they stalk you (one of `close`, close in)
@@ -34,7 +34,7 @@ const TWIG = 0.04;        // chance that a footfall snaps a twig
 const VOICES: Record<string, Voice> = {
   wolf:  { heavy: 0, alarm: 'woof', every: Infinity, silent: true, rush: 'snarl', stalk: { far: 'whine', close: ['growl', 'snarl'] } },
   deer:  { heavy: 0.3, alarm: 'blow', warn: 'stamp', every: Infinity }, // deer keep quiet
-  moose: { heavy: 0.9, alarm: 'grunt', warn: 'grunt', calm: 'grunt', every: 90 },
+  moose: { heavy: 0.9, alarm: 'grunt', warn: 'grunt', calm: 'grunt', every: 90, threat: 'grunt', charge: 'bellow' },
   bison: { heavy: 1, alarm: 'bellow', calm: 'bellow', every: 22 },
   horse: { heavy: 0.6, alarm: 'snort', warn: 'snort', calm: 'whinny', every: 50 },
   sheep: { heavy: 0.12, alarm: 'bleat', calm: 'bleat', every: 9 },

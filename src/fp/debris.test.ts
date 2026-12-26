@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { Debris } from './debris';
+import { Debris, debrisAt, isBerries } from './debris';
+import { BERRIES_AT } from './foliage';
 import { Solids, type Block } from './solids';
 import { METRES_PER_TILE as M, createTerrain, drawnHeight, findStart } from './terrain';
 
@@ -46,6 +47,27 @@ describe('Debris', () => {
     }
   });
 
+  it('has every scattered stone resting on the ground, however steep', () => {
+    const { debris } = scatter(MOUNTAINS), height = drawnHeight(terrain), matrix = new THREE.Matrix4(), v = new THREE.Vector3();
+    let stones = 0;
+    const floating: string[] = [];
+    for (const mesh of debris.group.children as THREE.InstancedMesh[]) {
+      if (mesh.name !== 'stones' && mesh.name !== 'scree') continue;
+      const p = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < mesh.count; i++, stones++) {
+        mesh.getMatrixAt(i, matrix);
+        let lowest = Infinity;
+        for (let k = 0; k < p.count; k++) {
+          v.fromBufferAttribute(p, k).applyMatrix4(matrix).add(mesh.position);
+          lowest = Math.min(lowest, v.y - height(v.x / M, v.z / M));
+        }
+        if (lowest > -0.01) floating.push(`${mesh.name} ${i}: ${lowest}`);
+      }
+    }
+    expect(stones).toBeGreaterThan(200);
+    expect(floating).toEqual([]);
+  });
+
   it('is solid where it looks solid, and gone once you leave it behind', () => {
     const { debris, solids, blocks, things } = scatter(MOUNTAINS);
     const boulders = things.filter(t => t.id === 'boulder');
@@ -79,6 +101,78 @@ describe('Debris', () => {
     const under = (id: string) => { const t = nearest(id); return debris.patchUnder(new THREE.Ray(new THREE.Vector3(t.x * M, t.foot + 1.6, t.y * M), new THREE.Vector3(0, -1, 0)), 4); };
     expect(under('red_caps')).toBeNull();
     expect(under('brown_caps')).not.toBeNull();
+  });
+
+  // A thicket of berry bushes, found by how thick they'd grow.
+  const thicket = (() => {
+    for (let r = 0; r < 3000; r += 4) for (let a = 0; a < Math.PI * 2; a += 4 / Math.max(4, r)) {
+      const x = start.x + Math.cos(a) * r, y = start.y + Math.sin(a) * r;
+      if ((debrisAt(terrain, terrain.sample(x, y), x, y, 0).bush ?? 0) > 0.3) return { x, y };
+    }
+    throw new Error('no berry bushes');
+  })();
+  function bushes(set: Partial<Pick<Debris, 'inFruit' | 'leaves' | 'isPicked'>>) {
+    const debris = new Debris(terrain, new Solids(), () => grey, () => true);
+    Object.assign(debris, set);
+    debris.update(thicket.x, thicket.y, M, 1, Infinity);
+    const meshes = (id: string) => (debris.group.children as THREE.InstancedMesh[]).filter(m => m.name === id);
+    return { debris, meshes, count: (id: string) => meshes(id).reduce((n, m) => n + m.count, 0) };
+  }
+
+  it('has berry bushes only where they would grow', () => {
+    const found = new Map<string, number>(), all = new Map<string, number>();
+    for (let y = -1500; y < 1500; y += 23) for (let x = -1500; x < 1500; x += 23) {
+      const s = terrain.sample(x, y), biome = terrain.biomeOf(s), n = debrisAt(terrain, s, x, y, 0).bush ?? 0;
+      all.set(biome, (all.get(biome) ?? 0) + 1);
+      if (n) found.set(biome, (found.get(biome) ?? 0) + n);
+    }
+    expect([...found.keys()].sort()).toEqual(['forest', 'hills', 'plains']);
+    // A treat you come on now and then, not something always to hand: bushes to a tile, over all the woods and all the plains.
+    for (const biome of ['forest', 'plains']) {
+      expect(found.get(biome)! / all.get(biome)!).toBeGreaterThan(0.002);
+      expect(found.get(biome)! / all.get(biome)!).toBeLessThan(0.06);
+    }
+  });
+
+  it('has berries on the bushes only in their season, and none on one you have picked, though it still stands', () => {
+    const spring = bushes({}), ripe = bushes({ inFruit: true }), all = ripe.count('bush');
+    expect(all).toBeGreaterThan(5);
+    expect([spring.count('bush'), spring.count('berries'), ripe.count('berries')]).toEqual([all, 0, all * 10]);
+    const mesh = ripe.meshes('bush')[0], at = new THREE.Vector3(), matrix = new THREE.Matrix4();
+    mesh.getMatrixAt(0, matrix);
+    at.setFromMatrixPosition(matrix).add(mesh.position);
+    // It's only near enough to pick if its cell is near enough for little things to be drawn.
+    ripe.debris.update(at.x / M, at.z / M, M, 1, Infinity);
+    const above = new THREE.Ray(at.clone().setY(at.y + 2), new THREE.Vector3(0, -1, 0));
+    const before = ripe.count('berries'), standing = ripe.count('bush'), picked = new Set<string>();
+    // A sprig at a time, ten to a bush, without moving.
+    for (let n = 1; n <= 10; n++) {
+      const patch = ripe.debris.patchUnder(above, 4)!;
+      expect(isBerries(patch)).toBe(true);
+      picked.add(ripe.debris.pick(patch));
+      expect([ripe.count('berries'), ripe.count('bush')]).toEqual([before - n, standing]);
+    }
+    expect(picked.size).toBe(10);
+    for (const p of picked) expect(p.startsWith(`${BERRIES_AT}${Math.floor(at.x / M)},${Math.floor(at.z / M)}:`)).toBe(true);
+    expect(ripe.debris.patchUnder(above, 4)).toBeNull();
+    const later = bushes({ inFruit: true, isPicked: p => picked.has(p) });
+    expect([later.count('berries'), later.count('bush')]).toEqual([all * 10 - 10, all]);
+  });
+
+  it('knows which bushes have berries, for bears to strip', () => {
+    const { debris, count } = bushes({ inFruit: true }), all = count('bush');
+    expect(debris.fruiting.size).toBe(all);
+    const bush = [...debris.fruiting.values()][0];
+    expect(`${Math.floor(bush.x / M)},${Math.floor(bush.z / M)}`).toBe(bush.tile);
+    expect(new Set(debris.strip(bush)).size).toBe(10);
+    expect([debris.fruiting.size, count('berries'), count('bush')]).toEqual([all - 1, (all - 1) * 10, all]);
+    debris.clear();
+    expect(debris.fruiting.size).toBe(0);
+  });
+
+  it('has bushes bare once the leaves are down', () => {
+    const shape = (leaves: 'green' | 'bare') => bushes({ leaves }).meshes('bush')[0].geometry;
+    expect(shape('bare')).not.toBe(shape('green'));
   });
 
   it('keeps off what must stay clear', () => {
