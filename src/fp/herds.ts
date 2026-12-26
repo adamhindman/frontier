@@ -183,6 +183,12 @@ const BLUFFED = 45;            // seconds a bear leaves you be after a charge th
 // it comes at you there.
 export const CARCASS_SMELL = 400;
 export const EATING = 300;
+export const RAIDING = 90; // seconds to strip a smoking rack
+// How far off it prowls round a rack that a fire keeps it from, metres, give or
+// take: near enough to see you by the fire and stop to look, but too far to
+// come at you for it. (Less than one piece of meat is smelt from: smeltFrom.)
+export const PROWL = { from: 110, sway: 10 };
+export const CARCASS_DAYS = 1; // a kill nobody harvests or eats is gone after this
 const GUARDING = { flight: 2.2, warn: 0.4 };
 const REARING = 3; // seconds a bear stands up to look at you, as it first notices you
 
@@ -231,6 +237,27 @@ export function herdIn(terrain: HerdTerrain, seed: string, cx: number, cy: numbe
 // A warren, in the finer grid of WARREN_CELL.
 export function warrenIn(terrain: HerdTerrain, seed: string, cx: number, cy: number): HerdPlan | null {
   return planIn(terrain, `warren:${seed}:${cx},${cy}`, `w${cx},${cy}`, cx, cy, WARREN_CELL, true);
+}
+
+// Whether a bear has its home within `reach` metres of (x, y) tiles.
+export function bearLives(terrain: HerdTerrain, seed: string, x: number, y: number, m: number, reach: number): boolean {
+  const span = Math.ceil(reach / m / CELL), pcx = Math.floor(x / CELL), pcy = Math.floor(y / CELL);
+  for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
+    const plan = herdIn(terrain, seed, cx, cy);
+    if (plan?.kind === 'bear' && Math.hypot(plan.x - x, plan.y - y) * m <= reach) return true;
+  }
+  return false;
+}
+
+// Whether rabbits feed at (x, y) tiles: within their widest range of a burrow.
+// gone says which warrens aren't there after all, by their middles (Herds.shuns).
+export function rabbitsFeed(terrain: HerdTerrain, seed: string, x: number, y: number, m: number, gone: (x: number, y: number) => boolean = () => false): boolean {
+  const span = Math.ceil(50 / m / WARREN_CELL), pcx = Math.floor(x / WARREN_CELL), pcy = Math.floor(y / WARREN_CELL);
+  for (let cy = pcy - span; cy <= pcy + span; cy++) for (let cx = pcx - span; cx <= pcx + span; cx++) {
+    const plan = warrenIn(terrain, seed, cx, cy), out = plan ? HERDS[plan.kind].warren!.range[1] : 0;
+    if (plan?.holes?.some(h => Math.hypot((plan.x - x) * m + h.dx, (plan.y - y) * m + h.dy) <= out) && !gone(plan.x, plan.y)) return true;
+  }
+  return false;
 }
 
 // How freely grass grows at (x, y) tiles: rabbits keep it cropped short about
@@ -314,6 +341,7 @@ export interface Animal {
   bleed: number;                   // and loses this much of it a second
   lame: boolean;
   fall: number;                    // seconds since it dropped dead
+  died: number;                    // and the day it did
   side: number;                    // which way it falls: 1 onto its right, -1 onto its left
   harvested: number;               // the share of the work of harvesting it done (harvest.ts)
   sees: number;                    // how much of you it can see past what's in the way, 0 to 1
@@ -348,9 +376,10 @@ export interface Herd {
   // stops (0 for a real one); how near you were when it began to warn you;
   // and whether you were running from it last time it looked.
   spent: number; bluff: number; stand: number; chased: boolean;
-  // And its nose: what it's making for (a carcass, or meat on you), the one
-  // it's eating, seconds spent on it, and seconds till it sniffs the air again.
-  scent: { x: number; z: number; carcass: Animal | null } | null; meal: Animal | null; fed: number; nose: number;
+  // And its nose: what it's making for (a carcass, or meat on you), or only
+  // prowling round, the one it's eating, seconds spent on it, and seconds till
+  // it sniffs the air again.
+  scent: { x: number; z: number; food: Animal | Larder | null; prowl?: boolean } | null; meal: Animal | Larder | null; fed: number; nose: number;
   // A pack's hunt (HerdKind.hunt): seconds till it next thinks of hunting
   // you; metres it keeps off you; which way round you it came from (a
   // heading from you); its nerve; the one rushing in at you, seconds till the
@@ -364,6 +393,9 @@ export interface Herd {
 
 // What a bear can smell besides carcasses: meat you're carrying, say. Metres.
 export interface Scent { x: number; z: number; reach: number }
+// And meat hung up on a smoking rack, or a rabbit in a trap: `key` is whose it is. If it's `guarded`,
+// by a burning fire, a bear that smells it only prowls round, waiting.
+export interface Larder extends Scent { key: object; guarded?: boolean }
 // Bears through the year: about, hungry, or asleep in their dens.
 export type BearTime = 'about' | 'hungry' | 'denned';
 const HUNGRY = { smell: 1.6, flight: 1.3 };
@@ -410,6 +442,11 @@ export class Herds {
   // bear has finished eating, gone like a harvested one.
   scents: () => Scent[] = () => [];
   eaten: ((a: Animal) => void) | null = null;
+  // The racks with meat on them, and one of those a bear has emptied.
+  larders: () => Larder[] = () => [];
+  raided: ((l: Larder) => void) | null = null;
+  // The time, in days, if the herds are told: the dead lie for CARCASS_DAYS of it.
+  day = 0;
   // How bold packs are about hunting you, 0 to 1 (packBoldness). At 0, as
   // here unless told otherwise, they never do. (For testing, more than 1
   // makes them likelier to begin, but no bolder once they have.)
@@ -621,6 +658,7 @@ export class Herds {
     herd.animals = herd.animals.filter(o => o !== a);
     herd.fallen.push(a);
     a.health = a.bleed = a.fall = 0;
+    a.died = this.day;
     // Each wolf dead, at once or later of its wounds, keeps its pack off you longer.
     const pack = herd.left ?? herd, h = herd.kind.hunt;
     if (h && a.kind !== 'alpha') {
@@ -638,6 +676,11 @@ export class Herds {
       return true;
     }
     return false;
+  }
+
+  // Takes away the dead that have lain for CARCASS_DAYS, but only those you wouldn't see go.
+  clearOld(unseen: (a: Animal) => boolean) {
+    for (const herd of this.live.values()) for (const a of herd.fallen) if (this.day - a.died >= CARCASS_DAYS && unseen(a)) this.take(a);
   }
 
   // Falling: its legs give, it topples onto its side, sliding on a little if it was running.
@@ -680,6 +723,17 @@ export class Herds {
     return (this.ground(x + fx * 1.5, z + fz * 1.5, m).height - this.ground(x - fx * 1.5, z - fz * 1.5, m).height) * vs / 3;
   }
 
+  // An animal lying dead that never was in a herd, such as a rabbit in a trap, and that nothing here knows of.
+  layDead(kind: string, x: number, z: number, heading: number, m: number, vs: number): Animal {
+    const rig = rigOf(kind), rand = randomFrom(`dead:${x}:${z}`);
+    const a: Animal = {
+      kind, rig, coat: coatFor(kind, rand(), rand()), x, z, y: 0, heading, m: motionAt(), slot: [0, 0], until: 0, looking: 0, leg: 1, lag: 0, rank: 0, body: 0, pitch: 0, roll: 0,
+      under: -1, hole: 0, hide: 0, health: 0, bleed: 0, lame: false, fall: 0, died: this.day, side: rand() < 0.5 ? 1 : -1, harvested: 0, sees: 0, glance: 0, back: 0,
+    };
+    this.topple(a, 10, m, vs);
+    return a;
+  }
+
   private wake(plan: HerdPlan, m: number, vs: number): Herd {
     const rand = randomFrom(`herd-life:${this.seed}:${plan.id}`);
     const x = plan.x * m, z = plan.y * m;
@@ -700,7 +754,7 @@ export class Herds {
         kind: a.kind, rig, coat: coatFor(a.kind, a.coat, a.shade), x: ax, z: az, y: this.standAt(ax, az, m, vs),
         heading: rand() * Math.PI * 2, m: motion, slot: [ax - x, az - z], until: rand() * 20, looking: 0,
         leg: Math.sqrt(9.8 * rig.leg), lag: i === 0 ? 0 : rand() * kind.lag, rank: i, body: Math.max(0.35, rig.shoulder * 0.3), pitch: 0, roll: 0,
-        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, side: 1, harvested: 0, sees: 1, glance: i % 6 * 0.07, back: 0, // (staggered, without drawing on rand, which would move them all)
+        under: -1, hole: 0, hide: 0, health: kind.health, bleed: 0, lame: false, fall: 0, died: 0, side: 1, harvested: 0, sees: 1, glance: i % 6 * 0.07, back: 0, // (staggered, without drawing on rand, which would move them all)
       };
     });
     const holes = (plan.holes ?? []).map(({ dx, dy }): [number, number, number] => [x + dx, this.standAt(x + dx, z + dy, m, vs), z + dy]);
@@ -821,12 +875,21 @@ export class Herds {
       for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, dash, climber);
       return;
     }
-    if (herd.mode === 'calm' && herd.scent) {
+    if (herd.mode === 'calm' && herd.scent?.prowl) {
+      // A bear kept off meat by a fire, circling it slowly, with stops to stand and sniff.
+      const dx = herd.scent.x - herd.x, dz = herd.scent.z - herd.z, d = Math.hypot(dx, dz) || 1;
+      const off = d - PROWL.from - PROWL.sway * Math.sin(herd.since * 0.03);
+      const inward = Math.max(-1, Math.min(1, off / 25)), round = 1 - Math.abs(inward);
+      dir = norm([dx / d * inward + dz / d * round, dz / d * inward - dx / d * round]);
+      herd.drift = Math.atan2(dir[0], dir[1]);
+      speed = round === 0 ? 1.1 : Math.sin(herd.since * 0.11) > -0.4 ? 0.7 : 0;
+    } else if (herd.mode === 'calm' && herd.scent) {
       // A bear following its nose, at a steady walk, to stand over what it smelt.
       const dx = herd.scent.x - herd.x, dz = herd.scent.z - herd.z, d = Math.hypot(dx, dz);
       herd.drift = Math.atan2(dx, dz);
       dir = [Math.sin(herd.drift), Math.cos(herd.drift)];
-      speed = d < 1.5 ? 0 : Math.min(1.1, d);
+      const short = herd.scent.food && 'key' in herd.scent.food ? 2.4 : 1.5; // beside a rack, not in it
+      speed = d < short ? 0 : Math.min(1.1, d);
     } else if (herd.mode === 'calm' && awake && herd.howling < 0) {
       // Wandering, and back towards home if it has strayed far.
       herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * (pack ? 0.25 : 0.1) * dt;
@@ -1014,16 +1077,19 @@ export class Herds {
 
   // A bear's nose. Now and then it sniffs the air for a carcass, or failing
   // that meat on you, and makes for the nearest it smells. At a carcass it
-  // eats, for EATING seconds, and then there's nothing left but the bones.
+  // eats, for EATING seconds, and then there's nothing left but the bones. A
+  // smoking rack with meat on it (Larder) it treats the same, but sooner done;
+  // if a fire guards that, and there's nothing better, it prowls round it.
   private forage(herd: Herd, dt: number) {
     const a = herd.animals[0], keen = this.bears === 'hungry' ? HUNGRY.smell : 1;
     const meal = herd.meal;
     if (meal) {
-      if (![...this.live.values()].some(h => h.fallen.includes(meal))) { herd.meal = herd.scent = null; return; } // you've taken it
+      const there = 'key' in meal ? this.larders().some(l => l.key === meal.key && !l.guarded) : [...this.live.values()].some(h => h.fallen.includes(meal));
+      if (!there) { herd.meal = herd.scent = null; return; } // you've taken it, or lit a fire by it
       if (Math.hypot(meal.x - a.x, meal.z - a.z) < 5) herd.fed += dt;
-      if (herd.fed > EATING) {
-        this.take(meal);
-        this.eaten?.(meal);
+      if (herd.fed > ('key' in meal ? RAIDING : EATING)) {
+        if ('key' in meal) this.raided?.(meal);
+        else { this.take(meal); this.eaten?.(meal); }
         herd.meal = herd.scent = null;
         herd.fed = 0;
       }
@@ -1035,13 +1101,22 @@ export class Herds {
     herd.scent = null;
     for (const other of this.live.values()) for (const c of other.fallen) {
       const d = Math.hypot(c.x - a.x, c.z - a.z);
-      if (c.m.limp >= 1 && d < CARCASS_SMELL * keen && d < best) { best = d; herd.scent = { x: c.x, z: c.z, carcass: c }; }
+      if (c.m.limp >= 1 && d < CARCASS_SMELL * keen && d < best) { best = d; herd.scent = { x: c.x, z: c.z, food: c }; }
+    }
+    const larders = this.larders();
+    for (const l of larders) {
+      const d = Math.hypot(l.x - a.x, l.z - a.z);
+      if (!l.guarded && d < l.reach * keen && d < best) { best = d; herd.scent = { x: l.x, z: l.z, food: l }; }
     }
     if (!herd.scent && herd.spent <= 0) for (const s of this.scents()) {
       const d = Math.hypot(s.x - a.x, s.z - a.z);
-      if (d < s.reach * keen && d < best) { best = d; herd.scent = { x: s.x, z: s.z, carcass: null }; }
+      if (d < s.reach * keen && d < best) { best = d; herd.scent = { x: s.x, z: s.z, food: null }; }
     }
-    if (herd.scent?.carcass && best < 4) { herd.meal = herd.scent.carcass; herd.fed = 0; }
+    if (!herd.scent && herd.spent <= 0) for (const l of larders) {
+      const d = Math.hypot(l.x - a.x, l.z - a.z);
+      if (d < l.reach * keen && d < best) { best = d; herd.scent = { x: l.x, z: l.z, food: null, prowl: true }; }
+    }
+    if (herd.scent?.food && best < 4) { herd.meal = herd.scent.food; herd.fed = 0; }
   }
 
   // The burrow that's nearest without taking it towards you.

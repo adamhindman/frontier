@@ -73,12 +73,13 @@ export class FallingLeaves {
     uTime.value = clock; uWind.value = this.wind; uLight.value = 0.08 + light * 0.9; uScale.value = pixels;
     if (Math.hypot(x - this.at.x, z - this.at.z) < MOVED) return;
     this.at.x = x; this.at.z = z;
+    this.points.position.set(x, 0, z); // placed from here, not the world's middle, or far from there they'd shake
     const position: number[] = [], color: number[] = [], luck: number[] = [], c = new THREE.Color();
     for (const t of trees(x / m, z / m, (REACH + MOVED) / m)) {
       const rand = randomFrom(`leaves:${t.x.toFixed(2)},${t.y.toFixed(2)}`), tx = t.x * m, tz = t.y * m, y = ground(tx, tz);
       for (let i = 0; i < EACH; i++) {
         const a = rand() * Math.PI * 2, r = 0.8 + rand() * 2.4;
-        position.push(tx + Math.cos(a) * r, y, tz + Math.sin(a) * r);
+        position.push(tx - x + Math.cos(a) * r, y, tz - z + Math.sin(a) * r);
         color.push(...c.set(COLORS[t.species][Math.floor(rand() * 2)]).toArray());
         luck.push(rand());
       }

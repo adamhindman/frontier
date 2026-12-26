@@ -56,6 +56,31 @@ describe('Debris', () => {
     for (const b of boulders) expect(solids.floorAt(b.x * M, b.y * M, Infinity)).toBeNull();
   });
 
+  it('has brown caps to pick, which stay picked when laid out again', () => {
+    const { debris, things } = scatter(WOODS), caps = things.filter(t => t.id === 'brown_caps');
+    const near = caps.sort((a, b) => Math.hypot(a.x - WOODS.x, a.y - WOODS.y) - Math.hypot(b.x - WOODS.x, b.y - WOODS.y))[0];
+    const above = new THREE.Ray(new THREE.Vector3(near.x * M, near.foot + 1.6, near.y * M), new THREE.Vector3(0, -1, 0));
+    const count = () => (debris.group.children as THREE.InstancedMesh[]).filter(m => m.name === 'brown_caps').reduce((n, m) => n + m.count, 0);
+    expect(debris.patchUnder(above, 1)).toBeNull(); // out of reach
+    const tile = debris.pick(debris.patchUnder(above, 4)!);
+    expect(tile).toBe(`${Math.floor(near.x)},${Math.floor(near.y)}`);
+    expect(debris.patchUnder(above, 4)).toBeNull();
+    expect(count()).toBe(caps.length - 1);
+    debris.isPicked = t => t === tile;
+    debris.clear();
+    debris.update(WOODS.x, WOODS.y, M, 1, Infinity);
+    expect(debris.patchUnder(above, 4)).toBeNull();
+    expect(count()).toBe(caps.length - 1);
+  });
+
+  it('has only the brown caps to pick, not the red', () => {
+    const { debris, things } = scatter(WOODS);
+    const nearest = (id: string) => things.filter(t => t.id === id).sort((a, b) => Math.hypot(a.x - WOODS.x, a.y - WOODS.y) - Math.hypot(b.x - WOODS.x, b.y - WOODS.y))[0];
+    const under = (id: string) => { const t = nearest(id); return debris.patchUnder(new THREE.Ray(new THREE.Vector3(t.x * M, t.foot + 1.6, t.y * M), new THREE.Vector3(0, -1, 0)), 4); };
+    expect(under('red_caps')).toBeNull();
+    expect(under('brown_caps')).not.toBeNull();
+  });
+
   it('keeps off what must stay clear', () => {
     const { things } = scatter(WOODS, x => x > WOODS.x);
     expect(things.length).toBeGreaterThan(20);

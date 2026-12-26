@@ -10,6 +10,19 @@ const EASE = 6;        // how quickly one pose gives way to another, a second
 const HEAD = 1.1;      // a little large, so they read from a distance
 const TURN = 1.1;      // how far round they'll look, radians
 
+// Joints as the graphics card gets them, measured from the person and not, as
+// three.js has it, from the world's middle: tens of kilometres from there, its
+// numbers are only good to the nearest centimetre, and each joint shook by its own.
+class Joints extends THREE.Skeleton {
+  constructor(bones: THREE.Bone[], private readonly owner: THREE.Object3D) { super(bones); }
+  override update() {
+    if (!this.owner) return; // while three.js is still setting it up
+    const home = new THREE.Matrix4().copy(this.owner.matrixWorld).invert(), at = new THREE.Matrix4();
+    this.bones.forEach((bone, i) => at.multiplyMatrices(home, bone.matrixWorld).multiply(this.boneInverses[i]).toArray(this.boneMatrices, i * 16));
+    if (this.boneTexture) this.boneTexture.needsUpdate = true;
+  }
+}
+
 export class Person extends THREE.SkinnedMesh {
   act: Act = 'stand';
   gaze: { yaw: number; pitch: number } | null = null; // where to look, from straight ahead; left and up are +
@@ -28,12 +41,22 @@ export class Person extends THREE.SkinnedMesh {
       (from ? bones[JOINT[from]] : this).add(bones[i]);
     });
     this.updateMatrixWorld(true);
-    this.bind(new THREE.Skeleton(bones));
+    this.bind(new Joints(bones, this));
     bones[JOINT.head].scale.setScalar(HEAD);
     this.scale.set(who.height * who.breadth, who.height, who.height * who.breadth);
     this.frustumCulled = false; // a pose can reach outside the still model
     this.time = offset;
     this.settle();
+  }
+
+  // Joints brings the shape back to the person's own frame, so the shader needn't.
+  override updateMatrixWorld(force?: boolean) {
+    super.updateMatrixWorld(force);
+    this.bindMatrixInverse.identity();
+  }
+  // Which three.js's own sums, for bounds and rays, still have to.
+  override applyBoneTransform(index: number, vector: THREE.Vector3): THREE.Vector3 {
+    return super.applyBoneTransform(index, vector).applyMatrix4(new THREE.Matrix4().copy(this.matrixWorld).invert());
   }
 
   // Takes up the pose for `act` at once.

@@ -24,6 +24,16 @@ export function bearingOf(dx: number, dy: number): number {
   return ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
 }
 
+// The sixteen points of the compass, as directions name them.
+export const COMPASS = [
+  'north', 'north-northeast', 'northeast', 'east-northeast', 'east', 'east-southeast', 'southeast', 'south-southeast',
+  'south', 'south-southwest', 'southwest', 'west-southwest', 'west', 'west-northwest', 'northwest', 'north-northwest',
+];
+export const POINT_DEG = 360 / COMPASS.length;
+
+// The point nearest a bearing, as an index into COMPASS.
+export const pointOf = (deg: number) => Math.round((((deg % 360) + 360) % 360) / POINT_DEG) % COMPASS.length;
+
 export function milesBetween(from: Tile, to: Tile): number {
   return Math.hypot(to.tileX - from.tileX, to.tileY - from.tileY) * MILES_PER_TILE;
 }

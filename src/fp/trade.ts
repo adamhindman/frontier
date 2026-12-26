@@ -8,10 +8,10 @@ import type { NationId } from './peoples';
 import { saying } from './tongues';
 
 // What each thing is worth, in pelts. Clothes are worth what they take to make (crafting.ts).
-export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10 };
+export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, smoked: 0.5, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10 };
 export const MARKUP = 3.75;   // what a trader asks of a stranger, over what a thing is worth (reputation.ts `markup()`)
 // What they'll take, in the order they'd rather have it. Never your rifle, or your cartridges.
-const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
+const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
 
 export interface Part { item: Item; count: number }
 
@@ -46,7 +46,7 @@ export interface Trader { nation: NationId; woman: boolean; fluency?: number }
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const number = (n: number) => NUMBERS[n] ?? (n < 100 ? TENS[Math.floor(n / 10) - 2] + (n % 10 ? `-${NUMBERS[n % 10]}` : '') : String(n));
-const yours: Partial<Record<Item, string>> = { pelts: 'your pelts', meat: 'your raw meat', cooked: 'your cooked meat' };
+const yours: Partial<Record<Item, string>> = { pelts: 'your pelts', meat: 'your raw meat', cooked: 'your cooked meat', smoked: 'your smoked meat' };
 
 // How they show how many of a thing they want.
 function showing(n: number, his: string): string {
@@ -75,8 +75,8 @@ export function offer(t: Trader, called: string, item: Item, give: Part[], youHa
 export function some(item: Item, n: number): string {
   if (item === 'pelts') return n === 1 ? 'a pelt' : `${number(n)} pelts`;
   if (item === 'cartridges') return `${number(n)} cartridges`;
-  if (item === 'meat' || item === 'cooked') return n === 1 ? `a piece of ${item === 'meat' ? 'raw' : 'cooked'} meat` : `${number(n)} pieces of ${item === 'meat' ? 'raw' : 'cooked'} meat`;
   const name = ITEMS[item].name.toLowerCase();
+  if (item === 'meat' || item === 'cooked' || item === 'smoked') return n === 1 ? `a piece of ${name}` : `${number(n)} pieces of ${name}`;
   return n === 1 ? `your spare ${name}` : `${number(n)} spare ${name}s`;
 }
 export const listed = (parts: string[]) => parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;

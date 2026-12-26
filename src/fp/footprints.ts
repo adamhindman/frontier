@@ -6,6 +6,7 @@ import * as THREE from 'three';
 
 const MAX = 400;
 const LIFE = 240;      // seconds before a print has faded away
+const MOVES_AT = 200;  // metres from you before the spot they're placed from moves up
 const LENGTH = 0.3, WIDTH = 0.12; // metres
 
 // Tint and darkness: snow shows blue shadow, sand and mud a darker patch.
@@ -63,17 +64,29 @@ export class Footprints {
   // A print at `at` (metres, on the ground), the foot pointing along yaw,
   // lying on ground facing `normal`. now is in seconds.
   add(at: THREE.Vector3, yaw: number, normal: THREE.Vector3, ground: PrintGround, now: number) {
+    this.keepNear(at);
     const i = this.next;
     this.next = (this.next + 1) % MAX;
     this.mesh.count = Math.max(this.mesh.count, i + 1);
     this.turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw + (Math.random() - 0.5) * 0.15);
     this.tilt.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
-    this.matrix.compose(at.clone().addScaledVector(normal, 0.02), this.tilt.multiply(this.turn), new THREE.Vector3(1, 1, 1));
+    this.matrix.compose(at.clone().sub(this.mesh.position).addScaledVector(normal, 0.02),this.tilt.multiply(this.turn), new THREE.Vector3(1, 1, 1));
     this.mesh.setMatrixAt(i, this.matrix);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.tint.set(PRINT_TINTS[ground], i * 4);
     this.tint.needsUpdate = true;
     this.born[i] = now;
+  }
+
+  // Prints are placed from a spot near you, not the world's middle, or far from
+  // there they'd tremble. Once you're a good way from it, it's moved, and they're
+  // set down again from the new one, just where they were.
+  private keepNear({ x, z }: THREE.Vector3) {
+    const { position } = this.mesh;
+    if (Math.hypot(x - position.x, z - position.z) < MOVES_AT) return;
+    const to = new THREE.Vector3(Math.round(x), 0, Math.round(z)), by = position.clone().sub(to), places = this.mesh.instanceMatrix.array;
+    for (let i = 0; i < this.mesh.count; i++) { places[i * 16 + 12] += by.x; places[i * 16 + 14] += by.z; }
+    position.copy(to);
   }
 
   update(now: number) {

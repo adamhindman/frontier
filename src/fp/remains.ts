@@ -59,7 +59,7 @@ function skeleton(): THREE.BufferGeometry {
   return b.build().geometry;
 }
 
-function createBloodMaterial(): THREE.Material {
+export function createBloodMaterial(): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({
     vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
   });

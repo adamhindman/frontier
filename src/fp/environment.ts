@@ -38,6 +38,90 @@ const TEXTURE_NOISE_GLSL = /* glsl */`
   vec4 random4(ivec2 cell) { return texelFetch(uNoise, cell & ${NOISE_SIZE - 1}, 0); }
   ${NOISE_GLSL.slice(NOISE_GLSL.indexOf('// Two rotated octaves'))}`;
 
+// For water. Its squares repeat every WATER_REPEATS, as the texture's do, so that
+// it can be measured from anywhere (Pattern, below).
+const WATER_REPEATS = 1024;
+const WATER_NOISE_GLSL = NOISE_GLSL.replace('{ vec3 q', `{ p = mod(p, ${WATER_REPEATS}.0); vec3 q`);
+
+// The ground's and water's patterns belong to places in the world, but far from its
+// middle the graphics card can't tell one place from the next (its numbers are only
+// good to 12 cm at 1,500 km). So it's given places measured from a spot near you,
+// `home`, and for each pattern how far through its squares `home` is, worked out
+// here in full. As patterns repeat after so many squares, that's never a big number;
+// and as home moves with you, both change together and nothing on the ground does.
+const MOST_SHIFTS = 32;
+export class Pattern {
+  grid = 16; // home keeps to this many metres
+  readonly home = new THREE.Vector2();
+  private turns: number[][] = [];
+  readonly uniforms = {
+    uEye: { value: new THREE.Vector2() },  // you, from home
+    uShift: { value: Array.from({ length: MOST_SHIFTS }, () => new THREE.Vector2()) },
+    uRoadCorner: { value: new THREE.Vector2() }, // the road map's, from home
+    uStreaks: { value: new THREE.Vector4() },    // home, from where each of the two layers of white water is measured
+  };
+  private layers = [0, 1].map(() => ({ x: NaN, z: NaN, turn: NaN }));
+
+  constructor(private repeats: number) {}
+
+  // How far `home` is through a pattern, in GLSL. The pattern's own (x, y) are
+  // a x + b z and c x + d z, for x and z in metres.
+  shift(a: number, b = 0, c = 0, d = a): string {
+    let i = this.turns.findIndex(t => t[0] === a && t[1] === b && t[2] === c && t[3] === d);
+    if (i < 0) {
+      i = this.turns.push([a, b, c, d]) - 1;
+      if (i >= MOST_SHIFTS) throw new Error('too many patterns: raise MOST_SHIFTS');
+      this.place(i); // now, as a material is only written as it's first drawn, after measureFrom
+    }
+    return `uShift[${i}]`;
+  }
+
+  // The GLSL for vnoise and grain, `x` squares to the metre (and `z` the other
+  // way), at `at`, metres from home; `more` is added to the place in squares.
+  noise(x: number, more = 0, z = x) { return `vnoise(at * vec2(${glsl(x)}, ${glsl(z)}) + ${this.shift(x, 0, 0, z)} + ${glsl(more)})`; }
+  grain(x: number, more = 0) {
+    const octave = (c: number, s: number, k: number) =>
+      `vnoise(mat2(${glsl(c)}, ${glsl(s)}, ${glsl(-s)}, ${glsl(c)}) * (at * ${glsl(x)} + ${glsl(more)}) * ${glsl(k)} + ${this.shift(c * k * x, -s * k * x, s * k * x, c * k * x)})`;
+    return `(${octave(0.8, 0.6, 1)} * 0.6 + ${octave(0.28, 0.96, 2.17)} * 0.4)`;
+  }
+
+  private place(i: number) {
+    const [a, b, c, d] = this.turns[i], { x, y: z } = this.home;
+    this.uniforms.uShift.value[i].set((a * x + b * z) % this.repeats, (c * x + d * z) % this.repeats);
+  }
+
+  // Measures from a spot near (x, z), where the camera is, in metres.
+  measureFrom(x: number, z: number, time: number) {
+    const { home, uniforms: { uEye, uRoadCorner, uStreaks } } = this;
+    const hx = Math.round(x / this.grid) * this.grid, hz = Math.round(z / this.grid) * this.grid;
+    if (hx !== home.x || hz !== home.y) {
+      home.set(hx, hz);
+      this.turns.forEach((_, i) => this.place(i));
+    }
+    uEye.value.set(x - hx, z - hz);
+    const area = roadMapUniforms.uRoadArea.value;
+    uRoadCorner.value.set(area.x - hx, area.y - hz);
+    // White water is drawn out along the current, which bends, so it can't be laid
+    // out from far off. Each layer starts afresh from where you are whenever it has
+    // faded right out, which it does by turns (createWaterMaterial).
+    this.layers.forEach((layer, i) => {
+      const turn = Math.floor(time / RIPPLES_LAST + i * 0.5);
+      if (turn !== layer.turn || Math.hypot(layer.x - x, layer.z - z) > 1000) Object.assign(layer, { x: hx, z: hz, turn });
+    });
+    const [a, b] = this.layers;
+    uStreaks.value.set(hx - a.x, hz - a.z, hx - b.x, hz - b.z);
+  }
+}
+const RIPPLES_LAST = 1.5; // seconds
+const glsl = (n: number) => Number.isInteger(n) ? n.toFixed(1) : `${n}`;
+const PATTERN_GLSL = /* glsl */`uniform vec2 uEye, uShift[${MOST_SHIFTS}], uRoadCorner; uniform vec4 uStreaks;`;
+export const groundPattern = new Pattern(NOISE_SIZE), waterPattern = new Pattern(WATER_REPEATS);
+// Before anything's drawn, from where the camera is.
+export function measureFrom(camera: THREE.Camera) {
+  const at = camera.matrixWorld.elements;
+  for (const p of [groundPattern, waterPattern]) p.measureFrom(at[12], at[14], uniforms.uTime.value);
+}
+
 const uniforms = {
   uTime:   { value: 0 },
   uHorizon: { value: new THREE.Color() }, // the horizon to either side of the sun
@@ -105,16 +189,18 @@ export interface SnowCap { from: number; full: number; most: number }
 
 const glslColor = (hex: string) => { const c = new THREE.Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
-// Passes world position and world normal to the fragment shader. The normal is
-// divided by the model scale because the terrain group is scaled non-uniformly.
-function addWorldVaryings(shader: { vertexShader: string; fragmentShader: string }, noise = NOISE_GLSL) {
+// Passes the world normal to the fragment shader, with what it needs for its
+// pattern. The normal is divided by the model scale because the terrain group is
+// scaled non-uniformly. Where it is comes from vHaze (addHorizonFog), which is
+// measured from the camera; never use a place in world metres (Pattern, above).
+function addWorldVaryings(shader: { uniforms: object; vertexShader: string; fragmentShader: string }, noise: string, pattern: Pattern) {
+  Object.assign(shader.uniforms, pattern.uniforms);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;')
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWNormal;')
     .replace('#include <project_vertex>', `#include <project_vertex>
-      vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vWNormal = normalize(transpose(inverse(mat3(modelMatrix))) * normal); // turned as well as stretched, as a village's ground is`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec3 vWNormal;\n${noise}`);
+    .replace('#include <common>', `#include <common>\nvarying vec3 vWNormal; ${PATTERN_GLSL}\n${noise}`);
 }
 
 // The clear sky's colour looking along d (a unit vector, y up): warm on the
@@ -153,6 +239,9 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
       #include <tonemapping_fragment>`)
     .replace('#include <fog_fragment>', '');
 }
+
+// How much of the difference between a crown's lit and shaded sides is kept, 0 to 1.
+const CROWN_CONTRAST = 0.35;
 
 // skylight scales the light reaching shaded faces. Landmarks are drawn on both
 // sides and have a 'glow' attribute for parts that shine, mostly after dark.
@@ -218,6 +307,17 @@ vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in
           ${isLandmark ? 'snowed = mix(snowed, uSnow * 0.9 * smoothstep(0.25, 0.75, vTree.y), vTree.x);' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);`);
     }
+    // Light and shade across a tree's crown are drawn in towards an even light,
+    // or each looks painted with a gradient. Snow on it is lit as elsewhere.
+    if (rounded) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0 && NUM_HEMI_LIGHTS > 0
+{
+  float contrast = ${snow ? `mix(${CROWN_CONTRAST.toFixed(2)}, 1.0, snowed)` : CROWN_CONTRAST.toFixed(2)};
+  vec3 leaf = BRDF_Lambert(diffuseColor.rgb);
+  reflectedLight.directDiffuse = mix(directionalLights[0].color * leaf * 0.4, reflectedLight.directDiffuse, contrast);
+  reflectedLight.indirectDiffuse = mix((hemisphereLights[0].skyColor + hemisphereLights[0].groundColor) * 0.5 * leaf, reflectedLight.indirectDiffuse, contrast);
+}
+#endif`);
     // Snow is lit as the ground's is, or in shade it would shine out from it.
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${snow ? `mix(${skylight.toFixed(2)}, 1.0, snowed)` : skylight.toFixed(2)};`);
@@ -234,8 +334,9 @@ export const MOST_BARE = 12;
 export const plantUniforms = {
   uReach: { value: 100 },
   uWind:  { value: 0.15 },
+  uHome:  { value: new THREE.Vector2() }, // a spot near you, in whole metres, that uFeet and uBare are measured from
   uFeet:  { value: new THREE.Vector3() },
-  uBare:  { value: Array.from({ length: MOST_BARE }, () => new THREE.Vector3()) },
+  uBare: { value: Array.from({ length: MOST_BARE }, () => new THREE.Vector3()) },
 };
 export function createPlantMaterial(): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -244,22 +345,26 @@ export function createPlantMaterial(): THREE.Material {
     Object.assign(shader.uniforms, plantUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform float uTime, uReach, uWind; uniform vec3 uFeet, uBare[${MOST_BARE}];`)
+        uniform float uTime, uReach, uWind; uniform vec2 uHome; uniform vec3 uFeet, uBare[${MOST_BARE}];`)
+      // Far from the world's middle these numbers are only good to a centimetre, so plants are
+      // drawn from their own cell's corner, which only ever moves them (grass.ts), and compared
+      // with what's near you from uHome. Both are in whole metres, so nothing's lost between them.
       .replace('#include <project_vertex>', `
-        vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec3 root = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec2 corner = modelMatrix[3].xz, here = root.xz + (corner - uHome), there = root.xz + corner;
         float edge = uReach * mix(0.4, 1.0, fract(float(gl_InstanceID) * 0.61803));
-        float grown = 1.0 - smoothstep(edge * 0.8, edge, distance(root.xz, cameraPosition.xz));
-        for (int i = 0; i < ${MOST_BARE}; i++) if (uBare[i].z > 0.0) grown *= smoothstep(uBare[i].z, uBare[i].z + 0.3, distance(root.xz, uBare[i].xy));
-        vec4 standing = modelMatrix * instanceMatrix * vec4(transformed * grown, 1.0);
+        float grown = 1.0 - smoothstep(edge * 0.8, edge, distance(here, cameraPosition.xz - uHome));
+        for (int i = 0; i < ${MOST_BARE}; i++) if (uBare[i].z > 0.0) grown *= smoothstep(uBare[i].z, uBare[i].z + 0.3, distance(here, uBare[i].xy));
+        vec4 standing = instanceMatrix * vec4(transformed * grown, 1.0);
         float bend = max(0.0, standing.y - root.y);
-        float gust = 0.5 + 0.5 * sin(uTime * 1.6 - dot(root.xz, vec2(0.21, 0.09)) + 1.5 * sin(dot(root.xz, vec2(-0.05, 0.11))));
+        float gust = 0.5 + 0.5 * sin(uTime * 1.6 - dot(there, vec2(0.21, 0.09)) + 1.5 * sin(dot(there, vec2(-0.05, 0.11))));
         float flutter = sin(uTime * 5.0 + root.x * 3.1 + root.z * 4.7);
         standing.xz += vec2(0.85, 0.35) * bend * (uWind * (0.3 + gust) + flutter * (0.03 + uWind * 0.08));
-        vec2 aside = root.xz - uFeet.xz;
+        vec2 aside = here - uFeet.xz;
         float trodden = (1.0 - smoothstep(0.15, 0.65, length(aside))) * step(abs(root.y - uFeet.y), 1.0) * bend;
         standing.xz += normalize(aside + 0.001) * trodden * 0.8;
         standing.y -= trodden * 0.6;
-        vec4 mvPosition = viewMatrix * standing;
+        vec4 mvPosition = modelViewMatrix * standing;
         gl_Position = projectionMatrix * mvPosition;`);
     // Both sides of a leaf are lit from above, like the ground.
     shader.uniforms.uFrost = frostUniform;
@@ -326,9 +431,8 @@ export function createPlumeMaterial(kind: keyof typeof PLUMES): THREE.Material {
         float spin = puff * 40.0;
         vec3 at = vec3((fract(puff * 7.31) - 0.5) * 9.0, 0.0, (fract(puff * 3.77) - 0.5) * 3.0) * (1.0 - vAge * 0.6);
         at += vec3(sin(spin + vAge * 5.0) * 3.0 * vAge, vAge * 64.0, cos(spin * 1.3 + vAge * 4.0) * 3.0 * vAge);
-        vec4 world = modelMatrix * vec4(at, 1.0);
-        world.xz += vec2(0.85, 0.35) * pow(vAge, 1.6) * 34.0 * uSize; // the wind blows the same way everywhere
-        vec4 p = viewMatrix * world;
+        vec4 p = modelViewMatrix * vec4(at, 1.0); // never by way of the world's own metres, too coarse far out
+        p.xyz += mat3(viewMatrix) * vec3(0.85, 0.0, 0.35) * pow(vAge, 1.6) * 34.0 * uSize; // the wind blows the same way everywhere
         vDepth = -p.z;
         p.xy += position.xy * mix(2.2, 13.0, pow(vAge, 0.8)) * uSize;
         gl_Position = projectionMatrix * p;
@@ -351,9 +455,9 @@ export function createPlumeMaterial(kind: keyof typeof PLUMES): THREE.Material {
 }
 
 export function createGroundMaterial(): THREE.Material {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), on = groundPattern;
   mat.onBeforeCompile = shader => {
-    addWorldVaryings(shader, TEXTURE_NOISE_GLSL);
+    addWorldVaryings(shader, TEXTURE_NOISE_GLSL, on);
     addHorizonFog(shader);
     shader.uniforms.uNoise = { value: noiseTexture };
     Object.assign(shader.uniforms, roadMapUniforms, { uSnow: snowUniform, uLeaves: leavesUniform, uFrost: frostUniform });
@@ -376,6 +480,7 @@ export function createGroundMaterial(): THREE.Material {
       }
       void main() {`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 at = vHaze.xz + uEye; // metres from home
       // What sort of ground this is, from its colour: green with grass, white
       // with snow, or else bare.
       vec3 base = diffuseColor.rgb;
@@ -383,47 +488,47 @@ export function createGroundMaterial(): THREE.Material {
       float snowy = smoothstep(0.3, 0.5, base.b);
       float luma = dot(base, vec3(0.3, 0.6, 0.1));
       // Grassland runs from dry and yellowish to damp and mossy.
-      float damp = vnoise(vWPos.xz * 0.045 + 9.0) * 0.65 + grain(vWPos.xz * 0.23 + 40.0) * 0.35;
+      float damp = ${on.noise(0.045, 9)} * 0.65 + ${on.grain(0.23, 40)} * 0.35;
       diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.28, 1.07, 0.85), vec3(0.86, 0.93, 0.74), smoothstep(0.3, 0.7, damp)), green);
       // Fading in the fall, as the grass on it does (grass.ts).
       diffuseColor.rgb *= mix(vec3(1.0), vec3(${FADED.map(v => v.toFixed(2)).join(', ')}), green * uLeaves * ${FADES.toFixed(2)});
       // Worn patches of bare earth, ragged at the edges.
-      float worn = vnoise(vWPos.xz * 0.13 + 70.0) * 0.55 + grain(vWPos.xz * 0.6) * 0.3 + vnoise(vWPos.xz * 3.1) * 0.15 * resolved(vWPos.xz * 3.1);
+      float worn = ${on.noise(0.13, 70)} * 0.55 + ${on.grain(0.6)} * 0.3 + ${on.noise(3.1)} * 0.15 * resolved(at * 3.1);
       float earth = smoothstep(0.6, 0.7, worn) * green * (1.0 - snowy);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.35, 0.92, 0.5) * luma, earth * 0.7);
       // Pebbles, thickest on bare ground.
-      float stony = (1.0 - snowy) * mix(0.3, mix(0.03, 0.45, earth), green) * smoothstep(0.25, 0.6, vnoise(vWPos.xz * 0.21 + 5.0));
-      float seen = resolved(vWPos.xz * 5.0);
+      float stony = (1.0 - snowy) * mix(0.3, mix(0.03, 0.45, earth), green) * smoothstep(0.25, 0.6, ${on.noise(0.21, 5)});
+      float seen = resolved(at * 5.0);
       if (seen > 0.0) {
         for (int i = 0; i < 2; i++) {
-          vec3 s = pebbles(vWPos.xz * (i == 0 ? 2.6 : 6.5) + float(i) * 50.0, stony);
+          vec3 s = pebbles(i == 0 ? at * 2.6 + ${on.shift(2.6)} : at * 6.5 + ${on.shift(6.5)} + 50.0, stony);
           vec3 stone = vec3(1.1, 1.0, 0.82) * mix(0.09, 0.27, s.y) * (1.1 - 0.45 * s.z * s.z);
           diffuseColor.rgb = mix(diffuseColor.rgb, stone, s.x * seen);
         }
       }
       // Bare rock on steep slopes, with a ragged edge.
-      float ragged = vnoise(vWPos.xz * 0.15) * 0.12 + vnoise(vWPos.xz * 0.9) * 0.06;
+      float ragged = ${on.noise(0.15)} * 0.12 + ${on.noise(0.9)} * 0.06;
       float rock = smoothstep(0.80, 0.68, normalize(vWNormal).y + ragged - 0.09);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.13), rock * 0.85);
       // Under a roof (4, from village.ts), what grass there was has died back.
       diffuseColor.rgb = mix(diffuseColor.rgb, ${glslColor('#75654c')}, uSnow * smoothstep(1.02, 1.3, vSnowless) * 0.8);
       // Snow lying in winter, ragged where it gives out, and frost where snow would lie, thicker in patches.
-      float holds = (1.0 - rock) * smoothstep(0.75, 0.45, vSnowless + (vnoise(vWPos.xz * 0.7) - 0.5) * 0.4 * step(0.001, vSnowless));
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${FROST}, uFrost * holds * mix(0.1, 0.5, vnoise(vWPos.xz * 0.3)));
+      float holds = (1.0 - rock) * smoothstep(0.75, 0.45, vSnowless + (${on.noise(0.7)} - 0.5) * 0.4 * step(0.001, vSnowless));
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${FROST}, uFrost * holds * mix(0.1, 0.5, ${on.noise(0.3)}));
       float snowed = uSnow * holds;
       diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW}, snowed);
       // The old roads, beyond where their own meshes are drawn, fading out
       // towards the edge of the circle painted.
-      vec2 roadUV = (vWPos.xz - uRoadArea.xy) / uRoadArea.z;
+      vec2 roadUV = (at - uRoadCorner) / uRoadArea.z;
       vec2 road = texture2D(uRoadMap, roadUV).rg;
-      float roadShows = road.r * smoothstep(uRoadArea.w, uRoadArea.w * 1.1, distance(vWPos.xz, cameraPosition.xz))
+      float roadShows = road.r * smoothstep(uRoadArea.w, uRoadArea.w * 1.1, length(vHaze.xz))
         * smoothstep(1.0, 0.85, 2.0 * length(roadUV - 0.5));
       // Paler than the bed close to, as worn tracks look from afar.
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(${glslColor('#a69c84')}, ${glslColor('#99958a')}, road.g * 0.7), roadShows * mix(0.9, 0.35, snowed));
       // Brightness detail at several scales; the finest fade out before they shimmer.
-      float detail = (vnoise(vWPos.xz * 0.02) - 0.5) * 0.30 + (grain(vWPos.xz * 0.2) - 0.5) * 0.35;
-      detail += (grain(vWPos.xz * 1.7) - 0.5) * 0.45 * resolved(vWPos.xz * 3.6);
-      detail += (grain(vWPos.xz * 11.0) - 0.5) * 0.6 * resolved(vWPos.xz * 24.0);
+      float detail = (${on.noise(0.02)} - 0.5) * 0.30 + (${on.grain(0.2)} - 0.5) * 0.35;
+      detail += (${on.grain(1.7)} - 0.5) * 0.45 * resolved(at * 3.6);
+      detail += (${on.grain(11)} - 0.5) * 0.6 * resolved(at * 24.0);
       diffuseColor.rgb *= 1.0 + detail * mix(1.0, 0.4, snowed);`);
   };
   return mat;
@@ -435,8 +540,9 @@ export function createWaterMaterial(): THREE.Material {
   const mat = new THREE.MeshPhongMaterial({
     color: '#1d4f6e', specular: '#8899aa', shininess: 120, transparent: true, opacity: 0.86,
   });
+  const on = waterPattern;
   mat.onBeforeCompile = shader => {
-    addWorldVaryings(shader);
+    addWorldVaryings(shader, WATER_NOISE_GLSL, on);
     addHorizonFog(shader);
     shader.uniforms.uSnow = snowUniform;
     shader.vertexShader = shader.vertexShader
@@ -445,17 +551,18 @@ export function createWaterMaterial(): THREE.Material {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uTime, uSnow; uniform vec4 uCurrent; varying vec3 vFlow; varying float vIce;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec2 q = vWPos.xz * 0.6; float e = 0.15;
+        vec2 at = vHaze.xz + uEye; // metres from home
+        vec2 q = at * 0.6; float e = 0.15;
         // A river carries its ripples downstream. Each of two layers drifts
         // for a while then starts over, and they take turns, so the pattern
         // moves without ever smearing out.
         float runs = min(uCurrent.z, uCurrent.x + uCurrent.y * vFlow.z);
         vec2 drift = vFlow.xy * runs * 0.6;
         float rough = clamp(length(vFlow.xy), 0.0, 1.0) * smoothstep(0.6, 1.3, runs / uCurrent.w)
-          * (1.0 - smoothstep(500.0, 1000.0, distance(cameraPosition, vWPos))); // fading off before the coarse patches, which have none
-        float ph0 = fract(uTime / 1.5), ph1 = fract(uTime / 1.5 + 0.5), w0 = 1.0 - abs(2.0 * ph0 - 1.0);
+          * (1.0 - smoothstep(500.0, 1000.0, length(vHaze))); // fading off before the coarse patches, which have none
+        float ph0 = fract(uTime / ${glsl(RIPPLES_LAST)}), ph1 = fract(uTime / ${glsl(RIPPLES_LAST)} + 0.5), w0 = 1.0 - abs(2.0 * ph0 - 1.0);
         vec2 qa = q - drift * (ph0 - 0.5) * 1.5, qb = q - drift * (ph1 - 0.5) * 1.5 + 17.0;
-        #define RIPPLE(p) (vnoise((p) + uTime * vec2(0.5, 0.3)) + 0.6 * vnoise((p) * 2.3 - uTime * vec2(0.6, 0.8)))
+        #define RIPPLE(p) (vnoise((p) + ${on.shift(0.6)} + uTime * vec2(0.5, 0.3)) + 0.6 * vnoise((p) * 2.3 + ${on.shift(0.6 * 2.3)} - uTime * vec2(0.6, 0.8)))
         float ra = RIPPLE(qa), rb = RIPPLE(qb);
         vec2 slope = mix(vec2(RIPPLE(qb + vec2(e, 0.0)) - rb, RIPPLE(qb + vec2(0.0, e)) - rb),
                          vec2(RIPPLE(qa + vec2(e, 0.0)) - ra, RIPPLE(qa + vec2(0.0, e)) - ra), w0) / e;
@@ -464,7 +571,7 @@ export function createWaterMaterial(): THREE.Material {
         // Where it runs fast, thin streaks of white water drawn out along the current.
         vec2 way = length(vFlow.xy) > 0.001 ? normalize(vFlow.xy) : vec2(1.0, 0.0);
         mat2 toFlow = mat2(way.x, -way.y, way.y, way.x); // (along, across)
-        vec2 sa = toFlow * qa * vec2(0.7, 5.0), sb = toFlow * qb * vec2(0.7, 5.0);
+        vec2 sa = toFlow * (qa + uStreaks.xy * 0.6) * vec2(0.7, 5.0), sb = toFlow * (qb + uStreaks.zw * 0.6) * vec2(0.7, 5.0);
         float churn = mix(vnoise(sb + 3.0) * 0.7 + vnoise(sb * 2.3) * 0.3, vnoise(sa + 3.0) * 0.7 + vnoise(sa * 2.3) * 0.3, w0);
         float foam = rough * smoothstep(0.72, 0.9, churn) * resolved(sa);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.86), foam * 0.6);
@@ -473,26 +580,25 @@ export function createWaterMaterial(): THREE.Material {
         // cracks across it, and snow drifted over the rest.
         float frozen = uSnow * smoothstep(0.0, 0.015, vIce), drifted = 0.0;
         if (frozen > 0.0) {
-          vec2 at = vWPos.xz;
-          float lie = vnoise(at * 0.035 + 11.0) * 0.6 + vnoise(at * vec2(0.09, 0.2) + 5.0) * 0.28 + vnoise(at * vec2(0.5, 1.1)) * 0.12;
+          float lie = ${on.noise(0.035, 11)} * 0.6 + ${on.noise(0.09, 5, 0.2)} * 0.28 + ${on.noise(0.5, 0, 1.1)} * 0.12;
           drifted = smoothstep(0.42, 0.56, lie) * 0.92;
           // It's cracked into plates some 9 m across: how near the edge between the two nearest middles.
-          vec2 bent = at / 9.0 + 0.12 * vec2(vnoise(at * 0.5), vnoise(at * 0.5 + 40.0)), first = vec2(9.0), second = vec2(9.0);
+          vec2 bent = at / 9.0 + ${on.shift(1 / 9)} + 0.12 * vec2(${on.noise(0.5)}, ${on.noise(0.5, 40)}), first = vec2(9.0), second = vec2(9.0);
           for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
-            vec2 cell = floor(bent) + vec2(float(i), float(j)), to = cell + vec2(hash21(cell), hash21(cell + 57.3)) - bent;
+            vec2 cell = floor(bent) + vec2(float(i), float(j)), to = cell + vec2(hash21(cell), hash21(mod(cell, ${WATER_REPEATS}.0) + 57.3)) - bent;
             if (dot(to, to) < dot(first, first)) { second = first; first = to; } else if (dot(to, to) < dot(second, second)) second = to;
           }
           float crack = 1.0 - smoothstep(0.002, 0.012, dot(0.5 * (first + second), normalize(second - first)));
-          crack *= smoothstep(0.3, 0.55, vnoise(at * 0.13 + 70.0)); // closed up here and there
-          vec3 sheet = mix(vec3(0.17, 0.27, 0.33), vec3(0.34, 0.45, 0.50), vnoise(at * 0.07 + 30.0));
+          crack *= smoothstep(0.3, 0.55, ${on.noise(0.13, 70)}); // closed up here and there
+          vec3 sheet = mix(vec3(0.17, 0.27, 0.33), vec3(0.34, 0.45, 0.50), ${on.noise(0.07, 30)});
           sheet = mix(sheet, vec3(0.62, 0.70, 0.74), crack * 0.6 * resolved(at * 1.2));
-          sheet = mix(sheet, ${SNOW}, drifted) * (1.0 + (vnoise(at * 1.9) - 0.5) * 0.12 * resolved(at * 1.9));
+          sheet = mix(sheet, ${SNOW}, drifted) * (1.0 + (${on.noise(1.9)} - 0.5) * 0.12 * resolved(at * 1.9));
           diffuseColor = mix(diffuseColor, vec4(sheet, 1.0), frozen);
           wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), frozen));
         }
         normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `
-        vec3 toEye = normalize(cameraPosition - vWPos);
+        vec3 toEye = -normalize(vHaze);
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, wN), 0.0), 5.0);
         vec3 refl = reflect(-toEye, wN);
         fresnel *= 0.75; // rough water never mirrors fully, even edge-on
@@ -547,6 +653,7 @@ export class Environment {
 
   constructor(scene: THREE.Scene) {
     scene.fog = this.fog;
+    scene.onBeforeRender = (_renderer, _scene, camera) => measureFrom(camera);
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 24),
       new THREE.ShaderMaterial({

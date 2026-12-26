@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { createStats, MILES_PER_TILE } from '../playerStats';
-import { bearingOf } from '../ruins';
+import { COMPASS, POINT_DEG, bearingOf } from '../ruins';
 import { Journey } from './journey';
 import { KINDS, Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
-import { COMPASS, firstSights, isHidden } from './route';
+import { firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
 import { countryAt } from './country';
 import { isNatural } from './features';
@@ -22,7 +22,7 @@ const stages = legs.flatMap(({ world, name, route }) =>
   route.stages.map((stage, i) => ({ world, name: `${name} stage ${i}`, stage, text: route.directions[i] })));
 const failing = (test: (s: typeof stages[number]) => boolean) => stages.filter(s => !test(s)).map(s => s.name);
 
-const headingIn = (text: string) => COMPASS.indexOf(text.match(/\b(?:north|south)?(?:east|west)\b|\b(?:north|south)\b/)![0]) * 45;
+const headingIn = (text: string) => COMPASS.indexOf(text.match(/\b(?:north|south|east|west)[a-z-]*/)![0]) * POINT_DEG;
 
 describe('directions', () => {
   it('exist for every leg, from its start to its goal', () => {
@@ -46,18 +46,33 @@ describe('directions', () => {
     expect(exposed.length).toBeLessThanOrEqual(legs.length * 0.05);
   });
 
-  it('bring it into view later for most people who go roughly the right way', () => {
+  // Off for the time being, at the user's request: tuning the planner to it cost variety in the landmarks.
+  it.skip('bring it into view later for most people who go roughly the right way', () => {
     const finders = ({ stage, world }: typeof stages[number]) => firstSights(world.terrain, stage).filter(Number.isFinite).length;
     expect(failing(s => finders(s) >= 2)).toEqual([]);
     expect(failing(s => finders(s) >= 3).length).toBeLessThanOrEqual(stages.length * 0.03);
   });
 
-  it('are true but rough: eight compass points, to the nearest two miles, no times', () => {
+  it('are true but rough: sixteen compass points, to the nearest two miles, no times', () => {
     expect(failing(({ stage: { from, to }, text }) => {
       const off = Math.abs(((bearingOf(to.x - from.x, to.y - from.y) - headingIn(text) + 540) % 360) - 180);
       const miles = Number(text.match(/(\d+) miles/)![1]), actual = distance(from, to) * MILES_PER_TILE;
-      return off <= 22.5 && miles % 2 === 0 && (miles === 2 ? actual < 3 : Math.abs(miles - actual) <= 1) && !/hour/.test(text);
+      return off <= POINT_DEG / 2 && miles % 2 === 0 && (miles === 2 ? actual < 3 : Math.abs(miles - actual) <= 1) && !/hour/.test(text);
     })).toEqual([]);
+  });
+
+  it('set stops some nine miles apart, but anything from a short walk to a long day’s', () => {
+    const miles = legs.flatMap(({ route }) => route.stages.slice(0, -1).map(s => distance(s.from, s.to) * MILES_PER_TILE)).sort((a, b) => a - b);
+    const at = (share: number) => miles[Math.floor(share * (miles.length - 1))];
+    expect(at(0.5)).toBeGreaterThan(8);
+    expect(at(0.5)).toBeLessThan(11);
+    expect(at(0.1)).toBeLessThan(6);
+    expect(at(0.9)).toBeGreaterThan(13);
+    expect(at(1)).toBeLessThan(18);
+    // No one distance is what most of the directions say.
+    const said = new Map<string, number>();
+    for (const { text } of stages) { const n = text.match(/(\d+) miles/)![1]; said.set(n, (said.get(n) ?? 0) + 1); }
+    expect(Math.max(...said.values())).toBeLessThan(stages.length * 0.3);
   });
 
   it('describe landmarks unlike anything else in the area', () => {
@@ -141,7 +156,11 @@ describe('Landmarks', () => {
     const share = (reach: string) => marks.filter(l => kindOf(l.kind).reach === reach).length / marks.length;
     expect(share('far')).toBeGreaterThan(0.08); // only one kind is seen from far off
     expect(share('mid')).toBeGreaterThan(0.2);
-    expect(share('near')).toBeGreaterThan(0.05);
+    expect(share('near')).toBeGreaterThan(0.18);
+    // Small ones on long stages too, not only the big ones that are easy to see.
+    const long = legs.flatMap(({ route }) => route.stops.filter((s, i): s is Landmark => !isNatural(s) && distance(route.stages[i].from, s) * MILES_PER_TILE > 10));
+    expect(long.filter(l => kindOf(l.kind).reach === 'near').length / long.length).toBeGreaterThan(0.12);
+    expect(long.filter(l => kindOf(l.kind).reach === 'far').length / long.length).toBeLessThan(0.3);
     // Most kinds: with some 120 landmarks over eight worlds and thirty kinds, a few will miss out.
     expect(new Set(marks.map(l => l.kind)).size).toBeGreaterThanOrEqual(Math.ceil(KINDS.length * 0.8));
   });

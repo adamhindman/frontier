@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createTerrain, METRES_PER_TILE as M } from './terrain';
 import { GRIDS, NATIONS, Settlements, terrace, waterGrid, type Site, type Size } from './settlements';
+import { frameOf, worldOf } from './settlementModels';
 import { BANK } from './villagePlan';
 
 const SEED = 'settle-test', terrain = createTerrain(SEED);
@@ -98,6 +99,18 @@ describe('settlements', () => {
       const behind = terrain.sample(s.x + ux * grid.back / M, s.y + uy * grid.back / M);
       expect(behind.wet, `${s.id} behind`).toBeLessThan(0);
       expect(Math.abs(behind.height - s.level - BANK), `${s.id} behind`).toBeLessThan(GRIDS[s.size].eased + 0.3);
+    }
+  });
+
+  it('stand a Lethmari homestead at the shore, its jetty reaching dry land one end and over deep water the other', () => {
+    const lethmari = homesteads.filter(s => s.nation === 'lethmari');
+    expect(lethmari.some(s => s.river)).toBe(true);
+    for (const s of lethmari) {
+      const frame = frameOf(s, M), at = (x: number, z: number) => { const [wx, wz] = worldOf(frame, x, z); return terrain.sample(wx / M, wz / M); };
+      // The jetty runs from z = 12.6 out to -9, its planks 1 m over the water (homesteads.ts).
+      expect(at(0.4, 13).wet, `${s.id} ashore`).toBeLessThan(0);
+      expect(1 - (at(0.4, 13).height - s.level), `${s.id} step up`).toBeLessThan(1.2);
+      for (const z of [-5, -9, -13]) expect(at(0.7, z).wet, `${s.id} at ${z}`).toBeGreaterThan(0.35);
     }
   });
 

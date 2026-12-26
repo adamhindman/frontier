@@ -39,11 +39,11 @@ export interface MapPin {
 
 // Miles from start to ruins 0, then ruin to ruin, then on to the City: short
 // enough to walk, long enough to need the directions.
-export const RUINS_LEG_MILES   = [10, 25, 35, 50];
-export const CAPITAL_LEG_MILES = 80;
+export const RUINS_LEG_MILES   = [20, 50, 70, 100];
+export const CAPITAL_LEG_MILES = 160;
 // The second chapter, from the City to ruins 4, on through the rest, and to the
 // next city: each leg a bit longer than its like in the first.
-export const ONWARD_LEG_MILES = [27.5, 40, 55, 90];
+export const ONWARD_LEG_MILES = [55, 80, 110, 180];
 
 /** Whether a place is a city: 'capital' is the City, 'capital_2' the next. */
 export const isCity = (id: string) => id.startsWith('capital');
@@ -70,7 +70,13 @@ export interface Place extends MapPin {
 
 // Stops you've come up to (seen: sketched on the map, the directions to them
 // struck through) and touched (marked: filled in on the map), by id.
-export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]; stops?: { seen: string[]; marked: string[] } }
+export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]; stops?: { seen: string[]; marked: string[] }; muster?: Muster }
+
+/**
+ * How far along the end of the first chapter is, once you've come to the City: you're to wait there for
+ * the expedition, it has come, or you've reported to the Commodore. Only the last two are saved.
+ */
+export type Muster = 'waiting' | 'arrived' | 'reported';
 
 // A stop on the way that you know of from the directions.
 export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: NaturalStop['natural']; leg: number; stage: number }
@@ -156,6 +162,7 @@ export class Journey {
     this.read = new Set(save?.read ?? []);
     this.seen = new Set(save?.stops?.seen ?? []);
     this.marked = new Set(save?.stops?.marked ?? []);
+    this.mustered = save?.muster;
     if (save) {
       this.quests.restore(save.quests.map(q => q.id === 'quest_capital' ? { ...q, title: CITY_QUEST } : q)); // it was once called the capital
       // Places from when you named them by hand, left unnamed, and the City from when its name differed with each seed.
@@ -178,14 +185,27 @@ export class Journey {
   }
 
   toSave(): JourneySave {
-    return { places: this.places, quests: this.quests.getSaveData(), read: [...this.read], stops: { seen: [...this.seen], marked: [...this.marked] } };
+    return { places: this.places, quests: this.quests.getSaveData(), read: [...this.read], stops: { seen: [...this.seen], marked: [...this.marked] }, ...this.mustered && { muster: this.mustered } };
   }
 
   get activeQuests() { return this.quests.getAll().filter(q => q.status === 'active'); }
   /** What the journal's Quests tab lists. The quests above only track places, under names you may not know yet. */
   get questLog(): { title: string; isDone: boolean }[] {
-    return [{ title: `Find the lost city of ${CITY_NAME}`, isDone: this.find('capital')?.known === 'found' }];
+    const { muster } = this;
+    return [
+      { title: `Find the lost city of ${CITY_NAME}`, isDone: !!muster },
+      ...muster ? [{ title: 'Wait in the City for the expedition', isDone: muster !== 'waiting' }] : [],
+      ...muster && muster !== 'waiting' ? [{ title: 'Report to the Commodore’s tent', isDone: muster === 'reported' }] : [],
+    ];
   }
+
+  private mustered: Muster | undefined;
+  /** Null until you've come to the City. */
+  get muster(): Muster | null { return this.find('capital')?.known === 'found' ? this.mustered ?? 'waiting' : null; }
+  /** You've spent a night in the City, and the expedition has caught up with you. */
+  expeditionCame() { if (this.muster === 'waiting') this.mustered = 'arrived'; }
+  report() { if (this.muster === 'arrived') this.mustered = 'reported'; }
+
   get namedRuins() { return this.quests.getAll().filter(q => q.id.startsWith('quest_ruins_') && q.status === 'complete').length; }
   get capitalUnlocked() { return this.namedRuins >= RUINS_IN_CHAIN; }
 
@@ -328,6 +348,22 @@ export class Journey {
       }
     }
     return null;
+  }
+
+  // Where the newest directions send you next, for testing: the stop after the
+  // furthest you've come to, or the leg's end. Only what you've read of, so
+  // null where the directions you have run out.
+  get nextWaypoint(): { id: string; x: number; y: number; reach: number; isStop: boolean } | null {
+    let leg = this.goals.length - 1;
+    while (leg > 0 && this.foundAt(this.fromId(leg)) === 0) leg--;
+    const { id, tile } = this.goals[leg];
+    if (this.find(id)?.known === 'found') return null;
+    const stops = this.routes[leg]?.stops ?? [];
+    const reached = stops.reduce((n, s, k) => this.seen.has(s.id) ? k + 1 : n, 0);
+    const next = this.knownStops.find(s => s.leg === leg && s.stage >= reached);
+    if (next) return { id: next.id, x: next.x, y: next.y, reach: next.reach, isStop: true };
+    if (!this.hasRead(leg, this.stageCount(leg) - 1)) return null;
+    return { id, x: tile.tileX, y: tile.tileY, reach: (isCity(id) ? CAPITAL_FIND_TILES : FIND_RADIUS_TILES) - 0.5, isStop: false };
   }
 
   // Notes that you've come up to a stop, which strikes out the directions that

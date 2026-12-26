@@ -12,6 +12,7 @@ import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead 
 import { plumeGeometry } from './landmarkModels';
 import { RIVER, planLethmari } from './lethmariPlan';
 import { LethmariVillage } from './lethmariVillage';
+import type { Speaker } from './murmur';
 import type { Settlements, Site } from './settlements';
 import { turn, type Solids } from './solids';
 import { Village, type Villager } from './village';
@@ -161,6 +162,15 @@ export class SettlementModels {
     return best;
   }
 
+  // Everyone in those within `reach` metres of (x, z), and where they are in the world, for murmur.ts.
+  speakers(x: number, z: number, reach: number): Speaker[] {
+    return [...this.shown.values()].filter(({ site, frame }) => Math.hypot(frame.x - x, frame.z - z) < site.reach * INSIDE + reach)
+      .flatMap(({ village, frame }) => village.people.map(villager => {
+        const [sx, sz] = worldOf(frame, villager.person.position.x, villager.person.position.z);
+        return { villager, x: sx, z: sz };
+      }));
+  }
+
   // What's built, for finding the nearest.
   get built(): Site[] { return [...this.shown.values()].map(s => s.site); }
 
@@ -177,7 +187,7 @@ export class SettlementModels {
     if (this.building?.site.id !== site.id) {
       // Only one at a time: one already begun is let go, to be started afresh later.
       this.abandon();
-      const frame = this.frameOf(site, m), { land } = this, world = (x: number, z: number) => worldOf(frame, x, z);
+      const frame = frameOf(site, m), { land } = this, world = (x: number, z: number) => worldOf(frame, x, z);
       Village.laying = {
         groundAt: (x, z) => land.height(...world(x, z)) - frame.y,
         colorAt: (x, z, into) => land.color(...world(x, z), into),
@@ -232,20 +242,6 @@ export class SettlementModels {
       : new LethmariVillage(material, seed, site.river);
   }
 
-  // On land, its middle on its terrace. Over water, turned so that its plan's
-  // shore lies along the real one, at the water's level: on a lake, where the
-  // street meets it; on a river, the middle of the stretch of bank it's along.
-  private frameOf(site: Site, m: number): Frame {
-    const x = site.x * m, z = site.y * m;
-    if (site.nation !== 'lethmari') return { x, y: site.level, z, rot: site.facing };
-    if (site.size === 'homestead' || site.river) {
-      const [ox, oz] = turn(0, site.river ? RIVER.bank : SHORE, site.facing);
-      return { x: x - ox, y: site.level, z: z - oz, rot: site.facing };
-    }
-    const { landing, gate } = planLethmari(site.seed), rot = site.facing - gate.facing, [ox, oz] = turn(landing.x, landing.z, rot);
-    return { x: x - ox, y: site.level, z: z - oz, rot };
-  }
-
   private drop(id: string) {
     const shown = this.shown.get(id);
     if (!shown) return;
@@ -256,8 +252,23 @@ export class SettlementModels {
   }
 }
 
+// On land, its middle on its terrace. Over water, turned so that its plan's
+// shore lies along the real one, at the water's level: for a homestead, on a
+// lake or a river, its own shore; for a village on a lake, where the street
+// meets it; on a river, the middle of the stretch of bank it's along.
+export function frameOf(site: Site, m: number): Frame {
+  const x = site.x * m, z = site.y * m;
+  if (site.nation !== 'lethmari') return { x, y: site.level, z, rot: site.facing };
+  if (site.size === 'homestead' || site.river) {
+    const [ox, oz] = turn(0, site.size === 'homestead' ? SHORE : RIVER.bank, site.facing);
+    return { x: x - ox, y: site.level, z: z - oz, rot: site.facing };
+  }
+  const { landing, gate } = planLethmari(site.seed), rot = site.facing - gate.facing, [ox, oz] = turn(landing.x, landing.z, rot);
+  return { x: x - ox, y: site.level, z: z - oz, rot };
+}
+
 // From a village's own frame to the world's, in metres.
-function worldOf(frame: Frame, x: number, z: number) {
+export function worldOf(frame: Frame, x: number, z: number) {
   const [ox, oz] = turn(x, z, frame.rot);
   return [frame.x + ox, frame.z + oz] as const;
 }

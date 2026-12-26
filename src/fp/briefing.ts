@@ -45,6 +45,9 @@ export const FAREWELL: Passage = { title: COMMODORE, lines: [
   'W A S D to walk, Shift to run. Follow the directions in your journal (Q).',
 ] };
 
+/** What he says when you report to him at the City. A placeholder: the words will be the user's. */
+export const WELCOME: Passage[] = [{ title: COMMODORE, lines: ['[Placeholder: the Commodore welcomes you to the City, gives you a medal, and tells you to take what’s on the table.]'] }];
+
 /** What you're told once he's done talking. */
 export const TAKE_THEM: Passage = { title: 'Your things', lines: ['Look at each thing on the table, and the pack on the floor, and click to take it, or press Enter to take them all.'] };
 

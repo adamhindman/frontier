@@ -4,9 +4,8 @@
 // shows in prices, and in how you're treated. No DOM or Three.js.
 
 import { MILES_PER_TILE } from '../playerStats';
-import { bearingOf } from '../ruins';
+import { COMPASS, bearingOf, pointOf } from '../ruins';
 import { NATIONS, type NationId } from './peoples';
-import { COMPASS } from './route';
 import { saying } from './tongues';
 import { MARKUP, listed, paying, some, type Part } from './trade';
 import type { Item } from './inventory';
@@ -158,7 +157,7 @@ export function theWay(elder: Someone, to: { dx: number; dy: number; nation?: Na
     const said = says(elder, ['There are no more of us near here.', 'Our people are far from here. Many days.'], rand);
     return { lines: [`${He} shakes ${his} head slowly, and waves a hand at the far country all round: “${said}”`] };
   }
-  const way = COMPASS[Math.round(bearingOf(to.dx, to.dy) / 45) % 8];
+  const way = COMPASS[pointOf(bearingOf(to.dx, to.dy))];
   const spoken = `${days === 0.5 ? 'Half a day' : `${COUNT[days]} day${days > 1 ? 's' : ''}`} ${way} of here. Many ${name} live there.`;
   const count = days === 0.5 ? 'one finger, bent halfway down' : FINGERS[days];
   const many = pick([`sweeps ${his} hand wide, as if over a great crowd of ${name}`, `opens and closes both hands again and again, as if counting more ${name} than ${he} could`], rand);

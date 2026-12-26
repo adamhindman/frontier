@@ -1,5 +1,5 @@
-// Hauling yourself out of the water onto low stonework. Headless; where you can
-// is Solids.ledge().
+// Hauling yourself out of the water onto low stonework, or up from the ground
+// onto something low. Headless; where you can is Solids.ledge() and mantle().
 
 import { smoothstep } from './terrain';
 

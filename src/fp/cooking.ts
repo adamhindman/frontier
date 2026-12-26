@@ -13,6 +13,7 @@ export const STONE_LEFT = 10 / 6;  // tiles, 10 m: further from a fire than this
 export interface Steak {
   place: number; // on the stone: 0 up to STEAKS
   days: number;  // since it was laid there
+  got?: number;  // the day you got the meat (spoilage.ts); absent in saves from before it went bad
 }
 export type Doneness = 'raw' | 'cooked' | 'burnt';
 

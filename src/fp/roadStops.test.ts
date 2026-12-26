@@ -5,12 +5,12 @@ import { Journey, isCity } from './journey';
 import { Landmarks, clearing, distance, type Landmark } from './landmarks';
 import { crossingsOn } from './roadWater';
 import { GATE, GROUND } from './ruinKinds';
-import { COMPASS } from './route';
-import { waysOn } from './roadStops';
+import { COMPASS } from '../ruins';
+import { goesThatWay, waysOn } from './roadStops';
 import { METRES_PER_TILE, createTerrain, findStart } from './terrain';
 
 // Worlds whose directions between them use every kind of road stop.
-const worlds = ['expedition-1', 'world-6', 'world-7', 'world-11', 'world-14', 'world-17', 'world-20'].map(seed => {
+const worlds = ['expedition-1', 'world-4', 'world-6', 'world-8', 'world-14', 'world-20', 'world-24'].map(seed => {
   const terrain = createTerrain(seed), at = findStart(terrain);
   const journey = new Journey(terrain, createStats(), seed, { tileX: Math.round(at.x), tileY: Math.round(at.y) });
   const placed = journey.routes.flatMap(r => r?.landmarks ?? []);
@@ -101,8 +101,9 @@ describe('stops on the roads', () => {
     for (const { stop, next, journey, name } of stops) {
       if (!/An old road goes that way/.test(next)) continue;
       said++;
-      const heading = COMPASS.indexOf(next.match(/\b(?:north|south)?(?:east|west)\b|\b(?:north|south)\b/)![0]);
-      expect(waysOn(journey.roads, stop), name).toContain(heading);
+      const heading = COMPASS.indexOf(next.match(/\b(?:north|south|east|west)[a-z-]*/)![0]);
+      expect(heading, name).toBeGreaterThanOrEqual(0);
+      expect(waysOn(journey.roads, stop).some(w => goesThatWay(w, heading)), name).toBe(true);
     }
     expect(said).toBeGreaterThan(0);
   });

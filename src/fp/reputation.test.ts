@@ -64,6 +64,7 @@ describe('a gift to a chief', () => {
     expect(theWay(elder, { dx: 0, dy: 0.4 * day }, rand).lines[0]).toMatch(/points south, holds up one finger, bent halfway down/);
     expect(theWay(elder, { dx: 0, dy: 5 * day }, rand).lines[0]).toMatch(/all five fingers/);
     expect(theWay(elder, { dx: 0, dy: -day, nation: 'brennoi' }, rand).lines[0]).toMatch(/^She points north, .*Brennoi/);
+    expect(theWay(elder, { dx: 0.4 * day, dy: -day }, rand).lines[0]).toMatch(/^She points north-northeast, /);
     expect(theWay(elder, { dx: 9 * day, dy: 0 }, rand).lines[0]).toMatch(/shakes her head/);
     expect(theWay(elder, null, rand).lines[0]).toMatch(/shakes her head/);
   });

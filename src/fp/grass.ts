@@ -259,11 +259,13 @@ export class Grass {
   update(px: number, py: number, metresPerTile: number, verticalScale: number, budgetMs: number,
     feet: THREE.Vector3, bare: { x: number; z: number; r: number }[], wind: number) {
     plantUniforms.uReach.value = grassTuning.reach;
-    plantUniforms.uFeet.value.copy(feet);
+    const homeX = Math.round(feet.x), homeZ = Math.round(feet.z);
+    plantUniforms.uHome.value.set(homeX, homeZ);
+    plantUniforms.uFeet.value.set(feet.x - homeX, feet.y, feet.z - homeZ);
     plantUniforms.uWind.value += (wind - plantUniforms.uWind.value) * 0.02;
     const nearest = bare.length > MOST_BARE
       ? [...bare].sort((a, b) => Math.hypot(a.x - feet.x, a.z - feet.z) - Math.hypot(b.x - feet.x, b.z - feet.z)) : bare;
-    plantUniforms.uBare.value.forEach((v, i) => { const b = nearest[i]; if (b) v.set(b.x, b.z, b.r); else v.set(0, 0, 0); });
+    plantUniforms.uBare.value.forEach((v, i) => { const b = nearest[i]; if (b) v.set(b.x - homeX, b.z - homeZ, b.r); else v.set(0, 0, 0); });
 
     const deadline = performance.now() + budgetMs, reach = grassTuning.reach / metresPerTile;
     const away = (cx: number, cy: number) =>

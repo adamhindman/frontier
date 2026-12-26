@@ -29,19 +29,18 @@ const FUR_BEDROLL = buildFurBedroll();
 
 /** Your pack, standing at the origin, its front towards +z. */
 export function drawPack(b: Builder) {
-  const CANVAS = '#63604a', LEATHER = '#4c3828', BRASS = '#b89545';
+  const HIDE = '#85522e', LEATHER = '#4c3828', BRASS = '#b89545';
   b.posed([0, 0, 0], [-0.13, 0, 0.04], () => {
-    b.add(soft(0.42, 0.52, 0.25, 0.08).translate(0, 0.26, 0), CANVAS, 0.04);
+    b.add(soft(0.42, 0.52, 0.25, 0.08).translate(0, 0.26, 0), HIDE, 0.06);
     b.add(soft(0.45, 0.13, 0.31, 0.055).translate(0, 0.52, 0.015), LEATHER, 0.05);       // the flap
     b.add(soft(0.43, 0.2, 0.03, 0.013).translate(0, 0.43, 0.145), LEATHER, 0.05);
-    b.add(soft(0.28, 0.2, 0.1, 0.04).translate(0, 0.17, 0.15), CANVAS, 0.04);            // pockets
+    b.add(soft(0.28, 0.2, 0.1, 0.04).translate(0, 0.17, 0.15), HIDE, 0.06);            // pockets
     for (const s of [-1, 1]) {
-      b.add(soft(0.09, 0.25, 0.17, 0.035).translate(0.235 * s, 0.19, 0), CANVAS, 0.04);
+      b.add(soft(0.09, 0.25, 0.17, 0.035).translate(0.235 * s, 0.19, 0), HIDE, 0.06);
       b.add(soft(0.032, 0.34, 0.012, 0.005).translate(0.11 * s, 0.36, 0.167), '#3d2615', 0.05); // straps, buckled
       b.add(soft(0.05, 0.04, 0.016, 0.006).translate(0.11 * s, 0.31, 0.172), BRASS, 0.05);
       b.add(new THREE.TorusGeometry(0.17, 0.018, 6, 12, Math.PI).rotateZ(-Math.PI / 2).rotateY(Math.PI / 2).scale(1, 1.1, 0.7).translate(0.11 * s, 0.28, -0.12), LEATHER, 0.05); // for the shoulders
     }
-    b.add(new THREE.CylinderGeometry(0.065, 0.065, 0.46, 12).rotateZ(Math.PI / 2).translate(0, 0.635, 0), '#4d5a4a', 0.05); // a rolled cloth on top
   });
   // A tin cup hung at its side.
   b.add(new THREE.CylinderGeometry(0.04, 0.035, 0.07, 12).translate(0.3, 0.2, 0.1), '#a9acae', 0.05);
@@ -97,19 +96,20 @@ export class CampModel {
 
   constructor() { this.group.add(this.bed, this.pack, this.seat); }
 
-  // Which of the seat and the bed a ray meets first within its reach, if
-  // either, and how many metres away.
-  pick(ray: THREE.Raycaster): { what: 'seat' | 'bed'; distance: number } | null {
+  // Which of the seat, the bed and the pack a ray meets first within its
+  // reach, if any, and how many metres away.
+  pick(ray: THREE.Raycaster): { what: 'seat' | 'bed' | 'pack'; distance: number } | null {
     if (!this.group.visible) return null;
     const onBed = this.bed.visible ? ray.intersectObject(this.bed)[0]?.distance ?? Infinity : Infinity;
+    const onPack = this.bed.visible ? ray.intersectObject(this.pack)[0]?.distance ?? Infinity : Infinity; // not while you're still laying things out
     let onSeat = Infinity;
     if (this.seat.visible) {
       const middle = this.seat.position.clone().addScaledVector(UP, SEAT_HEIGHT / 2);
       const at = ray.ray.intersectSphere(new THREE.Sphere(middle, SEAT_CLICK), new THREE.Vector3());
       if (at) onSeat = at.distanceTo(ray.ray.origin);
     }
-    const distance = Math.min(onBed, onSeat);
-    return distance > ray.far ? null : { what: onSeat < onBed ? 'seat' : 'bed', distance };
+    const distance = Math.min(onBed, onSeat, onPack);
+    return distance > ray.far ? null : { what: distance === onSeat ? 'seat' : distance === onBed ? 'bed' : 'pack', distance };
   }
 
   // height is the ground's, in metres at a spot in metres. fur: your bedroll is

@@ -26,7 +26,7 @@ const bundle = (z: number, top: boolean): Ware => ({
   draw: b => b.posed([0.75, top ? 0.23 : 0.13, z], [0, 0, Math.PI / 2], () => b.drum(0, -0.12, 0, 0.05, 0.05, 0.24, '#e0d5b8', 7)),
 });
 const haunch = (x: number, z: number, s: number, hex: string): Ware => ({
-  item: 'cooked', count: 3, called: 'a smoked haunch', box: [x, 0.15, z, 0.44 * s, 0.18 * s, 0.3 * s],
+  item: 'smoked', count: 3, called: 'a smoked haunch', box: [x, 0.15, z, 0.44 * s, 0.18 * s, 0.3 * s],
   draw: b => b.rock(x, 0.15, z, 0.2 * s, 0.08 * s, 0.14 * s, hex, 0.15, 1),
 });
 

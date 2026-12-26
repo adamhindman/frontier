@@ -27,7 +27,7 @@ export class Gunsmoke {
   readonly mesh: THREE.Mesh;
   private puffs: Puff[] = [];
   private geometry = new THREE.InstancedBufferGeometry();
-  private place = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); // where, and how big
+  private place = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); // where, from the mesh, and how big
   private look = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);  // tint and opacity
   private ways = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 2), 2);  // turn, and glow
   private light = { value: 1 };
@@ -48,7 +48,7 @@ export class Gunsmoke {
         varying vec2 vAt; varying vec4 vLook; varying vec2 vWays;
         void main() {
           vAt = position.xy; vLook = look; vWays = ways;
-          vec4 eye = viewMatrix * vec4(place.xyz, 1.0);
+          vec4 eye = modelViewMatrix * vec4(place.xyz, 1.0);
           eye.xy += position.xy * place.w;
           vLook.a *= smoothstep(0.3, 1.4, -eye.z); // so walking through it doesn't flicker
           gl_Position = projectionMatrix * eye;
@@ -133,9 +133,12 @@ export class Gunsmoke {
     this.puffs = this.puffs.filter(p => p.age < p.life);
     this.mesh.visible = this.puffs.length > 0;
     this.geometry.instanceCount = this.puffs.length;
+    // Placed from the newest puff, not the world's middle, or far from there they'd shake.
+    const home = this.mesh.position;
+    if (this.puffs.length) home.copy(this.puffs[this.puffs.length - 1].at);
     this.puffs.forEach((p, i) => {
       const t = p.age / p.life, radius = p.to + (p.from - p.to) * Math.exp(-p.age * p.swell);
-      this.place.setXYZW(i, p.at.x, p.at.y, p.at.z, radius);
+      this.place.setXYZW(i, p.at.x - home.x, p.at.y - home.y, p.at.z - home.z, radius);
       this.look.setXYZW(i, ...p.tint, p.alpha * (1 - t) ** 1.2);
       this.ways.setXY(i, p.spin + p.age * 0.08, p.glow);
     });

@@ -125,6 +125,8 @@ class Fireflies {
     const cx = Math.floor(a.x / FLY_CELL), cz = Math.floor(a.z / FLY_CELL), key = `${cx},${cz},${a.m}`;
     if (key === this.key) return;
     this.key = key;
+    // Placed from your cell's corner, not the world's middle, or far from there they'd shake.
+    const home = this.points.position.set(cx * FLY_CELL, 0, cz * FLY_CELL);
     const span = Math.ceil(FLY_REACH / FLY_CELL), at: number[] = [], phases: number[] = [];
     for (let j = cz - span; j <= cz + span; j++) for (let i = cx - span; i <= cx + span; i++) {
       const rand = randomFrom(`fireflies:${this.seed}:${i},${j}`);
@@ -134,7 +136,7 @@ class Fireflies {
       for (let k = 0; k < n; k++) {
         const x = (i + rand()) * FLY_CELL, z = (j + rand()) * FLY_CELL, ground = this.terrain.sample(x / a.m, z / a.m);
         if (ground.wet > 0) continue;
-        at.push(x, ground.height * a.vs + 0.4 + rand() * 1.8, z);
+        at.push(x - home.x, ground.height * a.vs + 0.4 + rand() * 1.8, z - home.z);
         phases.push(rand());
       }
     }
@@ -288,6 +290,8 @@ class Rises {
       }
     }
     // Spray falls back under gravity and is gone when it meets the water.
+    // Placed from where you are, as animals are (animalModels.ts).
+    this.drops.position.set(a.x, 0, a.z);
     const m = new THREE.Matrix4(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
     this.bursts.forEach((b, i) => {
       if (b.age !== Infinity) b.age += dt;
@@ -296,7 +300,7 @@ class Rises {
         const t = b.age, y = v.y * t - 4.9 * t * t;
         if (b.age === Infinity || y < -0.02) { this.drops.setMatrixAt(i * DROPS + k, hidden); return; }
         const r = (0.012 + 0.014 * ((k * 7) % 5) / 4) * b.size;
-        m.makeScale(r, r, r).setPosition(b.x + v.x * t, b.y + y, b.z + v.z * t);
+        m.makeScale(r, r, r).setPosition(b.x - a.x + v.x * t, b.y + y, b.z - a.z + v.z * t);
         this.drops.setMatrixAt(i * DROPS + k, m);
       });
     });

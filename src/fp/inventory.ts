@@ -1,43 +1,92 @@
 // What's in your pack: a count of each thing. To add a thing, give it an entry
 // in ITEMS, and STARTING_GEAR if you set out with it. Canoes and camps aren't
-// in here: expedition.ts keeps those.
+// in here: expedition.ts keeps those. Meat goes bad (spoilage.ts), so the pack
+// also remembers the day you got each piece, and gives up the oldest first.
+
+import { isBad, isPerishable, PERISHABLES, type Perishable } from './spoilage';
 
 export const ITEMS = {
   rifle: { name: 'Flintlock rifle', note: 'Long in the barrel, true, and slow to load.' },
   cartridges: { name: 'Cartridges', note: 'Powder and ball, twisted up in paper. One to a shot.' },
-  meat: { name: 'Meat', note: 'Raw, from what you’ve hunted.' },
-  cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire.' },
+  meat: { name: 'Raw meat', note: 'From what you’ve hunted. It keeps a couple of days.' },
+  cooked: { name: 'Cooked meat', note: 'Steaks, done over a campfire. They keep a few days.' },
+  smoked: { name: 'Smoked meat', note: 'Dark, tough and good to eat as it is. It keeps for weeks.' },
+  caps: { name: 'Brown mushrooms', note: 'Picked in the woods, and good to eat as they are. It takes a lot of them to make a meal.' },
   pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up. Sit down in camp to make something of them.' },
   grizzlyPelt: { name: 'Grizzly pelt', note: 'The whole hide of a grizzly, claws and all. Heavy, thick, and not easily come by.' },
+  trap: { name: 'Rabbit trap', note: 'A noose of cord and a springy sapling. Set it near a warren, and come back in the morning.' },
   hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.', worn: true },
   boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.', worn: true },
   trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },
   bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all.' },
   coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.', worn: true },
+  // From the Commodore, once you've reported at the City. Nothing uses them yet.
+  medal: { name: 'Medal', note: 'Gilt, on a crimson ribbon. The Commodore pinned it on you himself.' },
+  fishing: { name: 'Fishing line and hooks', note: 'Waxed line on a wooden winder, and a few steel hooks stuck in a cork.' },
+  goods: { name: 'Trade goods', note: 'Beads, a mirror and cloth, for the people of the country.' },
 } as const;
 export type Item = keyof typeof ITEMS;
 // Clothes: you wear one of each you have, and carry any others.
 const isWorn = (item: Item) => 'worn' in ITEMS[item];
 
-export type InventorySave = Partial<Record<Item, number>>;
+type Counts = Partial<Record<Item, number>>;
+type Dates = Partial<Record<Perishable, number[]>>; // the day you got each piece, oldest first
+export type InventorySave = Counts & { got?: Dates }; // got is absent in saves from before meat went bad
 export const STARTING_GEAR: InventorySave = { rifle: 1, cartridges: 30, cooked: 6 };
 
 export class Inventory {
-  private counts: InventorySave;
+  private counts: Counts;
+  private got: Dates = {};
 
-  // Without a save, or with one from before there was a pack, you have your starting gear.
-  constructor(save?: InventorySave) { this.counts = { ...(save ?? STARTING_GEAR) }; }
+  // Without a save, or with one from before there was a pack, you have your
+  // starting gear. today is the time in days; meat without a date is fresh.
+  constructor(save?: InventorySave, private today: () => number = () => 0) {
+    const { got, ...counts } = save ?? STARTING_GEAR;
+    this.counts = counts;
+    for (const item of PERISHABLES) {
+      const n = this.count(item), dates = (got?.[item] ?? []).slice(0, n);
+      if (n) this.got[item] = [...dates, ...Array<number>(n - dates.length).fill(today())].sort((a, b) => a - b);
+    }
+  }
 
   count(item: Item): number { return this.counts[item] ?? 0; }
   has(item: Item): boolean { return this.count(item) > 0; }
 
-  add(item: Item, n = 1) { this.counts[item] = this.count(item) + n; }
+  add(item: Item, n = 1) {
+    if (isPerishable(item)) this.putBack(item, Array<number>(n).fill(this.today()));
+    else this.counts[item] = this.count(item) + n;
+  }
+
+  // Meat that's as old as it is, with the day you got each piece.
+  putBack(item: Perishable, got: number[]) {
+    this.got[item] = [...this.got[item] ?? [], ...got].sort((a, b) => a - b);
+    this.counts[item] = this.got[item]!.length;
+  }
 
   // Uses up n of something. If there aren't that many, none are used, and it's false.
   take(item: Item, n = 1): boolean {
     if (this.count(item) < n) return false;
-    this.counts[item] = this.count(item) - n;
+    if (isPerishable(item)) this.takeOldest(item, n);
+    else this.counts[item] = this.count(item) - n;
     return true;
+  }
+
+  // Takes out up to n pieces of meat, the oldest, and says the day you got each.
+  takeOldest(item: Perishable, n: number): number[] {
+    const all = this.got[item] ?? [], taken = all.slice(0, n);
+    this.got[item] = all.slice(n);
+    this.counts[item] = this.got[item]!.length;
+    return taken;
+  }
+
+  // Throws out the meat that has gone bad, and says how much of each kind.
+  spoil(): Partial<Record<Perishable, number>> {
+    const lost: Partial<Record<Perishable, number>> = {}, today = this.today();
+    for (const item of PERISHABLES) {
+      const n = (this.got[item] ?? []).filter(got => isBad(item, got, today)).length;
+      if (n) { this.takeOldest(item, n); lost[item] = n; }
+    }
+    return lost;
   }
 
   // The clothes you have on: one of each kind you have, in the order of ITEMS.
@@ -52,5 +101,5 @@ export class Inventory {
       .filter(({ count }) => count > 0);
   }
 
-  toSave(): InventorySave { return { ...this.counts }; }
+  toSave(): InventorySave { return { ...this.counts, got: structuredClone(this.got) }; }
 }

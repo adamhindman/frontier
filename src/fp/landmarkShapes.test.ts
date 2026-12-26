@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { KINDS, describe as wording, heightOf, kindOf } from './landmarks';
 import { buildModel } from './landmarkShapes';
+import { Solids } from './solids';
 
 const all = KINDS.flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
 const modelled = all.map(l => {
@@ -21,6 +22,28 @@ describe('landmark models', () => {
 
   it('have no broken geometry', () => {
     expect(modelled.filter(m => [...m.model.geometry.getAttribute('position').array].some(v => !Number.isFinite(v))).map(m => m.name)).toEqual([]);
+  });
+
+  it('have a stair you can climb all the way up the terraces, and down, without falling through', () => {
+    const { model } = modelled.find(m => m.name === 'terraces.ruined')!;
+    const solids = new Solids();
+    solids.add('it', 0, 0, model.solid.map(b => ({ ...b, rot: b.rot ?? 0 })));
+    for (const x of [-2.5, 0, 2.5]) {
+      let feet = -3.3; // the lowest the ground falls away at its foot, by maxSlope
+      const walk = (from: number, to: number) => {
+        const step = Math.sign(to - from) * 0.05;
+        for (let z = from; (to - z) * step > 0; z += step) {
+          expect(solids.blocked(x, z, feet), `blocked at ${x}, ${z.toFixed(2)}`).toBe(false);
+          const floor = Math.max(-3.3, solids.floorAt(x, z, feet) ?? -Infinity);
+          expect(Math.abs(floor - feet), `a drop at ${x}, ${z.toFixed(2)}`).toBeLessThan(0.65);
+          feet = floor;
+        }
+      };
+      walk(33, 3.6); // short of the shrine on top
+      expect(feet).toBeCloseTo(26);
+      walk(3.6, 33);
+      expect(feet).toBeCloseTo(-3.3);
+    }
   });
 
   it('each have their own wording, with names that suit only one', () => {

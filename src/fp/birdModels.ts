@@ -85,12 +85,13 @@ export class Birds {
 
   update(flocks: Iterable<Flock>, px: number, pz: number, reach: number) {
     const counts = new Map<BirdModel, number>();
+    this.group.position.set(px, 0, pz); // placed from where you are, as animals are (animalModels.ts)
     for (const flock of flocks) for (const b of flock.birds) {
       if (!b.shown || Math.hypot(b.x - px, b.z - pz) > reach) continue;
       const mesh = this.meshes.get(b.model)!, i = counts.get(b.model) ?? 0;
       if (i >= MOST) continue;
       counts.set(b.model, i + 1);
-      mesh.place(i, b.x, b.y, b.z, b.heading, b.pitch, b.roll, b.flap, b.fold);
+      mesh.place(i, b.x - px, b.y, b.z - pz, b.heading, b.pitch, b.roll, b.flap, b.fold);
     }
     for (const [model, mesh] of this.meshes) mesh.count = counts.get(model) ?? 0;
   }

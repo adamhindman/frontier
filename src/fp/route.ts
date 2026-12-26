@@ -6,13 +6,13 @@
 // offers anything you could pick out. No Three.js or DOM.
 
 import { MILES_PER_TILE } from '../playerStats';
-import { bearingOf, type Tile } from '../ruins';
+import { COMPASS, POINT_DEG, bearingOf, pointOf, type Tile } from '../ruins';
 import { FOREST_SIGHT, KINDS, choose, clearing, describe, distance, fits, heightOf, inTrees, kindOf, randomFrom, type KindId, type Landmark } from './landmarks';
 import { canSee } from './sight';
 import { passing, remarks, setting } from './country';
 import { isNatural, lakeAt, peakNear, type NaturalStop } from './features';
 import type { Roads } from './roads';
-import { MILESTONES, bridges, milestones, roadIn, waysOn } from './roadStops';
+import { MILESTONES, bridges, goesThatWay, milestones, roadIn, waysOn } from './roadStops';
 import { METRES_PER_TILE, type Terrain } from './terrain';
 
 export interface Spot { x: number; y: number }
@@ -55,10 +55,12 @@ const WEAK = 0.6;
 const EFFORT = 600;             // candidates to assess at most for each stage of a leg; most legs need far fewer
 const LEAST_EFFORT = 4000;      // but at least this many for a leg, about a second's work
 const PASSES = [GOOD_SCORE, 0.7, WEAK, 0.4, 0.2, 0]; // how good each stage must be; settle for less if need be
+const DRAWS = 5;                // sets of stage lengths to try before settling for less than WEAK
 const CANDIDATES = 70;          // landmarks to consider for each step
-const STAGE_TILES = 230;        // typical; between 4 and 5 miles
-const MAX_TILES = 330;          // longest stage, unless there's no other way
-const LAST_TILES = 110;         // last landmark to the goal
+const STAGE_TILES = 460;        // on average; about 9 miles
+const UNEVEN = [0.3, 1.7];      // the shortest and longest stages planned, as shares of that
+const MAX_TILES = 850;          // longest stage, unless there's no other way
+const LAST_TILES = [100, 340];  // last landmark to the goal
 const KEEP_OFF = 45;            // tiles between landmarks and ruins
 const UNIQUE_TILES = 700;       // beyond sight of each other
 const GAP = 0.35;               // share of a stage to walk, on average, before the next landmark comes into view
@@ -85,9 +87,8 @@ const along = (from: Spot, deg: number, dist: number): Spot => {
 };
 const spotOf = (t: Tile): Spot => ({ x: t.tileX, y: t.tileY });
 
-export const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
-const point = (deg: number) => Math.round((((deg % 360) + 360) % 360) / 45) % 8;
-const compassWord = (deg: number) => COMPASS[point(deg)];
+// The heading as the directions give it, in degrees: to the nearest of the sixteen points.
+const written = (deg: number) => pointOf(deg) * POINT_DEG;
 
 // How far off you'd notice one when sweeping the land with the spyglass.
 const RANGE = { far: 260, mid: 130, near: 75 };
@@ -115,12 +116,20 @@ export function hasCover(terrain: Terrain, siteTile: Tile, fromTile: Tile): bool
   return hidden([-75, -50, -25, 0, 25, 50, 75], 110) >= 2 && hidden([90, 120, 150, 180, 210, 240, 270], 190) >= 3;
 }
 
+// Degrees off the heading as written that each walker strays. With a compass to
+// put them right they end up no further off to the side on a long stage than on
+// one of STRAY_TILES, so that small landmarks, seen only from near, serve for
+// stages of any length. Without that limit, long ones would only have big ones.
+const STRAY_TILES = 230;
+const walkers = (length: number) => [-16, -8, 0, 8, 16].map(off =>
+  Math.asin(Math.sin(off * Math.PI / 180) * Math.min(1, STRAY_TILES / length)) * 180 / Math.PI);
+
 // How far along a stage (1 = the whole distance) each of several people would
 // first see the target, setting out on the heading as written or a bit to either
 // side and walking a little too far. Infinity for those who miss it.
 export function firstSights(terrain: Terrain, { from, to }: Stage): number[] {
-  const length = distance(from, to), heading = point(bearing(from, to)) * 45, STEP = 12;
-  return [-16, -8, 0, 8, 16].map(off => {
+  const length = distance(from, to), heading = written(bearing(from, to)), STEP = 12;
+  return walkers(length).map(off => {
     for (let d = STEP; d <= length * 1.25; d += STEP) {
       const p = along(from, heading + off, d);
       // Nobody sees far from inside a wood.
@@ -131,6 +140,14 @@ export function firstSights(terrain: Terrain, { from, to }: Stage): number[] {
   });
 }
 
+// The share of them who'd pass near enough to see it if nothing were in the
+// way: the most who could find it, told without a look at the land.
+function passers({ from, to }: Stage): number {
+  const length = distance(from, to), course = bearing(from, to), heading = written(course);
+  const all = walkers(length);
+  return all.filter(off => length * Math.abs(Math.sin((heading + off - course) * Math.PI / 180)) <= to.range).length / all.length;
+}
+
 // 0 to 1. Most walkers should find the target, but not straight away.
 function rate(terrain: Terrain, stage: Stage): number {
   const all = firstSights(terrain, stage), seen = all.filter(Number.isFinite);
@@ -138,8 +155,18 @@ function rate(terrain: Terrain, stage: Stage): number {
   return seen.length / all.length * Math.min(1, seen.reduce((a, b) => a + b) / seen.length / GAP);
 }
 
-// Null if the land between offers nowhere to put things.
+// Null if the land between offers nowhere to put things. Where stages of the
+// lengths drawn don't suit the land, others are drawn before settling for less.
 export function planRoute(terrain: Terrain, seed: string, options: RouteOptions): Route | null {
+  let route: Route | null = null;
+  for (let n = 0; n < DRAWS && !route; n++) route = drawRoute(terrain, n ? `${seed}:${n}` : seed, options, PASSES.filter(p => p >= WEAK));
+  route ??= drawRoute(terrain, seed, options, PASSES);
+  for (const stop of route?.stops ?? []) if (isNatural(stop) && stop.crossing) options.roads?.bridges.add(stop.crossing);
+  return route;
+}
+
+// One try at it, with each stage as good as the first of `passes` that can be met. Null if none can.
+function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes: number[]): Route | null {
   const { id, goalName = 'The ruins', taken = [], avoid = [], roads } = options;
   const onRoad = (kind: KindId, p: Spot) => !!roads?.passes(p.x, p.y, clearing(kind) - 1);
   const rand = randomFrom(`${seed}:route:${options.goal.tileX},${options.goal.tileY}`);
@@ -159,9 +186,16 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
 
   // Several possible landmarks for each step of the way...
   const total = distance(start, goal), course = bearing(start, goal);
-  const count = Math.max(1, Math.round((total - LAST_TILES) / STAGE_TILES)), length = (total - LAST_TILES) / count;
-  const spotFor = (i: number, spread: number) => i === count - 1 ? along(goal, course + 180 + between(-80, 80), LAST_TILES * between(0.6, 1.7))
-    : along(along(start, course, length * (i + 1 + between(-0.25, 0.25) * Math.min(2, spread))), course + 90, length * between(-0.45, 0.45) * spread);
+  const last = between(LAST_TILES[0], LAST_TILES[1]);
+  const count = Math.max(1, Math.round((total - last) / STAGE_TILES));
+  // Each stage has a length of its own, long or short, so that no two need be alike.
+  const shares = Array.from({ length: count }, () => between(UNEVEN[0], UNEVEN[1])), whole = shares.reduce((a, b) => a + b);
+  const lengths = shares.map(s => (total - last) * s / whole);
+  const reached = lengths.map((_, i) => lengths.slice(0, i + 1).reduce((a, b) => a + b)); // tiles from the start to each step
+  // How far a step may stray: less beside a short stage, or it wouldn't be short.
+  const room = lengths.map((l, i) => Math.min(l, lengths[i + 1] ?? last));
+  const spotFor = (i: number, spread: number) => i === count - 1 ? along(goal, course + 180 + between(-80, 80), last * between(0.8, 1.25))
+    : along(along(start, course, reached[i] + room[i] * between(-0.25, 0.25) * Math.min(2, spread)), course + 90, room[i] * between(-0.45, 0.45) * spread);
   const sample = (i: number, wanted: number) => {
     const options: Stop[] = [];
     for (let k = 0; k < 5000 && options.length < wanted; k++) {
@@ -170,13 +204,13 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
       const rivals = taken.filter(l => distance(l, p) < UNIQUE_TILES); // the few that matter, as every variant is checked against them
       const look = choose(terrain, rand, p.x, p.y, KINDS, (kind, variant) => isUnique(kind, variant, p, rivals));
       // Nobody would come near enough to see one under the trees: those are for finding by chance.
-      if (look && !onRoad(look.kind, p) && !inTrees(terrain, { ...look, ...p })) options.push({ id: `${id}_mark${i}`, ...look, x: p.x, y: p.y, rot: 0 });
+      if (look && !inTrees(terrain, { ...look, ...p }) && !onRoad(look.kind, p)) options.push({ id: `${id}_mark${i}`, ...look, x: p.x, y: p.y, rot: 0 });
     }
     return options;
   };
   // The country about each step.
-  const groundFor = (i: number) => i === count - 1 ? { centre: along(goal, course + 180, LAST_TILES), reach: LAST_TILES }
-    : { centre: along(start, course, length * (i + 1)), reach: length * 0.45 };
+  const groundFor = (i: number) => i === count - 1 ? { centre: along(goal, course + 180, last), reach: Math.min(last, 200) }
+    : { centre: along(start, course, reached[i]), reach: Math.min(room[i] * 0.45, 200) };
   // What the old roads offer there: milestones and bridges. Few, as roads are.
   const byRoad = (i: number): Stop[] => {
     if (!roads) return [];
@@ -226,7 +260,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   // ...then a chain of them in which every stage is good.
   // Each stage's rating is worked out as far as needed to tell whether it reaches
   // `least`: the cheap tests first, the walkers only if those pass.
-  interface Rating { cap: number; full?: number } // cap: the most it could be
+  interface Rating { worth: number; cap: number; looked?: boolean; full?: number } // worth: if every walker found it; cap: the most it could be; looked: whether those allow for the land between
   const ratings = new Map<Spot, Map<Spot, Rating>>();
   let effort = Math.max(LEAST_EFFORT, EFFORT * count);
   const rated = (from: Spot, to: Stop | null, least = 0): number => {
@@ -235,17 +269,19 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     if (!known) ratings.set(from, known = new Map());
     let r = known.get(key);
     if (!r) {
-      const tiles = distance(from, target);
+      const tiles = distance(from, target), worth = tiles < 60 ? 0 : tiles > MAX_TILES ? 0.5 : 1;
+      known.set(key, r = { worth, cap: worth * passers({ from, to: target }) });
+    }
+    const peak = !!to && isNatural(to) && to.natural === 'peak';
+    if (!r.looked && r.cap >= least && r.cap > 0) {
       // A peak is meant to be made for from afar, so it needn't be hidden;
       // anything else should have to be searched for.
-      const peak = !!to && isNatural(to) && to.natural === 'peak';
-      const cap = tiles < 60 ? 0 : (tiles > MAX_TILES ? 0.5 : 1) * (peak || isHidden(terrain, from, target) ? 1 : 0.3);
-      known.set(key, r = { cap });
+      if (!peak && !isHidden(terrain, from, target)) { r.worth *= 0.3; r.cap *= 0.3; }
+      r.looked = true;
     }
     if (r.full === undefined && r.cap >= least && r.cap > 0) {
       if (effort-- <= 0) return 0; // out of time: settle for what's been found
-      const peak = !!to && isNatural(to) && to.natural === 'peak';
-      r.full = r.cap * (peak ? firstSights(terrain, { from, to: target }).filter(Number.isFinite).length / 5 : rate(terrain, { from, to: target }));
+      r.full = r.worth * (peak ? firstSights(terrain, { from, to: target }).filter(Number.isFinite).length / 5 : rate(terrain, { from, to: target }));
     }
     return r.full ?? 0;
   };
@@ -261,7 +297,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     return null;
   };
   let chosen: Stop[] = [];
-  for (const least of PASSES) {
+  for (const least of passes) {
     chosen = chain(start, [], least, new Set()) ?? [];
     // On hard ground, look harder before settling for less.
     if (!chosen.length && least === WEAK && steps[0].length < CANDIDATES * 3) {
@@ -275,13 +311,13 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
   const froms: Spot[] = [start, ...chosen];
   const score = Math.min(...froms.map((from, i) => rated(from, chosen[i] ?? null)));
   landmarks = chosen.filter((l): l is Landmark => !isNatural(l));
-  chosen.forEach((l, i) => { if (!isNatural(l)) l.rot = facing(froms[i], l); else if (l.crossing) roads?.bridges.add(l.crossing); });
+  chosen.forEach((l, i) => { if (!isNatural(l)) l.rot = facing(froms[i], l); });
   // What the Ancients raised on the peaks, facing whoever comes.
   chosen.forEach((l, i) => {
     if (isNatural(l) && l.marker) landmarks.push({ id: markerOf(l), kind: 'summit', variant: l.marker, x: l.x, y: l.y, rot: facing(froms[i], l) });
   });
   const stages = froms.map((from, i): Stage => ({ from, to: chosen[i] ? targetOf(terrain, chosen[i]) : goal }));
-  const written = write(terrain, stages, chosen, goalName, options);
+  const texts = write(terrain, stages, chosen, goalName, options);
 
   // Near some landmarks, something of the same kind but a different shape, for
   // anyone who didn't read carefully.
@@ -297,7 +333,7 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
     }
   });
 
-  return { stages, stops: chosen, landmarks, directions: written.map(w => [w.text, ...w.about].join(' ')), brief: written.map(w => w.text), score };
+  return { stages, stops: chosen, landmarks, directions: texts.map(w => [w.text, ...w.about].join(' ')), brief: texts.map(w => w.text), score };
 }
 
 // To the nearest two miles: enough to know when to start searching.
@@ -308,15 +344,18 @@ export const roughMiles = (a: Spot, b: Spot) => Math.max(2, Math.round(distance(
 // the right way from a town, milestone or bridge, it says to follow it.
 function write(terrain: Terrain, stages: Stage[], stops: Stop[], goalName: string, { roads, startTown, goalTown }: RouteOptions): { text: string; about: string[] }[] {
   const gateRoad = startTown ? roads?.townRoad(startTown) : null, roadToGoal = goalTown ? roads?.townRoad(goalTown) : null;
-  const follow = (from: Spot, way: string, i: number): string[] => {
-    const prev = stops[i - 1], heading = COMPASS.indexOf(way);
+  const follow = (from: Spot, heading: number, i: number): string[] => {
+    const prev = stops[i - 1];
     if (!roads) return [];
-    if (i === 0) return gateRoad && roadIn(roads, gateRoad) === heading ? ['An old road from the gate goes that way at first.'] : [];
-    return isByRoad(prev) && waysOn(roads, from).includes(heading) ? [`An old road goes that way from ${isNatural(prev) ? 'the bridge' : 'the milestone'} at first.`] : [];
+    if (i === 0) {
+      const out = gateRoad && roadIn(roads, gateRoad);
+      return typeof out === 'number' && goesThatWay(out, heading) ? ['An old road from the gate goes that way at first.'] : [];
+    }
+    return isByRoad(prev) && waysOn(roads, from).some(w => goesThatWay(w, heading)) ? [`An old road goes that way from ${isNatural(prev) ? 'the bridge' : 'the milestone'} at first.`] : [];
   };
   return stages.map(({ from, to }, i) => {
-    const way = compassWord(bearing(from, to)), miles = `${roughMiles(from, to)} miles`;
-    const about = [...follow(from, way, i), ...remarks(passing(terrain, from, to))];
+    const heading = pointOf(bearing(from, to)), way = COMPASS[heading], miles = `${roughMiles(from, to)} miles`;
+    const about = [...follow(from, heading, i), ...remarks(passing(terrain, from, to))];
     if (i === stops.length) {
       const many = goalName === 'The ruins', verb = many ? 'are' : 'is', where = setting(terrain, to);
       const roadFrom = roads && roadToGoal ? roadIn(roads, roadToGoal) : null;

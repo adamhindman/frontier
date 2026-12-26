@@ -15,9 +15,9 @@ const BERTHS = [-17, 3, 22]; // tiles along the shore from the middle to each sh
 
 const isSea = (s: TerrainSample) => s.wet > 0 && s.elev < SEA_ELEV;
 
-export interface Landing {
-  x: number; y: number;   // the camp's middle, in tiles
-  rot: number;            // how the camp is turned: its -z is out to sea
+/** Where a camp is pitched: its middle, in tiles, and how it's turned. The Commodore's tent opens to its -z. */
+export interface Pitch { x: number; y: number; rot: number }
+export interface Landing extends Pitch { // its -z is out to sea
   shore: number;          // tiles from its middle to the water's edge, that way
   ships: { x: number; y: number }[]; // tiles
 }

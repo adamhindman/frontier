@@ -14,6 +14,40 @@ const SPREAD = 35;  // metres from a bear's home they're found
 const DIGGINGS = [6, 10], TRAILS = [2, 4], STEPS = [8, 14];
 const STRIDE = 1.25; // metres between one print and the next
 
+// Where something stands at (x, z) metres, `lift` above the ground, in the model's own frame.
+type At = (x: number, z: number, lift: number) => [number, number, number];
+
+// One print, at (x, z) metres.
+function print(b: Builder, x: number, z: number, heading: number, at: At) {
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  const spot = (along: number, across: number, r: number, h: number, hex: string) =>
+    b.blob(...at(x + fx * along + fz * across, z + fz * along - fx * across, 0.02), r, h, hex);
+  spot(-0.06, 0, 0.085, 0.014, '#1f1610');
+  spot(0.04, 0, 0.09, 0.014, '#1f1610');
+  for (let toe = -2; toe <= 2; toe++) {
+    const across = toe * 0.045, along = 0.15 - Math.abs(toe) * 0.014;
+    spot(along, across, 0.026, 0.012, '#1c140e');
+    spot(along + 0.07, across * 1.1, 0.011, 0.008, '#18110c');
+  }
+}
+
+// The tracks of a bear that came to a smoking rack or a trap at (x, z) metres: in from
+// one side, once round it and off again. Its middle at the origin.
+export function raidTracks(x: number, z: number, surface: (x: number, z: number) => number): THREE.BufferGeometry {
+  const b = new Builder(`raid:${Math.round(x)},${Math.round(z)}`), base = surface(x, z), from = b.random(0, Math.PI * 2);
+  const at: At = (px, pz, lift) => [px - x, surface(px, pz) - base + lift, pz - z];
+  const ROUND = 2.1, OUT = 11, path: [number, number][] = []; // metres
+  for (let d = OUT; d > ROUND; d -= STRIDE) path.push([x + Math.cos(from) * d, z + Math.sin(from) * d]);
+  const turns = Math.PI * 2.3, steps = Math.round(turns * ROUND / STRIDE);
+  for (let i = 0; i <= steps; i++) { const t = from + turns * i / steps; path.push([x + Math.cos(t) * ROUND, z + Math.sin(t) * ROUND]); }
+  for (let d = ROUND + STRIDE; d < OUT; d += STRIDE) path.push([x + Math.cos(from + turns) * d, z + Math.sin(from + turns) * d]);
+  for (let i = 0; i + 1 < path.length; i++) {
+    const [px, pz] = path[i], heading = Math.atan2(path[i + 1][0] - px, path[i + 1][1] - pz), side = i % 2 ? 0.22 : -0.22;
+    print(b, px + Math.cos(heading) * side, pz - Math.sin(heading) * side, heading, at);
+  }
+  return b.build().geometry;
+}
+
 export class BearSigns {
   readonly group = new THREE.Group();
   private material = createModelMaterial(2.2);
@@ -83,16 +117,7 @@ export class BearSigns {
         const fx = Math.sin(heading), fz = Math.cos(heading), side = s % 2 ? 1 : -1;
         x += fx * STRIDE; z += fz * STRIDE;
         const px = x + fz * side * 0.22, pz = z - fx * side * 0.22;
-        if (!dry(px, pz)) continue;
-        const spot = (along: number, across: number, r: number, h: number, hex: string) =>
-          b.blob(...at(px + fx * along + fz * across, pz + fz * along - fx * across, 0.02), r, h, hex);
-        spot(-0.06, 0, 0.085, 0.014, '#1f1610');
-        spot(0.04, 0, 0.09, 0.014, '#1f1610');
-        for (let toe = -2; toe <= 2; toe++) {
-          const across = toe * 0.045, along = 0.15 - Math.abs(toe) * 0.014;
-          spot(along, across, 0.026, 0.012, '#1c140e');
-          spot(along + 0.07, across * 1.1, 0.011, 0.008, '#18110c');
-        }
+        if (dry(px, pz)) print(b, px, pz, heading, at);
       }
     }
     const geometry = b.build().geometry as THREE.BufferGeometry | null; // none, if it was all water

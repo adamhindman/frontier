@@ -38,6 +38,8 @@ const rocks = (seed: string, n: number, spread: number, small: number, big: numb
     b.rock(Math.cos(a) * d, r * flat * 0.3, Math.sin(a) * d, r * b.random(0.8, 1.3), r * flat, r * b.random(0.7, 1.1), ROCK, 0.22, 0);
   }
 });
+/** How many brown caps grow in a patch: they're good to eat, and can be picked. */
+export const CAPS_IN_PATCH = 8;
 function mushrooms(seed: string, cap: string, n: number) {
   return build(seed, b => {
     for (let i = 0; i < n; i++) {
@@ -108,7 +110,7 @@ const KINDS = {
     }),
     size: [0.6, 1.4], long: 2.8,
   },
-  brown_caps: { shape: mushrooms('brown', '#a5713f', 8), size: [0.7, 1.3] },
+  brown_caps: { shape: mushrooms('brown', '#a5713f', CAPS_IN_PATCH), size: [0.7, 1.3] },
   red_caps: { shape: mushrooms('red', '#b8392a', 5), size: [0.8, 1.5] },
 } satisfies Record<string, Kind>;
 export type DebrisId = keyof typeof KINDS;
@@ -144,7 +146,9 @@ export function debrisAt(terrain: Terrain, s: TerrainSample, x: number, y: numbe
   return out;
 }
 
-interface Cell { meshes: { mesh: THREE.InstancedMesh; far: boolean }[] }
+interface Cell { meshes: { mesh: THREE.InstancedMesh; far: boolean; tiles: string[] }[] } // tiles: the one each thing in the mesh lies in
+/** A patch of brown caps: which it is of those in its mesh, and the tile it grows in. */
+export interface Patch { mesh: THREE.InstancedMesh; tiles: string[]; index: number }
 
 export class Debris {
   readonly group = new THREE.Group();
@@ -152,6 +156,7 @@ export class Debris {
   private material = createModelMaterial(2.2, false, false, 0, false, { from: 0.45, full: 0.8, most: 0.95 });
   private desertMaterial = createModelMaterial(2.2); // where no snow lies
   snowy = false; // whether snow lies: what's already laid out keeps as it was till cleared
+  isPicked: (tile: string) => boolean = () => false; // whether the brown caps in a tile have been picked, and not grown back
 
   // isClear says whether a circle, in tiles, is free for something to lie in.
   constructor(
@@ -197,6 +202,37 @@ export class Debris {
 
   clear() { for (const [key, cell] of this.cells) this.remove(key, cell); }
 
+  // The nearest patch of brown caps along a ray, within `far` metres.
+  patchUnder(ray: THREE.Ray, far: number): Patch | null {
+    const matrix = new THREE.Matrix4(), round = new THREE.Sphere(), hit = new THREE.Vector3();
+    let found: Patch | null = null, nearest = far;
+    for (const { meshes } of this.cells.values()) for (const { mesh, tiles } of meshes) {
+      if (mesh.name !== 'brown_caps' || !mesh.visible) continue;
+      for (let index = 0; index < mesh.count; index++) {
+        mesh.getMatrixAt(index, matrix);
+        const scale = matrix.getMaxScaleOnAxis();
+        round.center.setFromMatrixPosition(matrix).add(mesh.position).y += 0.08 * scale;
+        round.radius = 0.28 * scale;
+        if (!ray.intersectSphere(round, hit)) continue;
+        const d = hit.distanceTo(ray.origin);
+        if (d < nearest) { nearest = d; found = { mesh, tiles, index }; }
+      }
+    }
+    return found;
+  }
+
+  // Takes a patch away, and says which tile it grew in. The last in its mesh takes its place there.
+  pick({ mesh, tiles, index }: Patch): string {
+    const tile = tiles[index], last = mesh.count - 1, matrix = new THREE.Matrix4(), tint = new THREE.Color();
+    mesh.getMatrixAt(last, matrix); mesh.setMatrixAt(index, matrix);
+    mesh.getColorAt(last, tint); mesh.setColorAt(index, tint);
+    mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    tiles[index] = tiles[last];
+    tiles.pop();
+    mesh.count = last;
+    return tile;
+  }
+
   private remove(key: string, cell: Cell) {
     for (const { mesh } of cell.meshes) { this.group.remove(mesh); mesh.dispose(); }
     this.solids.remove(`debris:${key}`);
@@ -205,7 +241,7 @@ export class Debris {
 
   private scatter(cx: number, cy: number, m: number, vs: number): Cell {
     const rand = randomFrom(`debris:${cx}:${cy}`), x0 = cx * CELL, y0 = cy * CELL;
-    const placed = new Map<string, { id: DebrisId; bare: boolean; matrices: THREE.Matrix4[]; tints: THREE.Color[] }>(), blocks: Block[] = [];
+    const placed = new Map<string, { id: DebrisId; bare: boolean; matrices: THREE.Matrix4[]; tints: THREE.Color[]; tiles: string[] }>(), blocks: Block[] = [];
     const drawn = drawnHeight(this.terrain), height = (x: number, y: number) => drawn(x, y) * vs;
     const up = new THREE.Vector3(0, 1, 0), normal = new THREE.Vector3(), tilt = new THREE.Quaternion(), spin = new THREE.Quaternion();
     for (let j = 0; j < CELL; j++) for (let i = 0; i < CELL; i++) {
@@ -220,6 +256,8 @@ export class Debris {
         if ((left -= n) < 0) { id = kind; break; }
       }
       if (!id || slope > 1.1) continue;
+      const tile = `${x0 + i},${y0 + j}`;
+      if (id === 'brown_caps' && this.isPicked(tile)) continue;
       const bare = snowless(this.terrain, s) > 0.5;
       if (this.snowy && !bare && light >= (ABOVE_SNOW[id] ?? 1)) continue; // buried
       const { size: [least, most], long = 0, solid, stone } = kindOf(id), scale = least + (most - least) * big;
@@ -239,8 +277,9 @@ export class Debris {
         spin.setFromAxisAngle(up, rot).premultiply(tilt.setFromUnitVectors(up, normal));
       }
       const key = `${id}:${bare}`;
-      if (!placed.has(key)) placed.set(key, { id, bare, matrices: [], tints: [] });
-      const { matrices, tints } = placed.get(key)!;
+      if (!placed.has(key)) placed.set(key, { id, bare, matrices: [], tints: [], tiles: [] });
+      const { matrices, tints, tiles } = placed.get(key)!;
+      tiles.push(tile);
       matrices.push(new THREE.Matrix4().compose(new THREE.Vector3((x - x0) * m, at, (y - y0) * m), spin, new THREE.Vector3(scale, scale, scale)));
       const tint = new THREE.Color().setScalar(0.8 + light * 0.4);
       if (stone) {
@@ -262,14 +301,14 @@ export class Debris {
     }
     if (blocks.length) this.solids.add(`debris:${cx},${cy}`, (x0 + CELL / 2) * m, (y0 + CELL / 2) * m, blocks);
     return {
-      meshes: [...placed.values()].map(({ id, bare, matrices, tints }) => {
+      meshes: [...placed.values()].map(({ id, bare, matrices, tints, tiles }) => {
         const mesh = new THREE.InstancedMesh(kindOf(id).shape, bare ? this.desertMaterial : this.material, matrices.length);
         matrices.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tints[i]); });
         mesh.name = id;
         mesh.position.set(x0 * m, 0, y0 * m);
         mesh.computeBoundingSphere();
         this.group.add(mesh);
-        return { mesh, far: !!kindOf(id).far };
+        return { mesh, far: !!kindOf(id).far, tiles };
       }),
     };
   }

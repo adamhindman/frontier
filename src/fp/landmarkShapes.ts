@@ -52,11 +52,15 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
             fallenStones(b, at, 3.2, 7, wide * 0.8, 1.8);
           });
         }
-        // The great stair up the front, some of its treads gone.
-        for (let i = 0; i < 10; i++) {
-          const z = half + STEP - (i + 0.5) * 0.46, y = y0 + (i + 1) * H / 10;
-          if (b.random() < 0.15) b.rock(b.random(-2.5, 2.5), y - 0.6, z, 1.2, 0.6, 0.8, OLD_DEEP);
-          else b.box(0, y0 - 0.3, z, 7 - b.random(0, 0.8), y - y0 + 0.3, 0.48, oldStone(b, [0, y, z]));
+        // The great stair up the front, some of its treads broken, though you can
+        // still climb it. It goes on down below the base, to meet sloping ground.
+        for (let i = t ? 0 : -8; i < 10; i++) {
+          const z = half + STEP - (i + 0.5) * 0.46, y = y0 + (i + 1) * H / 10, foot = t ? y0 - 0.3 : -6;
+          if (b.random() < 0.15) {
+            b.rock(b.random(-2.5, 2.5), y - 0.6, z, 1.2, 0.6, 0.8, OLD_DEEP);
+            b.box(0, foot, z, 7, y - 0.3 - foot, 0.48, OLD_DEEP, false);
+            b.solid.push({ x: 0, z, w: 7, d: 0.48, y0: foot, y1: y }); // whole underfoot, or you'd drop between the treads
+          } else b.box(0, foot, z, 7 - b.random(0, 0.8), y - foot, 0.48, oldStone(b, [0, y, z]));
         }
       }
       // On top, two columns of a shrine and a piece of its wall.

@@ -264,7 +264,7 @@ export function updateStats(
           stats.daysTraveledSinceRest = 0; // any completed rest clears fatigue
           stats.activeAction = null;
         }
-      } else if (stats.activeAction.id === 'build_canoe' || stats.activeAction.id === 'build_shelter') {
+      } else if (stats.activeAction.id === 'build_canoe' || stats.activeAction.id === 'build_rack' || stats.activeAction.id === 'build_trap' || stats.activeAction.id === 'build_shelter') {
         if (!isDaylight(stats.daysTraveled) && !stats.worklightOn) {
           stats.activeAction = null;
         } else {

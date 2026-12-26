@@ -41,7 +41,16 @@ export const THINGS: Thing[] = [
   { id: 'books', label: 'Look at the books', box: [-3.45, 0.8, -2.95, 1.6, 1.6, 0.7], lines: ['Histories of the Aurenni, mostly written by people who had read other histories of the Aurenni.'] },
 ];
 
-export type GearId = 'journal' | 'compass' | 'spyglass' | 'backpack' | 'ax' | 'rifle';
+/** What there is to say of some of them in the camp at the City, instead. */
+export const THINGS_LATER: Record<string, string[]> = {
+  map: ['The same chart, with a line in fresh ink running inland from the coast. It’s labeled “The Commodore’s Route”.'],
+  wine: ['One dozen bottles, packed in straw. There were two when you left the coast.'],
+  bed: ['The feather bed, with all four posts. Somebody carried it the whole way here.'],
+  globe: ['The fine old globe. Somebody has stuck a pin in the open sea, just by the whale.'],
+  desk: ['Letters home, three drafts of the same one. “My dear Honoria, I have found it…”'],
+};
+
+export type GearId = 'journal' | 'compass' | 'spyglass' | 'backpack' | 'ax' | 'rifle' | 'fishing' | 'goods';
 export interface Gear { id: GearId; label: string; title: string; lines: string[]; box: Box; keys: string[]; draw(b: Builder, north: number): void } // `north` is which way that is, turned from -z
 
 export const GEAR: Gear[] = [
@@ -67,7 +76,7 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'ax', label: 'Take the ax', title: 'Your ax', box: [0.93, TOP + 0.05, 0.18, 0.36, 0.16, 0.7], keys: ['KeyC', 'KeyB'],
-    lines: ['Press C to make camp. With trees nearby you’ll cut wood for a fire. Click your bedroll to sleep.', 'Press B near trees to build a canoe, for rivers and lakes too deep to wade.'],
+    lines: ['Press C to make camp. With trees nearby you’ll cut wood for a fire. Click your bedroll to sleep.', 'Press B near trees to build a canoe, for rivers and lakes too deep to wade, or a rack for smoking meat.'],
     draw(b) {
       b.posed([0.93, TOP + 0.02, 0.18], [Math.PI / 2, 0, -0.25], () => {
         b.limb([[0, -0.32, 0], [0.012, -0.05, 0], [0, 0.32, 0]], [0.02, 0.016, 0.018], '#a57c4d', 7);
@@ -96,7 +105,7 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'backpack', label: 'Take the backpack', title: 'Your pack', box: [1.3, 0.48, -0.54, 0.64, 0.86, 0.5], keys: ['KeyI', 'KeyE', 'KeyG'],
-    lines: ['Press I to see what you’re carrying. There’s a bedroll, and enough cooked meat for a day or two.', 'Press E to eat. After that, you’ll have to hunt.'],
+    lines: ['Press I to see what you’re carrying. There’s a bedroll, and enough cooked meat for a day or two.', 'Press E to eat. After that, you’ll have to hunt. Meat goes bad: raw, it keeps two days, cooked, four, and smoked, a month.'],
     draw(b) { b.posed([1.3, 0.055, -0.56], [0, Math.PI + 0.3, 0], () => drawPackWithBedroll(b)); }, // on the rug, on your side of the table
   },
   {
@@ -105,6 +114,47 @@ export const GEAR: Gear[] = [
     draw(b) { b.posed([1.863, 0.85, 0], [0, 0, 0.28], () => musket(b)); }, // its butt on the rug, leaning on the edge of the table's end
   },
 ];
+
+/** What's on the table for you in the camp at the City, once you've reported (each is in ITEMS, inventory.ts). */
+export const GIFTS: (Gear & { id: 'fishing' | 'goods' })[] = [
+  {
+    id: 'fishing', label: 'Take the fishing line and hooks', title: 'Fishing line and hooks', box: [0.62, TOP + 0.05, 0.1, 0.44, 0.16, 0.4], keys: [],
+    lines: ['Waxed line on a wooden winder, and a few steel hooks stuck in a cork.'],
+    draw(b) {
+      b.posed([0.55, TOP, 0.1], [0, 0.3, 0], () => {
+        b.box(0, 0, 0, 0.09, 0.022, 0.26, WOOD, false);
+        for (const s of [1, -1]) b.box(s * 0.032, 0, 0.145, 0.026, 0.022, 0.04, WOOD, false).box(s * 0.032, 0, -0.145, 0.026, 0.022, 0.04, WOOD, false);
+        for (let i = 0; i < 11; i++) b.box(0, 0, -0.085 + i * 0.017, 0.102, 0.03, 0.013, i % 2 ? '#d9cfae' : '#c6b98f', false);
+      });
+      b.drum(0.75, TOP, 0.08, 0.034, 0.03, 0.055, '#b98a58', 10);
+      for (let i = 0; i < 6; i++) b.posed([0.75, TOP + 0.05, 0.08], [0, i * 1.05, 0], () => b.limb([[0.018, 0, 0], [0.022, 0.03, 0], [0.036, 0.036, 0], [0.042, 0.024, 0]], [0.0022, 0.0022, 0.0022, 0.001], STEEL, 4));
+    },
+  },
+  {
+    id: 'goods', label: 'Take the trade goods', title: 'Trade goods', box: [1.28, TOP + 0.09, 0.15, 0.6, 0.24, 0.5], keys: [],
+    lines: ['Beads, a mirror and cloth, for the people of the country.'],
+    draw(b) {
+      [CRIMSON, '#2d4c70', '#c98a2e'].forEach((hex, i) => b.box(1.38, TOP + i * 0.05, 0.16, 0.3 - i * 0.02, 0.048, 0.24, hex, false)); // folded cloth
+      b.limb([[1.14, TOP + 0.008, 0.18], [1.12, TOP + 0.008, 0.1]], [0.009, 0.011], GOLD, 6); // a hand mirror, face up
+      b.drum(1.14, TOP, 0.24, 0.058, 0.058, 0.01, GOLD, 16).drum(1.14, TOP + 0.01, 0.24, 0.048, 0.048, 0.002, '#cfdcdf', 16);
+      for (let k = 0; k < 3; k++) for (let i = 0; i < 14; i++) { // strings of beads
+        const a = i / 14 * Math.PI * 2, r = 0.045 + k * 0.018;
+        b.rock(1.1 + Math.cos(a) * r, TOP + 0.009, -0.03 + Math.sin(a) * r, 0.0085, 0.0085, 0.0085, ['#e2553f', '#f1c84c', '#39a6a3'][k], 0, 0);
+      }
+    },
+  },
+];
+
+/** Where the medal lies, on his side of the table, till he pins it on you. */
+export const MEDAL_AT = { x: -0.25, y: TOP + 0.006, z: 0.7 };
+/** The medal, hanging from its bar, about the middle of its ribbon and facing +z. */
+export function buildMedal(): Model {
+  const b = new Builder('medal');
+  b.box(0, -0.02, 0, 0.036, 0.055, 0.003, CRIMSON, false).box(0, -0.02, 0.001, 0.01, 0.055, 0.003, CREAM, false).box(0, 0.033, 0, 0.044, 0.007, 0.006, GOLD, false);
+  b.posed([0, -0.04, 0], [Math.PI / 2, 0, 0], () => b.drum(0, -0.002, 0, 0.022, 0.022, 0.005, GOLD, 16).drum(0, 0.003, 0, 0.014, 0.014, 0.0015, NAVY, 12));
+  for (let i = 0; i < 8; i++) b.posed([0, -0.04, 0], [0, 0, i * Math.PI / 4], () => b.box(0, 0.018, 0, 0.007, 0.013, 0.003, '#e0bd62', false));
+  return b.build();
+}
 
 export function buildGear(gear: Gear, north = 0): Model {
   const b = new Builder(`gear-${gear.id}`);
@@ -159,7 +209,8 @@ function chest(b: Builder, x: number, z: number, y: number, w: number, d: number
   b.box(x - w / 2 - 0.012, y + h * 0.5, z, 0.02, 0.12, 0.1, '#e0bd62', false);
 }
 
-export function buildTent(): Model {
+/** `isLater` in the camp at the City, when the way there has been inked on the map. */
+export function buildTent(isLater = false): Model {
   const b = new Builder('commodores-tent');
   const W = HALF_W, D = HALF_D, stripe = (i: number) => i % 2 ? between(NAVY, CANVAS, 0.12) : CANVAS;
 
@@ -269,6 +320,10 @@ export function buildTent(): Model {
     b.loft([along.map((t): Point => [at(t), y + 0.0095, coast(t) - 0.004]), along.map((t): Point => [at(t), y + 0.0095, coast(t) + 0.006])], '#4a3524', 0.02);
     for (const [ox, oz] of [[0.02, -0.03], [-0.3, 0.02], [0.27, -0.01]]) b.box(x + ox, y + 0.007, z + oz, 0.09, 0.003, 0.004, '#4a3524', false); // a few names
     b.box(x + 0.02, y + 0.007, z - 0.07, 0.018, 0.004, 0.018, CRIMSON, false); // the camp
+    if (isLater) {
+      for (let i = 0; i < 11; i++) b.posed([x + 0.02 + Math.sin(i * 0.7) * 0.03, y + 0.007, z - 0.045 + i * 0.026], [0, Math.cos(i * 0.7) * 0.6, 0], () => b.box(0, 0, 0, 0.005, 0.004, 0.017, CRIMSON, false));
+      b.box(x + 0.045, y + 0.007, z + 0.245, 0.022, 0.005, 0.022, GOLD, false);
+    }
     for (let i = 0; i < 4; i++) b.posed([x + 0.36, y + 0.008, z + 0.24], [0, i * Math.PI / 4, 0], () => b.box(0, 0, 0, i % 2 ? 0.07 : 0.13, 0.002, 0.004, CRIMSON, false)); // the points of the compass
     b.box(x - 0.42, y, z + 0.3, 0.07, 0.05, 0.07, '#33302f', false).drum(x - 0.42, y + 0.05, z + 0.3, 0.02, 0.02, 0.025, GOLD, 8); // an inkwell
     b.limb([[x - 0.42, y + 0.06, z + 0.3], [x - 0.47, y + 0.2, z + 0.27], [x - 0.55, y + 0.33, z + 0.25]], [0.004, 0.018, 0.003], CREAM, 4); // its quill

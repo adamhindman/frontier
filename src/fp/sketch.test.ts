@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Sketch, roughly, bearings, isLookout } from './sketch';
+import { Sketch, roughly, bearings, isLookout, LOOKOUT_RISE } from './sketch';
 
 describe('Sketch', () => {
   it('draws your path a step at a time, and starts a new line after a jump', () => {
@@ -87,5 +87,12 @@ describe('isLookout', () => {
     expect(isLookout(0, 0, hill)).toBe(true);
     expect(isLookout(20, 0, hill)).toBe(false);
     expect(isLookout(0, 0, (x, y) => Math.hypot(x, y))).toBe(false);
+  });
+
+  it('takes a real hill, however high the country it stands in', () => {
+    const rising = (rise: number, base = 0) => (x: number, y: number) => base + rise * Math.max(0, 1 - Math.hypot(x, y) / 40);
+    expect(isLookout(0, 0, rising(LOOKOUT_RISE + 1))).toBe(true);
+    expect(isLookout(0, 0, rising(LOOKOUT_RISE - 1))).toBe(false);
+    expect(isLookout(0, 0, rising(LOOKOUT_RISE - 1, 500))).toBe(false); // a knoll on a plateau
   });
 });

@@ -48,7 +48,8 @@ function mass(geo: THREE.BufferGeometry, centre: THREE.Vector3, radii: THREE.Vec
 // and still shows its tiers. Foliage darkens towards the bottom of each mass,
 // into the crown and on its underside, so the masses read as layered leaves.
 const ROUNDING = { facet: 0.25, mass: 0.45, crown: 0.3 };
-const SHADE = { low: 0.68, up: 0.34, out: 0.16, high: 0.1, under: 0.55 };
+// Only slightly, or each mass looks painted with a gradient.
+const SHADE = { low: 0.9, up: 0.1, out: 0.05, high: 0.03, under: 0.8 };
 
 // The trunk comes first, and how many of the vertices are its is kept, so the
 // shader can thicken it.

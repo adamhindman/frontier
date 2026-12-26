@@ -17,14 +17,14 @@ import { NATIONS, NATION_IDS, type NationId } from './peoples';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MESSAGE_SECONDS = 4;
-const NOTICE = { fadeIn: 0.25, fadeOut: 2 }; // seconds
+const NOTICE = { fadeIn: 0.25, fadeOut: 2, dismissed: 0.4 }; // seconds
 const NAMED = 5; // seconds a condition's icon has its name beside it
 const ICONS = {
   wet: '<path fill-rule="evenodd" d="M8 1.5L1 5.5L3.5 11.5L5.5 10.7V22.5H18.5V10.7L20.5 11.5L23 5.5L16 1.5C15 4 9 4 8 1.5ZM12 7C12 7 8 12.6 8 15.5a4 4 0 0 0 8 0C16 12.6 12 7 12 7Z"/>',
   bowl: '<path d="M1.5 10h21c0 5-2.6 8.3-6.5 9.6V22H8v-2.4C4.1 18.3 1.5 15 1.5 10Z"/><ellipse cx="12" cy="8" rx="10.5" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
 };
 const CANOE_LABELS: Record<CanoeOption, string> = {
-  build: 'Build canoe', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
+  build: 'Build', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
 };
 
 export interface HudState {
@@ -67,7 +67,7 @@ function compassCard(): string {
 
 export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory, relations: Relations) {
   const buttons: [code: string, el: HTMLElement][] = [];
-  const button = (key: string, id: string) => {
+  const button = (key: string, ...ids: string[]) => {
     const el = document.createElement('button');
     buttons.push([`Key${key}`, el]);
     el.innerHTML = `<kbd>${key}</kbd><span></span>`;
@@ -77,7 +77,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('actions').append(el);
     const text = el.querySelector('span')!;
     return (label: string, refusal: string | null) => {
-      const active = expedition.action?.id === id;
+      const active = !!expedition.action && ids.includes(expedition.action.id);
       text.textContent = active ? 'Stop' : label;
       el.classList.toggle('active', active);
       // Dimmed but still clickable: clicking explains why not.
@@ -86,7 +86,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     };
   };
   const camp = button('C', 'build_campfire');
-  const survey = button('V', 'survey'), canoe = button('B', 'build_canoe');
+  const survey = button('V', 'survey'), build = button('B', 'build_canoe', 'build_rack', 'build_trap');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
@@ -122,9 +122,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   const health = bar('Health'), energy = bar('Energy'), warmth = bar('Warmth');
 
   // What ails you, as icons that stack from the top. Wet is named as it comes.
-  // Hunger waits for your stomach: its icon comes, or turns red, once the first
+  // Hunger waits for your stomach: its icon comes, or turns yellow, then red, once the first
   // noise of its stage has ended, and it's named after every noise.
-  const hungerLevel = () => ({ fed: 0, hungry: 1, starving: 2, wasting: 2 })[hungerStage(expedition.stats.hunger)];
+  const hungerLevel = () => ({ fed: 0, hungry: 1, famished: 2, starving: 3, wasting: 3 })[hungerStage(expedition.stats.hunger)];
   let ailing = '', hungerShown = hungerLevel();
   let noiseEndsIn: number | null = null; // seconds, not counting while paused
   let amongShown = ''; // what the village labels last showed
@@ -145,7 +145,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const el = document.createElement('div');
       el.className = `condition ${kind}`;
       el.dataset.kind = kind;
-      const hint = kind === 'hungry' || kind === 'starving' ? '<small>Press E to eat</small>' : kind === 'soaked' ? '<small>Get to a fire, quickly</small>' : '';
+      const hint = icon === 'bowl' ? '<small>Press E to eat</small>' : kind === 'soaked' ? '<small>Get to a fire, quickly</small>' : '';
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}${hint}</span>`;
       if (kind === 'soaked' || (kind === 'wet' && !old.has('soaked'))) nameCondition(el); // not as you dry out
       return el;
@@ -160,7 +160,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   function fillJournal() {
     // Rebuilt only when something changed, or opened directions would snap shut.
     const directions = journey.directions;
-    const contents = JSON.stringify([directions, journey.places, journey.activeQuests, renown.finds, relations.toSave()]);
+    const contents = JSON.stringify([directions, journey.places, journey.activeQuests, journey.questLog, renown.finds, relations.toSave()]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('directions').replaceChildren(...directions.map(l => {
@@ -183,7 +183,11 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    $('quests').replaceChildren(...journey.questLog.map(q => line(q.title, q.isDone ? 'Done' : '')));
+    $('quests').replaceChildren(...journey.questLog.map(q => {
+      const el = line(q.title, '');
+      el.classList.toggle('struck', q.isDone);
+      return el;
+    }));
     $('places').replaceChildren(...journey.places.filter(p => p.known !== 'rumoured' && !p.id.startsWith('pin_')).map(p =>
       line(p.label ? `${p.name}, ${p.label}` : p.name, p.id === 'start' ? 'where you began' : p.biome.replace('_', ' ')
         + (p.known === 'found' && p.id.startsWith('ruins_') ? `, ${journey.foundAt(p.id)} of ${journey.carvings(p.id)} inscriptions read` : ''))));
@@ -249,7 +253,38 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   // comes back if you close it in time. A new one shows over either.
   function setNoticeAside(aside: boolean) { $('notice').style.visibility = aside ? 'hidden' : ''; }
 
+  function showNotice(contents: HTMLElement[], stay: number) {
+    const el = $('notice'), { fadeIn, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
+    el.replaceChildren(...contents);
+    // Text that wraps leaves its box wider than its longest line: draw it in.
+    el.style.width = '';
+    const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
+    const { paddingLeft, paddingRight } = getComputedStyle(el);
+    el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + 1}px`;
+    setNoticeAside(false);
+    el.getAnimations().forEach(a => a.cancel());
+    const showing = el.animate([
+      { opacity: 0 },
+      { opacity: 1, offset: fadeIn / total },
+      { opacity: 1, offset: (fadeIn + stay) / total },
+      { opacity: 0 },
+    ], total * 1000);
+    notice = { showing, fades: (fadeIn + stay) * 1000 };
+  }
+  let notice: { showing: Animation; fades: number } | null = null; // the one that's up, and when it starts to fade, in ms
+
   return {
+    /** Fades out the notice that's up, if there is one that isn't fading already. Returns whether there was. */
+    dismissNotice(): boolean {
+      const el = $('notice');
+      if (!notice || notice.showing.playState !== 'running' || Number(notice.showing.currentTime) >= notice.fades || el.style.visibility === 'hidden') return false;
+      const { opacity } = getComputedStyle(el);
+      notice.showing.cancel();
+      notice = null;
+      el.animate([{ opacity }, { opacity: 0 }], NOTICE.dismissed * 1000);
+      return true;
+    },
+
     say(text: string) {
       const el = document.createElement('div');
       el.textContent = text;
@@ -262,30 +297,29 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     // by itself while you carry on. stay: seconds before it starts to fade.
     // In lines, words between underscores are a people's tongue, in italics (tongues.ts `speak`).
     announce(title: string, lines: string[], stay = 5) {
-      const el = $('notice'), { fadeIn, fadeOut } = NOTICE, total = fadeIn + stay + fadeOut;
       const line = (text: string) => {
         const p = document.createElement('p');
         p.append(...text.split('_').map((part, i) => i % 2 ? Object.assign(document.createElement('em'), { textContent: part }) : part));
         return p;
       };
-      el.replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }), ...lines.map(line));
-      // Text that wraps leaves its box wider than its longest line: draw it in.
-      el.style.width = '';
-      const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
-      const { paddingLeft, paddingRight } = getComputedStyle(el);
-      el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + 1}px`;
-      setNoticeAside(false);
-      el.getAnimations().forEach(a => a.cancel());
-      el.animate([
-        { opacity: 0 },
-        { opacity: 1, offset: fadeIn / total },
-        { opacity: 1, offset: (fadeIn + stay) / total },
-        { opacity: 0 },
-      ], total * 1000);
+      showNotice([Object.assign(document.createElement('h2'), { textContent: title }), ...lines.map(line)], stay);
+    },
+    // A quest is done: its title is struck through as you watch, and the next one comes up under it.
+    finishQuest(done: string, next: string) {
+      const title = document.createElement('h2'), struck = Object.assign(document.createElement('span'), { className: 'striking', textContent: done });
+      const after = Object.assign(document.createElement('p'), { className: 'next-quest', textContent: next });
+      title.append(struck);
+      showNotice([title, after], 8);
+      struck.animate([{ backgroundSize: '0% 2px' }, { backgroundSize: '100% 2px' }], { delay: 1300, duration: 1100, easing: 'ease-in-out', fill: 'both' });
+      struck.animate([{ opacity: 1 }, { opacity: 0.6 }], { delay: 2400, duration: 600, fill: 'both' });
+      after.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 3200, duration: 800, fill: 'both' });
     },
     // Keeps the notice, and the names of conditions, from running out while the game is paused.
     holdNotice(on: boolean) {
-      for (const a of [$('notice'), $('conditions')].flatMap(el => el.getAnimations({ subtree: true }))) if (on) a.pause(); else a.play();
+      for (const a of [$('notice'), $('conditions')].flatMap(el => el.getAnimations({ subtree: true }))) {
+        if (on && a.playState === 'running') a.pause(); // one that's finished would start again
+        if (!on && a.playState === 'paused') a.play();
+      }
     },
 
     update(now: number, s: HudState) {
@@ -324,9 +358,10 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         if (stats.wetPenalty > WET_PENALTY_SOAKED) conditions.push(['soaked', 'wet', 'Soaked in icy water']);
         else if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
         if (hungerShown === 1) conditions.push(['hungry', 'bowl', 'Hungry']);
-        if (hungerShown === 2) conditions.push(['starving', 'bowl', 'Starving']);
+        if (hungerShown === 2) conditions.push(['famished', 'bowl', 'Very hungry']);
+        if (hungerShown === 3) conditions.push(['starving', 'bowl', 'Starving']);
         showConditions(conditions);
-        const hunger = $('conditions').querySelector('.hungry, .starving');
+        const hunger = $('conditions').querySelector('.hungry, .famished, .starving');
         if (heard && hunger) nameCondition(hunger);
       }
 
@@ -334,7 +369,11 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
-      canoe(CANOE_LABELS[option], grounded ?? expedition.canoeRefusal(s.x, s.y));
+      // With nothing to go on with, it's a canoe, a smoking rack or a trap, or setting one, whichever you can.
+      const resuming = option === 'build' && expedition.unfinishedRack(s.x, s.y) !== null;
+      const cant = resuming ? expedition.rackRefusal(s.x, s.y) : expedition.canoeRefusal(s.x, s.y);
+      const other = option === 'build' && (inventory.has('trap') || !expedition.rackRefusal(s.x, s.y) || !expedition.trapRefusal(s.x, s.y, 0));
+      build(resuming ? 'Keep building' : CANOE_LABELS[option], grounded ?? (!resuming && other ? null : cant));
       for (const [code, el] of buttons) el.hidden = s.lacks(code);
       $('lantern').hidden = stats.worklightLantern <= 0;
       $('lantern').classList.toggle('active', stats.worklightOn);

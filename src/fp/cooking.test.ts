@@ -14,11 +14,11 @@ const at = (() => {
 
 // By a lit fire, with what comes off the stone when it's cleared.
 function byFire() {
-  const e = new Expedition(terrain), cleared: { raw: number; cooked: number }[] = [];
+  const e = new Expedition(terrain), cleared: { raw: number; cooked: number }[] = []; // how much of each
   e.weatherOverride = { type: 'clear', intensity: 1, durationHours: 1, startDays: 0 };
   e.hour = 10;
   e.fires.push({ x: at.x + 0.3, y: at.y, litDays: 0, burnDays: 1 });
-  e.onStoneCleared = left => cleared.push(left);
+  e.onStoneCleared = ({ raw, cooked }) => cleared.push({ raw: raw.length, cooked });
   return { e, cleared, fire: e.fires[0] };
 }
 function wait(e: Expedition, seconds: number, dx = 0) {

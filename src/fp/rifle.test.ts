@@ -17,7 +17,7 @@ const aimed = (inventory = new Inventory()) => {
 
 describe('the pack', () => {
   it('holds your starting gear in a new game, and in a save from before there was one', () => {
-    expect(new Inventory().toSave()).toEqual(STARTING_GEAR);
+    expect(new Inventory().toSave()).toMatchObject(STARTING_GEAR);
   });
   it('keeps its counts, and gives up only what it has', () => {
     const pack = new Inventory({ rifle: 1, cartridges: 2 });

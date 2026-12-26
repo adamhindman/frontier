@@ -2,7 +2,7 @@
 // crossroads or where a road gives out, and bridges. And whether a road goes
 // the way the directions do. No Three.js or DOM.
 
-import { bearingOf } from '../ruins';
+import { COMPASS, bearingOf, pointOf } from '../ruins';
 import type { NaturalStop } from './features';
 import { distance, fits, kindOf, type Landmark } from './landmarks';
 import { spotAlong, type Road, type Roads, type Spot } from './roads';
@@ -60,9 +60,16 @@ export function bridges(terrain: Terrain, roads: Roads, seed: string, x: number,
     }));
 }
 
-const point = (a: Spot, b: Spot) => Math.round(bearingOf(b.x - a.x, b.y - a.y) / 45) % 8;
+const point = (a: Spot, b: Spot) => pointOf(bearingOf(b.x - a.x, b.y - a.y));
 
-// The eight-point headings, 0 north, 2 east, of the roads leading off from a spot
+// Whether a road's heading is near enough to the directions' to say it goes that
+// way: within a point, as old roads wind too much to match one of sixteen exactly.
+export const goesThatWay = (road: number, heading: number) => {
+  const off = Math.abs(road - heading);
+  return Math.min(off, COMPASS.length - off) <= 1;
+};
+
+// The headings, as indices into COMPASS, of the roads leading off from a spot
 // by them, where there's enough left to follow.
 export function waysOn(roads: Roads, at: Spot, within = 4): number[] {
   const ways = new Set<number>();
@@ -79,7 +86,7 @@ export function waysOn(roads: Roads, at: Spot, within = 4): number[] {
   return [...ways];
 }
 
-// Which way a town's road comes in from, as an eight-point heading, if enough shows.
+// Which way a town's road comes in from, as an index into COMPASS, if enough shows.
 export function roadIn(roads: Roads, road: Road): number | null {
   const to = Math.min(lengthOf(road), FOLLOW);
   return left(roads, road, 0, to) < SHOWS ? null : point(road.from, spotAlong(road, to));

@@ -3,8 +3,9 @@
 const STEP_UP = 0.65;     // tallest ledge you can walk up
 const HEADROOM = 1.8;
 const BODY_RADIUS = 0.3;
-const CLIMB = 1.2;       // metres above the water you can haul yourself up out of it
-const CLIMB_REACH = 0.9;  // metres ahead of you
+const CLIMB = 1.2;       // metres above the water, or the ground you're on, you can haul yourself up
+const CLIMB_REACH = 0.9;  // metres ahead of you, out of water
+const MANTLE_REACH = 0.6; // and on foot, when you're up against it
 
 export interface Block {
   x: number; z: number;   // centre
@@ -87,6 +88,23 @@ export class Solids {
         }
       }
       return (near && standing(near.x, near.z)) ?? standing(px + dx * 0.4, pz + dz * 0.4) ?? edge;
+    }
+    return null;
+  }
+
+  // Where you'd haul yourself up from firm ground onto something too tall to
+  // step onto but no higher than CLIMB, right in front of you along the unit
+  // vector (dx, dz): a spot to stand and its height, and whether there's more
+  // to walk on beyond. Null if there's nothing, or no room up there, as on a thin wall.
+  mantle(x: number, z: number, dx: number, dz: number, feet: number): { x: number; z: number; top: number; beyond: boolean } | null {
+    const topAt = (d: number) => {
+      const px = x + dx * d, pz = z + dz * d, top = this.floorAt(px, pz, feet + CLIMB - STEP_UP);
+      return top !== null && top > feet + STEP_UP && !this.blocked(px, pz, top) ? top : null;
+    };
+    for (let d = BODY_RADIUS; d <= MANTLE_REACH; d += 0.1) {
+      if (topAt(d) === null) continue;
+      const on = d + 0.4, top = topAt(on);
+      return top === null ? null : { x: x + dx * on, z: z + dz * on, top, beyond: topAt(on + 1.2) !== null };
     }
     return null;
   }

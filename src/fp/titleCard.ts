@@ -11,6 +11,32 @@ const STYLE = `
   #title-card h1 { font-size: clamp(38px, 7.5vw, 92px); line-height: 1.1; letter-spacing: 0.08em; }
 `;
 
+const DARK = 0.7, READ = 3.6, LIFTED = 4.8; // seconds: when a blackout is all black, when it starts to lift, and when it's gone
+
+/** Your view goes black, with a line of words, then lifts on somewhere else. Like the title card, it goes by the game's time. */
+export class Blackout {
+  private readonly root = document.createElement('div');
+  private shown = 0; // seconds
+  private isMoved = false;
+
+  /** `onDark` is called once nothing can be seen. `below` is what it's drawn beneath. */
+  constructor(words: string, below: Element, private readonly onDark: () => void) {
+    this.root.setAttribute('role', 'status');
+    this.root.style.cssText = 'position: fixed; inset: 0; display: grid; place-content: center; padding: 0 8vw; text-align: center; background: #000; color: #f1e8d4; font: 500 clamp(20px, 2.6vw, 30px)/1.4 Alegreya, Georgia, serif; opacity: 0; pointer-events: none;';
+    this.root.textContent = words;
+    below.before(this.root);
+  }
+
+  update(dt: number) {
+    this.shown += dt;
+    this.root.style.opacity = String(ease(this.shown / DARK) * (1 - ease((this.shown - READ) / (LIFTED - READ))));
+    if (this.shown >= DARK && !this.isMoved) { this.isMoved = true; this.onDark(); }
+    if (this.shown >= LIFTED) this.root.remove();
+  }
+  get isLifting(): boolean { return this.shown >= READ; }
+  get isGone(): boolean { return this.shown >= LIFTED; }
+}
+
 const ease = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 
 export class TitleCard {

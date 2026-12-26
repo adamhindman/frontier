@@ -44,7 +44,7 @@ describe('beside the roads', () => {
     const onRise = all.filter(a => a.p.kind === 'cairn' && [[-6, 0], [6, 0], [0, -6], [0, 6]].filter(([dx, dy]) => heightAt(a, dx, dy) < heightAt(a, 0, 0)).length >= 2);
     expect(onRise.length / count('cairn')).toBeGreaterThan(0.5);
     const gathered = all.filter(a => a.p.kind === 'footings' && (a.journey.roads.crossroads(a.p.x, a.p.y, 36).length > 0
-      || a.journey.sites.some(s => Math.hypot(s.tile.tileX - a.p.x, s.tile.tileY - a.p.y) < 45)));
+      || a.journey.goals.some(g => Math.hypot(g.tile.tileX - a.p.x, g.tile.tileY - a.p.y) < 45))); // towns not yet known of too
     expect(gathered.length / count('footings')).toBeGreaterThan(0.4);
   });
 

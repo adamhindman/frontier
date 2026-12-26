@@ -11,6 +11,7 @@ const SAME = 3;      // tiles: one the directions use this close is the same one
 // A lone peak is the highest for 60 tiles around (PEAK_REIGN), so summits found
 // this close, climbing from different sides, are the same one.
 const SAME_PEAK = 30;
+const ON_TOP = 8;         // tiles: this close to a summit the directions use, you're on it, whatever stands higher a stride off
 const STRIDES = [24, 12]; // tiles, climbing before peakNear() takes over
 const peakKey = (x: number, y: number) => `${Math.round(x / PEAK_CELL)},${Math.round(y / PEAK_CELL)}`;
 
@@ -30,6 +31,8 @@ export class NaturalFinds {
     const key = peakKey(x, y);
     let peak = this.peaks.get(key);
     if (peak === undefined) {
+      const here = this.known().find(p => p.natural === 'peak' && Math.hypot(p.x - x, p.y - y) < ON_TOP);
+      if (here) { this.peaks.set(key, here); return here; }
       // Up the mountain in long strides first, over the bumps on its flanks.
       const h = (px: number, py: number) => this.terrain.sample(px, py).height;
       for (const step of STRIDES) {

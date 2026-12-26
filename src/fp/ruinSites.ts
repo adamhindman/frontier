@@ -1409,12 +1409,12 @@ export function moundHeight(m: Mound, x: number, z: number): number {
 
 // Mounds as one mesh, following the ground beneath and coloured like it.
 function earthMesh(mounds: Mound[], ground: Ground, { material, color, snowless }: Earth): THREE.Mesh {
-  const RINGS = 9, AROUND = 28;
+  const RINGS = 9, AROUND = 28, [home] = mounds;
   const parts = mounds.map(m => {
     const pos: number[] = [], col: number[] = [], bare: number[] = [], index: number[] = [];
     for (let i = 0; i <= RINGS; i++) for (let k = 0; k <= AROUND; k++) {
       const a = k / AROUND * Math.PI * 2, r = m.r * i / RINGS, x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r, c = color(x, z);
-      pos.push(x, ground(x, z) + moundHeight(m, x, z) - (i === RINGS ? 0.3 : 0), z);
+      pos.push(x - home.x, ground(x, z) + moundHeight(m, x, z) - (i === RINGS ? 0.3 : 0), z - home.z);
       col.push(c.r, c.g, c.b);
       bare.push(snowless?.(x, z) ?? 0);
       if (i < RINGS && k < AROUND) {
@@ -1430,8 +1430,17 @@ function earthMesh(mounds: Mound[], ground: Ground, { material, color, snowless 
     geo.computeVertexNormals();
     return geo;
   });
-  const mesh = new THREE.Mesh(mergeGeometries(parts)!, material);
+  const mesh = setDown(new THREE.Mesh(mergeGeometries(parts)!, material), home);
   parts.forEach(g => g.dispose());
+  return mesh;
+}
+
+// Puts a mesh in the world whose shape is measured from `home`, one of its own
+// parts, as far from the world's middle it would shake if measured from there.
+// Rays may be tried against it before it's first drawn.
+function setDown(mesh: THREE.Mesh, home: { x: number; z: number }): THREE.Mesh {
+  mesh.position.set(home.x, 0, home.z);
+  mesh.updateMatrixWorld();
   return mesh;
 }
 
@@ -1469,7 +1478,7 @@ export function chooseSpots(spots: Spot[], count: number, entrance: { x: number;
 }
 
 export function meshOf(blocks: Block[], rand: () => number, material: THREE.Material): THREE.Mesh {
-  const stone = new THREE.Color('#86837d'), moss = new THREE.Color('#6d7350'), c = new THREE.Color();
+  const stone = new THREE.Color('#86837d'), moss = new THREE.Color('#6d7350'), c = new THREE.Color(), [home] = blocks;
   const parts = blocks.map(b => {
     const h = b.y1 - b.y0;
     const geo = b.round
@@ -1479,7 +1488,7 @@ export function meshOf(blocks: Block[], rand: () => number, material: THREE.Mate
       const p = geo.getAttribute('position');
       for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, b.top === 'point' ? 0 : p.getX(i), p.getY(i), 0);
     }
-    geo.rotateY(b.rot).translate(b.x, b.y0 + h / 2, b.z);
+    geo.rotateY(b.rot).translate(b.x - home.x, b.y0 + h / 2, b.z - home.z);
     const shade = 0.9 + rand() * 0.14, mossy = rand() * 0.45, n = geo.getAttribute('position').count;
     if (b.tint) c.set(b.tint).lerp(moss, mossy * 0.4).multiplyScalar(shade);
     else c.copy(stone).lerp(moss, mossy).multiplyScalar(shade);
@@ -1488,7 +1497,7 @@ export function meshOf(blocks: Block[], rand: () => number, material: THREE.Mate
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return geo;
   });
-  const mesh = new THREE.Mesh(mergeGeometries(parts)!, material);
+  const mesh = setDown(new THREE.Mesh(mergeGeometries(parts)!, material), home);
   parts.forEach(g => g.dispose());
   return mesh;
 }

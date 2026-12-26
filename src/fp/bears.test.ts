@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Biome } from '../biomes';
 import { RUN_SPEED } from './expedition';
-import { HERDS, Herds, MAUL_REACH, type Herd, type HerdTerrain } from './herds';
+import { bearLives, HERDS, Herds, MAUL_REACH, PROWL, type Herd, type HerdTerrain } from './herds';
 import type { Presence } from './stealth';
 
 const flat = (biome: Biome): HerdTerrain => ({
@@ -184,6 +184,89 @@ describe('grizzlies', () => {
     expect(Math.hypot(a.x - prey.x, a.z - prey.z)).toBeLessThan(5);
     step(320);
     expect(eaten).toEqual([prey]);
+    expect(herd.fallen).toEqual([]);
+  });
+
+  it('strip a smoking rack they smell, unless you’ve emptied it first', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    for (const emptied of [false, true]) {
+      const { herds, herd, a, step, you } = bearAt(1000);
+      you.x = a.x - 600; you.z = a.z;
+      const key = {}, raided: object[] = [], rack = { x: a.x + 150, z: a.z, reach: 400 };
+      let hung = true;
+      herds.larders = () => hung ? [{ ...rack, key }] : [];
+      herds.raided = l => { raided.push(l.key); hung = false; };
+      step(180);
+      expect(herd.meal).toMatchObject({ key });
+      expect(Math.hypot(a.x - rack.x, a.z - rack.z)).toBeLessThan(5);
+      expect(raided).toEqual([]);
+      if (emptied) hung = false;
+      step(100);
+      expect(raided).toEqual(emptied ? [] : [key]);
+      expect(herd.meal).toBeNull();
+    }
+  });
+
+  it('prowl round a rack while a fire guards it, and come in once it’s out', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(1000);
+    const rack = { x: a.x + 250, z: a.z, reach: 400, key: {}, guarded: false }, raided: object[] = [];
+    you.x = rack.x + 20; you.z = rack.z; // you're up and about by the fire
+    herds.larders = () => raided.length ? [] : [rack];
+    herds.raided = l => raided.push(l.key);
+    const off = () => Math.hypot(a.x - rack.x, a.z - rack.z);
+    rack.guarded = true;
+    step(240);
+    const seen = new Set<number>();
+    for (let t = 0; t < 600; t++) {
+      step(1);
+      expect(off()).toBeGreaterThan(PROWL.from - 25);
+      expect(off()).toBeLessThan(PROWL.from + 25);
+      expect(['calm', 'wary']).toContain(herd.mode); // it may look at you, but no more
+      seen.add(Math.floor(Math.atan2(a.x - rack.x, a.z - rack.z) / (Math.PI / 4)));
+    }
+    expect(seen.size).toBeGreaterThan(3); // round it, not standing in one place
+    expect(raided).toEqual([]);
+    you.x += 400; // you go, and the fire dies
+    rack.guarded = false;
+    step(260);
+    expect(raided).toEqual([rack.key]);
+  });
+
+  it('leave a rack they’re at once a fire is lit by it', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(1000);
+    you.x = a.x - 600; you.z = a.z;
+    const rack = { x: a.x + 100, z: a.z, reach: 400, key: {}, guarded: false }, raided: object[] = [];
+    herds.larders = () => [rack];
+    herds.raided = l => raided.push(l.key);
+    step(120);
+    expect(herd.meal).toBe(rack);
+    rack.guarded = true;
+    step(150);
+    expect(herd.meal).toBeNull();
+    expect(raided).toEqual([]);
+    expect(Math.hypot(a.x - rack.x, a.z - rack.z)).toBeGreaterThan(PROWL.from - 25);
+  });
+
+  it('live near some places and not others', () => {
+    const { herd } = bearAt(1000), { x, y } = herd.plan;
+    expect(bearLives(flat('mountains'), 'test', x, y, M, 100)).toBe(true);
+    expect(bearLives(flat('desert'), 'test', x, y, M, 100)).toBe(false);
+  });
+
+  it('and other kills are gone after a day, once you aren’t looking', () => {
+    const { herds, herd, a } = bearAt(1000);
+    herds.day = 5.5;
+    herds.wound(herd, a, 'head', 1, 0, a.x - 10, a.z);
+    expect(herd.fallen).toEqual([a]);
+    herds.day = 6.4;
+    herds.clearOld(() => true);
+    expect(herd.fallen).toEqual([a]);
+    herds.day = 6.6;
+    herds.clearOld(() => false);
+    expect(herd.fallen).toEqual([a]);
+    herds.clearOld(() => true);
     expect(herd.fallen).toEqual([]);
   });
 

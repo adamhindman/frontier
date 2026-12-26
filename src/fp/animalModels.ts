@@ -160,14 +160,16 @@ export class Animals {
     this.group.add(this.holes);
   }
 
-  update(live: Iterable<Herd>, px: number, pz: number, reach: number) {
+  update(live: Iterable<Pick<Herd, 'holes' | 'animals' | 'fallen'>>, px: number, pz: number, reach: number) {
     const counts = new Map<string, number>(), herds = [...live];
+    // Placed from where you are, not the world's middle, or far from there they'd tremble (see Joints in peopleModels.ts).
+    this.group.position.set(px, 0, pz);
     let holes = 0;
     for (const herd of herds) {
       // A warren's burrows, each turned its own way.
       for (const [x, y, z] of herd.holes) {
         if (holes >= MOST_HOLES || Math.hypot(x - px, z - pz) > HOLES_SEEN) continue;
-        PLACE.makeRotationY((x * 7.31 + z * 3.17) % (Math.PI * 2)).setPosition(x, y, z);
+        PLACE.makeRotationY((x * 7.31 + z * 3.17) % (Math.PI * 2)).setPosition(x - px, y, z - pz);
         this.holes.setMatrixAt(holes++, PLACE);
       }
     }
@@ -183,7 +185,7 @@ export class Animals {
       const i = counts.get(a.kind) ?? 0;
       if (i >= MOST) continue;
       counts.set(a.kind, i + 1);
-      mesh.place(i, a.x, a.y, a.z, a.heading, a.pitch, a.roll);
+      mesh.place(i, a.x - px, a.y, a.z - pz, a.heading, a.pitch, a.roll);
       mesh.poseAt(i, pose(a.rig, a.m, this.pose));
       mesh.coatAt(i, a.coat);
     }

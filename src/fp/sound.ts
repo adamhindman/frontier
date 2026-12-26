@@ -4,10 +4,30 @@
 // Browsers start audio only after a click or key, so call start() from one.
 
 import type { Method } from './crafting';
+import { oration, type Consonant, type Note, type Vowel } from './oration';
 
 export const soundTuning = { volume: 0.7 };
 
 const HOWL_LEVEL = 0.033; // how loud a lone wolf's howl is, close by
+
+const MURMUR = 0.13; // how loud someone talking is, close by
+const ORATION = 0.2; // and the Commodore
+const LOWEST = 78;   // how low the Commodore's voice sinks, in Hz: most men speak at about 105
+// The Commodore's vowels, far back in the mouth: the resonances each starts from, and what it slides to when he drawls it.
+const PLUMMY: Record<Vowel, [number[], number[]]> = {
+  a: [[640, 1000, 2350], [600, 940, 2350]],  // "rahther"
+  e: [[480, 1650, 2350], [440, 1350, 2300]], // "theah"
+  i: [[620, 1080, 2350], [350, 1800, 2400]], // "maind"
+  o: [[470, 1250, 2250], [330, 800, 2200]],  // "eoh"
+  u: [[330, 1000, 2200], [310, 780, 2150]],  // "dooty"
+};
+// The noise of each consonant: its middle, in Hz, how loud, and how many seconds it lasts.
+const CONSONANTS: Record<Consonant, [number, number, number]> = {
+  s: [5200, 0.09, 0.075], sh: [2700, 0.1, 0.07], f: [4200, 0.03, 0.05], h: [1200, 0.05, 0.05],
+  t: [3800, 0.14, 0.03], k: [1900, 0.13, 0.035], p: [800, 0.13, 0.028],
+};
+// The first three resonances of each vowel, in Hz, in a man's throat.
+const VOWELS = [[700, 1150, 2500], [530, 1750, 2500], [390, 2000, 2600], [480, 900, 2400], [350, 950, 2300], [500, 1450, 2450]];
 
 export type AnimalCall = 'bleat' | 'goat' | 'bellow' | 'grunt' | 'whinny' | 'snort' | 'blow' | 'stamp' | 'thump' | 'woof'
   | 'quack' | 'honk' | 'caw' | 'flurry' | 'whirr' | 'huff' | 'roar' | 'snarl' | 'growl' | 'whine' | 'rut';
@@ -63,6 +83,8 @@ export class Sound {
   breath = 0;
   private breathStart = 0;
   private breathLength = 1;
+  private unsaid: Note[] | null = null; // what the Commodore will say once there's sound
+  private silence: (() => void) | null = null; // cuts him off
 
   // Starts without a click or key press, if the browser lets it, as some do when you've just come from another page of the game.
   startIfAllowed() {
@@ -135,6 +157,11 @@ export class Sound {
     this.bed('fire', 'lowpass', 320, 0.6, this.pink);        // the flames' soft roar
     this.bed('sizzle', 'bandpass', 2600, 0.8, this.pink);    // sap hissing in the wood
     this.bed('frying', 'highpass', 3800, 0.5);
+    ctx.addEventListener('statechange', () => {
+      if (ctx.state !== 'running' || !this.unsaid) return;
+      this.utter(this.unsaid);
+      this.unsaid = null;
+    });
   }
 
   private bed(name: string, type: BiquadFilterType, frequency: number, Q: number, buffer = this.noise) {
@@ -420,6 +447,168 @@ export class Sound {
     osc.stop(t + lasts + 0.05);
   }
 
+  // A few words from someone talking nearby, but not to you, and in no
+  // language: a buzzing voice sliding from vowel to vowel, closing between
+  // syllables, with a little hiss for some of the consonants. The pitch is in
+  // Hz; `throat` scales the vowels, over 1 for smaller people; `dull`, 0 to 1,
+  // takes the edge off with distance. How many seconds it lasts, or 0 if there's no sound.
+  murmur(who: { pitch: number; throat: number }, pan: number, level: number, dull: number): number {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return 0;
+    const start = ctx.currentTime + 0.02, syllables = 3 + Math.floor(Math.random() * 9), pace = rand(0.85, 1.2);
+    const osc = ctx.createOscillator(), env = ctx.createGain(), edge = ctx.createBiquadFilter(), out = ctx.createGain(), panner = ctx.createStereoPanner();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(who.pitch * 1.1, start);
+    env.gain.setValueAtTime(0, start);
+    edge.type = 'lowpass'; edge.frequency.value = 2600 - 1900 * dull; edge.Q.value = 0.5;
+    out.gain.value = level * MURMUR; panner.pan.value = pan;
+    osc.connect(env);
+    const formants = [[5, 1], [8, 0.5], [9, 0.18]].map(([q, loud]) => {
+      const band = ctx.createBiquadFilter(), g = ctx.createGain();
+      band.type = 'bandpass'; band.Q.value = q; g.gain.value = loud;
+      env.connect(band).connect(g).connect(edge);
+      return band.frequency;
+    });
+    edge.connect(out).connect(panner).connect(this.master);
+    const asks = Math.random() < 0.2; // its pitch rises at the end, rather than falling
+    let t = start;
+    for (let i = 0; i < syllables; i++) {
+      const last = i === syllables - 1, stressed = Math.random() < 0.35;
+      const long = rand(0.11, 0.19) * pace * (stressed ? 1.25 : 1) * (last ? 1.5 : 1);
+      const vowel = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+      formants.forEach((f, k) => {
+        if (i) f.setTargetAtTime(vowel[k] * who.throat, t, 0.025); else f.setValueAtTime(vowel[k] * who.throat, t);
+      });
+      const drift = 1.1 - 0.2 * i / syllables;
+      osc.frequency.setTargetAtTime(who.pitch * drift * (last ? (asks ? 1.3 : 0.85) : stressed ? 1.14 : rand(0.96, 1.04)), t, 0.045);
+      env.gain.setTargetAtTime(stressed ? 1 : rand(0.55, 0.8), t, 0.018);
+      env.gain.setTargetAtTime(last ? 0 : rand(0.05, 0.35), t + long * 0.72, last ? 0.05 : 0.016);
+      if (dull < 0.5 && Math.random() < 0.25) {
+        this.burst(t - 0.015, rand(0.04, 0.08), 'bandpass', rand(2200, 3800), level * MURMUR * 0.05, { Q: 1.5, attack: 0.015, pan });
+      }
+      t += long;
+      if (!last && Math.random() < 0.1) t += rand(0.1, 0.3); // a pause for thought
+    }
+    osc.start(start); osc.stop(t + 0.3);
+    return t - start;
+  }
+
+  // Reveille on a bugle a good way off, over the walls: softened by the
+  // distance, with an echo from the stones. `pan` is where it is, from -1 (left) to 1.
+  reveille(pan: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const HZ = { G: 392, C: 523.25, E: 659.26 } as Record<string, number>, EIGHTH = 0.17;
+    // Notes and how many eighths each lasts: “I can’t get ’em up”, twice, “…this morning”, and round again to end on C.
+    const call = 'E1 C1 E.5 C.5 G1', tune = [call, call, call, 'C1 E2 C2 G1', call, call, 'E1 C1 E.5 C.5 G1 E1 C4'].join(' ').split(' ');
+    const osc = ctx.createOscillator(), breath = ctx.createGain(), air = ctx.createBiquadFilter(), out = ctx.createGain(), side = ctx.createStereoPanner();
+    osc.type = 'sawtooth';
+    breath.gain.value = 0;
+    air.type = 'lowpass'; air.Q.value = 0.7; air.frequency.value = 900;
+    out.gain.value = 0.075;
+    side.pan.value = pan;
+    osc.connect(breath).connect(air).connect(out).connect(side).connect(this.master);
+    const echo = ctx.createDelay(1), again = ctx.createGain();
+    echo.delayTime.value = 0.31; again.gain.value = 0.3;
+    out.connect(echo).connect(again).connect(echo);
+    again.connect(side);
+    const start = ctx.currentTime + 0.05;
+    let t = start;
+    for (const note of tune) {
+      const lasts = Number(note.slice(1)) * EIGHTH;
+      osc.frequency.setValueAtTime(HZ[note[0]] * 0.985, t);
+      osc.frequency.setTargetAtTime(HZ[note[0]], t, 0.012); // up into each note
+      breath.gain.setTargetAtTime(1, t, 0.012);
+      breath.gain.setTargetAtTime(0.7, t + 0.06, 0.08);
+      breath.gain.setTargetAtTime(0, t + lasts * 0.82, 0.014);
+      air.frequency.setTargetAtTime(2100, t, 0.02); // brighter as it's blown
+      air.frequency.setTargetAtTime(1200, t + 0.06, 0.1);
+      t += lasts;
+    }
+    osc.start(start); osc.stop(t + 0.2);
+    osc.onended = () => setTimeout(() => side.disconnect(), 3000); // once the echo has died away
+  }
+
+  // The Commodore speaking (oration.ts), an old aristocrat with a deep chest.
+  // It cuts off whatever he was saying. Said before there's any sound, it
+  // waits until there is.
+  orate(lines: string[]) {
+    this.hush();
+    const notes = oration(lines);
+    if (!notes.length) return;
+    if (this.ctx?.state === 'running') this.utter(notes); else this.unsaid = notes;
+  }
+
+  /** The Commodore stops where he is. */
+  hush() {
+    this.unsaid = null;
+    this.silence?.();
+    this.silence = null;
+  }
+
+  private utter(notes: Note[]) {
+    const ctx = this.ctx!, start = ctx.currentTime + 0.05, end = notes[notes.length - 1].at + notes[notes.length - 1].lasts;
+    const osc = ctx.createOscillator(), air = ctx.createBufferSource(), out = ctx.createGain();
+    out.gain.value = ORATION;
+    out.connect(this.master);
+    osc.type = 'sawtooth';
+    osc.frequency.value = LOWEST * 1.3;
+    air.buffer = this.noise; air.loop = true;
+    // His age: an unsteadiness too uneven and slight to be a vibrato, and some breath in the voice.
+    const tremor = [[4.3, 13], [6.7, 9]].map(([hz, cents]) => {
+      const lfo = ctx.createOscillator(), depth = ctx.createGain();
+      lfo.frequency.value = hz; depth.gain.value = cents;
+      lfo.connect(depth).connect(osc.detune);
+      return lfo;
+    });
+    const voice = ctx.createGain(), husk = ctx.createGain();
+    voice.gain.value = 0; husk.gain.value = 0.05;
+    osc.connect(voice);
+    air.connect(husk).connect(voice);
+    const formants = [[5, 1], [9, 0.6], [12, 0.22]].map(([q, loud]) => {
+      const band = ctx.createBiquadFilter(), g = ctx.createGain();
+      band.type = 'bandpass'; band.Q.value = q; g.gain.value = loud;
+      voice.connect(band).connect(g).connect(out);
+      return band.frequency;
+    });
+    const chest = ctx.createBiquadFilter(), resonance = ctx.createGain();
+    chest.type = 'lowpass'; chest.frequency.value = 230; resonance.gain.value = 0.25;
+    voice.connect(chest).connect(resonance).connect(out);
+    // Consonants: the same air, hissed past the teeth or let go in a puff.
+    const mouth = ctx.createBiquadFilter(), puff = ctx.createGain();
+    mouth.type = 'bandpass'; mouth.Q.value = 1.3; puff.gain.value = 0;
+    air.connect(mouth).connect(puff).connect(out);
+    const consonant = (which: Consonant, t: number) => {
+      const [hz, loud, lasts] = CONSONANTS[which];
+      mouth.frequency.setValueAtTime(hz, t);
+      puff.gain.setTargetAtTime(loud, t, 0.006);
+      puff.gain.setTargetAtTime(0, t + lasts * 0.7, 0.01);
+      return lasts;
+    };
+    const hz = (semitones: number) => LOWEST * 2 ** (semitones / 12);
+    notes.forEach(({ at, lasts, from, to, vowel, onset, coda, loud, drawled }, i) => {
+      const t = start + at, opens = t + (onset ? consonant(onset, t) * 0.8 : 0), closes = t + lasts;
+      const next = notes[i + 1], pausing = !next || next.at > at + lasts + 0.05;
+      osc.frequency.setTargetAtTime(hz(from), t, 0.03);
+      osc.frequency.setTargetAtTime(hz(to), t + lasts * 0.4, lasts * 0.25);
+      const [first, second] = PLUMMY[vowel];
+      first.forEach((f, k) => formants[k].setTargetAtTime(f, t, 0.02));
+      if (drawled) second.forEach((f, k) => formants[k].setTargetAtTime(f, t + lasts * 0.45, lasts * 0.18));
+      voice.gain.setTargetAtTime(loud, opens, 0.015);
+      if (coda) consonant(coda, closes - CONSONANTS[coda][2] * 0.5);
+      // Sentences trail away; words run together unless a consonant stops them.
+      if (pausing) voice.gain.setTargetAtTime(0, closes - lasts * 0.25, 0.06);
+      else voice.gain.setTargetAtTime(coda || next.onset ? 0.04 : loud * 0.45, closes - 0.03, 0.012);
+    });
+    const sources = [osc, air, ...tremor];
+    for (const s of sources) { s.start(start); s.stop(start + end + 0.5); }
+    this.silence = () => {
+      out.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+      for (const s of sources) s.stop(ctx.currentTime + 0.25);
+    };
+    osc.onended = () => out.disconnect();
+  }
+
   // Your stomach. Recordings of real ones aren't tones but small bubbles
   // popping in a hollow, 20 to 50 a second at uneven gaps, each ringing for a
   // moment and coming in heaves. (A steady tone sounds like a motor, a low buzz
@@ -449,6 +638,15 @@ export class Sound {
     src.connect(gain).connect(this.master);
     src.start();
     return lasts;
+  }
+
+  // Mushrooms picked: a brush of leaves, and a few soft stems snapped.
+  pluck() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.3, 'bandpass', 2200, 0.07, { Q: 0.8, attack: 0.08, sweepTo: 1400 });
+    for (let i = 0; i < 3; i++) this.burst(t + 0.08 + i * 0.11 + rand(0, 0.04), 0.04, 'bandpass', rand(600, 950), 0.16, { Q: 3, attack: 0.005 });
   }
 
   // A few mouthfuls, chewed and swallowed.

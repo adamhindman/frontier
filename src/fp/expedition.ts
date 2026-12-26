@@ -3,7 +3,7 @@
 // DOM or Three.js, so it can be tested headlessly.
 
 import { BIOMES, type Biome } from '../biomes';
-import { afterSteak, hungerStage, Stomach, type StomachNoise } from '../hunger';
+import { afterCaps, afterSteak, capsAtOnce, hungerStage, Stomach, type StomachNoise } from '../hunger';
 import {
   createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_ICY, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
@@ -18,8 +18,11 @@ import { PROJECTS, type ProjectId, type Workshop } from './crafting';
 import { Foliage, type FoliageSave } from './foliage';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
+import { FIRE_GUARDS, RACK_HOLDS, RACK_TIMBER, RACK_TREES, RACK_WORK_DAYS, raidChance, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
+import { dawnsBy } from './spoilage';
+import { afterNight, TRAP_SMELT, TRAP_WORK_DAYS, TRAPS_CARRIED, TRAPS_LEFT, TRAPS_SEEN, TRAPS_SET, type Trap } from './traps';
 import { freezes, frozenOver, SnowCover, type SnowSave } from './snowfall';
-import type { Terrain, TerrainSample } from './terrain';
+import { METRES_PER_TILE, type Terrain, type TerrainSample } from './terrain';
 
 // Real seconds per game day. playerStats.ts counts 120; on foot that would put
 // several sunsets into one short walk.
@@ -31,8 +34,16 @@ const REST_PACE = 0.35;
 // Building a canoe is a day's work, but you watch it go by like a rest.
 const CANOE_SECONDS = 10; // real seconds for a whole canoe
 const CANOE_ENERGY = 40;  // a whole canoe's work takes this much out of you, like walking half a day
+const RACK_SECONDS = 4;   // and a smoking rack
+const RACK_ENERGY = 10;
+const TRAP_SECONDS = 3;   // and a rabbit trap
+const TRAP_ENERGY = 4;
+const DOZED_OFF = 0.5 / 24; // days into a rest by which your eyes are shut
+const WAKING = 0.005;       // and days after one that they're still opening
+const RACK_REACH = 0.7;   // tiles: near enough to a rack to go on building it
+const RACKS_WATCHED = 150; // tiles, 900 m: this near one, any bear that comes to it is really there (LIVE in herds.ts)
 const HARVEST_ENERGY = 5; // and harvesting an animal, this much for each hour it takes
-export const CRAFT_PACE = 2; // how many times faster the day goes by while you sit making something
+export const CRAFT_PACE = 4; // how many times faster the day goes by while you sit making something
 const TOO_TIRED = 10;     // energy below which you can't work
 
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
@@ -40,7 +51,7 @@ const FIRE_NOT_ENOUGH = 'On a night like this a fire isn’t enough without furs
 export const RUN_SPEED  = 1.9;
 const RUN_ENERGY = 2.2;          // energy cost per tile, relative to walking
 const CANOE_REACH = 0.9;         // tiles: near enough to a canoe to work on it or pick it up
-const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
+export const CANOE_WORK_DAYS = 8 / 24;  // a day's work, from felling to launch
 const CANOE_TIMBER = 3;          // biome timber needed to build one, when trees can't be counted
 export const CANOE_TREES = 3;    // or trees within reach (treesNear) to fell for one
 
@@ -104,10 +115,16 @@ export interface ExpeditionSave {
   fires: Campfire[];
   ashes?: Ashes[];           // absent in saves from before fires could be put out
   canoes?: Canoe[];
+  racks?: Rack[];            // absent in saves from before there were smoking racks
+  traps?: Trap[];            // and from before there were traps
+  trapWork?: number;
   camp?: Camp | null;        // absent in saves from before there were camps
   snow?: SnowSave;           // absent in saves from before snow lay in winter
   foliage?: FoliageSave;     // and from before the leaves turned
+  picked?: Record<string, number>; // and from before you could pick mushrooms
 }
+
+const REGROW_DAYS = 10; // before mushrooms come up again where you picked them
 
 // What the canoe key would do here.
 export type CanoeOption = 'build' | 'resume' | 'carry' | 'set_down' | 'paddling';
@@ -121,11 +138,17 @@ export class Expedition {
   ashes: Ashes[];
   camp: Camp | null;         // one at a time: you have one pack
   canoes: Canoe[];          // on land; the one carried or paddled is stats.canoes
+  racks: Rack[];            // for smoking meat (smoking.ts)
+  traps: Trap[];            // for rabbits (traps.ts), where you've set them
+  private trapWork: { built: number }; // the one you're making: there's nothing to see of it till it's in your pack
+  private dawns: number;    // as of the last step (dawnsBy)
+  private woke = -Infinity; // when you last finished a rest, in days
+  private picked: Record<string, number>; // the day you picked each patch of mushrooms, by its tile
   weatherOverride: WeatherEvent | null = null;
 
   private weatherSystem: ReturnType<typeof createWeatherSystem>;
   private actionOrigin = { x: 0, y: 0 };
-  private building: Canoe | null = null;
+  private building: { built: number } | null = null;
   private harvesting: Carcass | null = null;
   private making: { id: ProjectId; workshop: Workshop } | null = null;
   private stomach: Stomach;
@@ -133,6 +156,10 @@ export class Expedition {
   // Trees standing within reach of (x, y), for building a canoe. Set by the
   // game; without it, or when it returns null, the biome's timber decides.
   treesNear: ((x: number, y: number) => number | null) | null = null;
+  // Whether a bear lives near enough to smell something from `reach` metres. Without it, none does.
+  bearsAbout: ((at: { x: number; y: number }, reach: number) => boolean) | null = null;
+  // Whether rabbits feed at a spot. Without it, they do nowhere.
+  rabbitsFeed: ((x: number, y: number) => boolean) | null = null;
   // Whether you stand on stonework here, such as a ford, dry above any water.
   dryFooting: ((x: number, y: number) => boolean) | null = null;
 
@@ -144,11 +171,13 @@ export class Expedition {
   onWorkStopped: ((id: ProjectId, why: 'done' | 'short') => void) | null = null;
   // Called when your stomach makes itself heard.
   onStomach: ((noise: StomachNoise) => void) | null = null;
+  // Called when you've made a trap, to put in your pack.
+  onTrapMade: (() => void) | null = null;
   // Called when an animal has been harvested.
   onHarvested: ((carcass: Carcass) => void) | null = null;
   // Called when you take up what was cooking, because its fire is out or
-  // you've left it. Burnt steaks are left behind.
-  onStoneCleared: ((left: { raw: number; cooked: number }) => void) | null = null;
+  // you've left it. Burnt steaks are left behind. raw is the day you got each piece.
+  onStoneCleared: ((left: { raw: number[]; cooked: number }) => void) | null = null;
 
   constructor(private terrain: Terrain, save?: ExpeditionSave) {
     // Only the fields stats have now: saves from older builds carry extra ones.
@@ -162,6 +191,11 @@ export class Expedition {
     this.ashes = (save?.ashes ?? []).slice(-MOST_ASHES);
     this.camp = save?.camp ?? null;
     this.canoes = save?.canoes ?? [];
+    this.racks = save?.racks ?? [];
+    this.traps = save?.traps ?? [];
+    this.trapWork = { built: save?.trapWork ?? 0 };
+    this.dawns = dawnsBy(this.stats.daysTraveled);
+    this.picked = { ...save?.picked };
     this.stats.canoes = Math.min(1, this.stats.canoes);
     this.snow = new SnowCover(save?.snow);
     this.foliage = new Foliage(save?.foliage, this.snow.lying);
@@ -176,9 +210,13 @@ export class Expedition {
       fires: this.fires.filter(f => f.litDays !== null),
       ashes: this.ashes,
       canoes: this.canoes,
+      racks: this.racks,
+      traps: this.traps,
+      trapWork: this.trapWork.built,
       camp: this.camp?.made ? this.camp : null,
       snow: this.snow.toSave(),
       foliage: this.foliage.toSave(),
+      picked: Object.fromEntries(Object.entries(this.picked).filter(([tile]) => this.isPicked(tile))),
     };
   }
 
@@ -362,11 +400,12 @@ export class Expedition {
   }
 
   // Lays a raw steak on a fire's stone, as near as there's room to the place wanted.
-  cook(fire: Campfire, place = 0): string | null {
+  // got is the day you got the meat.
+  cook(fire: Campfire, place = 0, got = this.stats.daysTraveled): string | null {
     const refusal = this.cookRefusal(fire);
     if (refusal) return refusal;
     const steaks = fire.steaks ?? [];
-    fire.steaks = [...steaks, { place: freePlace(steaks, place)!, days: 0 }];
+    fire.steaks = [...steaks, { place: freePlace(steaks, place)!, days: 0, got }];
     return null;
   }
 
@@ -381,8 +420,8 @@ export class Expedition {
 
   private clearStone(fire: Campfire) {
     if (!fire.steaks?.length) return;
-    const count = (d: Doneness) => fire.steaks!.filter(s => doneness(s) === d).length;
-    const left = { raw: count('raw'), cooked: count('cooked') };
+    const those = (d: Doneness) => fire.steaks!.filter(s => doneness(s) === d);
+    const left = { raw: those('raw').map(s => s.got ?? this.stats.daysTraveled), cooked: those('cooked').length };
     fire.steaks = [];
     this.onStoneCleared?.(left);
   }
@@ -401,8 +440,21 @@ export class Expedition {
     return refusal;
   }
 
-  // Time passing at the fires.
+  // Eats mushrooms, of those you have, and says how many. The game takes them from your pack.
+  eatCaps(have: number): number {
+    if (this.eatRefusal()) return 0;
+    const n = capsAtOnce(this.stats.hunger, have);
+    this.stats.hunger = afterCaps(this.stats.hunger, n);
+    return n;
+  }
+
+  // Mushrooms picked from a tile, and whether they've yet to grow back there.
+  pick(tile: string) { this.picked[tile] = this.stats.daysTraveled; }
+  isPicked(tile: string): boolean { return this.stats.daysTraveled - (this.picked[tile] ?? -Infinity) < REGROW_DAYS; }
+
+  // Time passing at the fires and smoking racks.
   private burn(days: number) {
+    for (const r of this.racks) if (r.hung.length) r.days = Math.min(SMOKE_DAYS, r.days + days);
     for (const f of this.fires) {
       if (f.litDays === null) continue;
       f.litDays += days;
@@ -475,17 +527,22 @@ export class Expedition {
     const option = this.canoeOption(x, y);
     if (option === 'paddling') return 'Paddle ashore to get out.';
     if (option === 'carry' || option === 'set_down') return null;
+    return this.cantWorkWood(x, y) ?? (option === 'resume' ? null : this.cantBuild(x, y, 'canoe', CANOE_TREES, CANOE_TIMBER));
+  }
+
+  // Why you can't work on a canoe, a rack or a trap now, whether or not you've begun it.
+  private cantWorkWood(x: number, y: number): string | null {
     if (!isDaylight(this.stats.daysTraveled) && !this.stats.worklightOn) return 'It’s too dark to work.';
-    const unfit = this.unfitToWork(x, y);
-    if (unfit) return unfit;
-    if (option === 'resume') return null;
-    const blocked = this.campBlocked(x, y, 'build a canoe');
+    return this.unfitToWork(x, y);
+  }
+
+  // Why you can't begin one here.
+  private cantBuild(x: number, y: number, what: string, trees: number, timber: number): string | null {
+    const blocked = this.campBlocked(x, y, `build a ${what}`);
     if (blocked) return blocked;
     const counted = this.treesNear?.(x, y) ?? null;
-    const enough = counted !== null
-      ? counted >= CANOE_TREES
-      : BIOMES[this.conditions(x, y).biome].baseResources.timber >= CANOE_TIMBER;
-    return enough ? null : 'There are no trees near enough to build a canoe.';
+    const enough = counted !== null ? counted >= trees : BIOMES[this.conditions(x, y).biome].baseResources.timber >= timber;
+    return enough ? null : `There are no trees near enough to build a ${what}.`;
   }
 
   // Build, carry or set down a canoe. (x, y) is where the player stands, and
@@ -532,6 +589,158 @@ export class Expedition {
     this.canoes.push({ x, y, heading, built: 1 });
   }
 
+  // ── Smoking racks (smoking.ts) ──
+
+  // The nearest rack you've begun and not finished, within reach.
+  unfinishedRack(x: number, y: number): Rack | null {
+    let best: Rack | null = null, bestD = RACK_REACH;
+    for (const r of this.racks) {
+      const d = Math.hypot(r.x - x, r.y - y);
+      if (r.built < 1 && d <= bestD) { best = r; bestD = d; }
+    }
+    return best;
+  }
+
+  rackRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    const cant = this.cantWorkWood(x, y);
+    if (cant || this.unfinishedRack(x, y)) return cant;
+    if (this.isInCamp(x, y)) return 'There’s no room for a rack in camp. Build it a little way off.';
+    return this.cantBuild(x, y, 'smoking rack', RACK_TREES, RACK_TIMBER);
+  }
+
+  // Builds a rack at (fx, fy), or goes on with one you've begun nearby.
+  startRack(x: number, y: number, fx: number, fy: number, heading: number): string | null {
+    const refusal = this.rackRefusal(x, y);
+    if (refusal) return refusal;
+    const begun = this.unfinishedRack(x, y), rack: Rack = begun ?? { x: fx, y: fy, heading, built: 0, hung: [], days: 0 };
+    if (!begun) this.racks.push(rack);
+    this.begin(x, y, { id: 'build_rack', label: 'Building smoking rack', durationDays: RACK_WORK_DAYS, progressDays: rack.built * RACK_WORK_DAYS });
+    this.building = rack;
+    return null;
+  }
+
+  hangRefusal(rack: Rack): string | null {
+    if (rackState(rack) !== 'empty') return 'The rack isn’t empty.';
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    return this.action ? 'Your hands are busy.' : null;
+  }
+
+  // Hangs raw meat on an empty rack to smoke: the day you got each piece, RACK_HOLDS at most.
+  hang(rack: Rack, got: number[]): string | null {
+    const refusal = this.hangRefusal(rack);
+    if (refusal) return refusal;
+    rack.hung = got.slice(0, RACK_HOLDS);
+    rack.days = 0;
+    delete rack.raided;
+    return null;
+  }
+
+  // Takes down what's on a rack: smoked, or if it isn't done, still raw, with the day you got each piece.
+  takeDown(rack: Rack): { smoked: number; raw: number[] } {
+    const { hung } = rack, done = rackState(rack) === 'done';
+    rack.hung = [];
+    rack.days = 0;
+    return done ? { smoked: hung.length, raw: [] } : { smoked: 0, raw: hung };
+  }
+
+  // A bear has eaten everything on it.
+  raid(rack: Rack) {
+    rack.hung = [];
+    rack.days = 0;
+    rack.raided = this.stats.daysTraveled;
+  }
+
+  // Whether a campfire burns near enough to a rack or a trap to keep bears off it. metresPerTile is the world's.
+  isGuarded(at: { x: number; y: number }, metresPerTile = METRES_PER_TILE): boolean {
+    return this.fires.some(f => f.litDays !== null && Math.hypot(f.x - at.x, f.y - at.y) * metresPerTile < FIRE_GUARDS);
+  }
+
+  // Bears finding racks while you're too far off for herds.ts to have any near them, or asleep.
+  private leaveToBears(days: number, x: number, y: number, asleep: boolean) {
+    if (isWinter(this.stats.daysTraveled)) return; // they're in their dens
+    for (const r of this.racks) {
+      if (!r.hung.length || (!asleep && Math.hypot(r.x - x, r.y - y) < RACKS_WATCHED) || this.isGuarded(r)) continue;
+      if (Math.random() < raidChance(days) && this.bearsAbout?.(r, smeltFrom(r))) this.raid(r);
+    }
+    for (const t of this.traps) {
+      if (t.state === 'caught' && (asleep || Math.hypot(t.x - x, t.y - y) >= RACKS_WATCHED) && this.findsTrap(t, days)) t.state = 'raided';
+    }
+  }
+
+  // ── Rabbit traps (traps.ts) ──
+
+  // How far along the trap you're making is, 0 to 1.
+  get trapBegun() { return this.trapWork.built; }
+
+  // Why you can't make a trap here, or null. carried is how many you have.
+  trapRefusal(x: number, y: number, carried: number): string | null {
+    if (carried >= TRAPS_CARRIED) return `You’re already carrying ${carried} traps. Set those before you make more.`;
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    return this.cantWorkWood(x, y) ?? this.campBlocked(x, y, 'make a trap');
+  }
+
+  // Makes a trap, or goes on with one you'd begun.
+  startTrap(x: number, y: number, carried: number): string | null {
+    const refusal = this.trapRefusal(x, y, carried);
+    if (refusal) return refusal;
+    this.begin(x, y, { id: 'build_trap', label: 'Making a rabbit trap', durationDays: TRAP_WORK_DAYS, progressDays: this.trapWork.built * TRAP_WORK_DAYS });
+    this.building = this.trapWork;
+    return null;
+  }
+
+  // Why you can't set a trap at (x, y), or null.
+  setRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (this.traps.filter(t => t.state === 'set').length >= TRAPS_SET) return `You have ${TRAPS_SET} traps set already.`;
+    return this.rabbitsFeed?.(x, y) ? null : 'No rabbits feed here. Set it near their burrows.';
+  }
+
+  // Sets one. The game takes it from your pack.
+  setTrap(x: number, y: number, heading: number): string | null {
+    const refusal = this.setRefusal(x, y);
+    if (refusal) return refusal;
+    this.cancelAction();
+    this.traps.push({ x, y, heading, state: 'set', due: false });
+    return null;
+  }
+
+  // Takes up one that's still set, for the game to put back in your pack, or
+  // says why not. carried is how many you have.
+  takeUpTrap(trap: Trap, carried: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (this.action) return 'Your hands are busy.';
+    if (carried >= TRAPS_CARRIED) return `You’re already carrying ${carried} traps.`;
+    if (trap.state === 'set') this.traps = this.traps.filter(t => t !== trap);
+    return null;
+  }
+
+  // A bear that's really there has got at the rabbit in one.
+  raidTrap(trap: Trap) { if (trap.state === 'caught') trap.state = 'raided'; }
+
+  // Whether a bear finds the rabbit in a trap, in so many days that you don't see.
+  private findsTrap(trap: Trap, days: number): boolean {
+    return !isWinter(this.stats.daysTraveled) && !this.isGuarded(trap) && Math.random() < raidChance(days) && !!this.bearsAbout?.(trap, TRAP_SMELT);
+  }
+
+  // Each dawn, a trap that's set may have caught something, and one that was
+  // already sprung is gone; but not while you'd see it happen.
+  private tendTraps(x: number, y: number, eyesShut: boolean) {
+    const dawns = dawnsBy(this.stats.daysTraveled);
+    if (dawns > this.dawns) for (const t of this.traps) t.due = true;
+    this.dawns = dawns;
+    this.traps = this.traps.filter(t => {
+      const away = Math.hypot(t.x - x, t.y - y);
+      if (away > TRAPS_LEFT) return false;
+      if (!t.due || (!eyesShut && away < TRAPS_SEEN)) return true;
+      t.due = false;
+      if (t.state !== 'set') return false;
+      t.state = afterNight(Math.random());
+      if (t.state === 'caught' && this.findsTrap(t, 8 / 24)) t.state = 'raided'; // already, in the night
+      return true;
+    });
+  }
+
   // ── Harvesting ──
 
   // Sets to work on an animal you've killed, or takes it up again.
@@ -576,7 +785,7 @@ export class Expedition {
     const work = this.stats.activeAction;
     if (work?.id === 'harvest' && this.harvesting) this.harvesting.harvested = Math.min(1, work.progressDays / work.durationDays);
     this.harvesting = null;
-    if (work?.id === 'build_canoe' && this.building) {
+    if (work && this.building) {
       this.building.built = Math.min(1, work.progressDays / work.durationDays);
     }
     this.building = null;
@@ -639,7 +848,7 @@ export class Expedition {
       this.cancelAction();
       messages.push(this.isByFire(x, y) ? `You wake up freezing. ${FIRE_NOT_ENOUGH}` : 'Too cold to sleep. You wake up freezing.');
     }
-    const unfit = stats.activeAction?.id === 'build_canoe' || stats.activeAction?.id === 'harvest' ? this.unfitToWork(x, y) : null;
+    const unfit = stats.activeAction?.id === 'build_canoe' || stats.activeAction?.id === 'build_rack' || stats.activeAction?.id === 'build_trap' || stats.activeAction?.id === 'harvest' ? this.unfitToWork(x, y) : null;
     if (unfit) {
       this.cancelAction();
       messages.push(unfit.replace(' to work.', ' to keep working.'));
@@ -661,11 +870,13 @@ export class Expedition {
     const before = stats.activeAction;
     const startDays = stats.daysTraveled;
     // updateStats() converts real time using its own day length, except while
-    // resting, when it sets its own pace, and building a canoe or harvesting,
-    // when the day speeds by. Making things hurries it a little.
+    // resting, when it sets its own pace, and building something or harvesting,
+    // when the day speeds by. Making things hurries it by CRAFT_PACE.
     const harvest = before?.id === 'harvest' && this.harvesting ? HARVEST[this.harvesting.kind] : null;
     const ruleDelta = before?.id === 'rest' ? dt * REST_PACE
       : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
+      : before?.id === 'build_rack' ? dt * RACK_WORK_DAYS * RULES_SECONDS_PER_DAY / RACK_SECONDS
+      : before?.id === 'build_trap' ? dt * TRAP_WORK_DAYS * RULES_SECONDS_PER_DAY / TRAP_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * (before?.id === 'craft' ? CRAFT_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     const sheltered = before?.id === 'rest' && !!before.sheltered;
@@ -677,6 +888,8 @@ export class Expedition {
 
     const days = stats.daysTraveled - startDays;
     if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
+    if (before?.id === 'build_rack') stats.energy = Math.max(0, stats.energy - days / RACK_WORK_DAYS * RACK_ENERGY);
+    if (before?.id === 'build_trap') stats.energy = Math.max(0, stats.energy - days / TRAP_WORK_DAYS * TRAP_ENERGY);
     if (harvest) stats.energy = Math.max(0, stats.energy - days * 24 * HARVEST_ENERGY);
     if (before?.id === 'craft' && this.making) {
       const { id, workshop } = this.making, stopped = workshop.work(id, days * 24);
@@ -686,6 +899,10 @@ export class Expedition {
     const noise = this.stomach.update(stats.hunger, days, dt, stats.activeAction?.id === 'rest');
     if (noise) this.onStomach?.(noise);
     this.burn(days);
+    this.leaveToBears(days, x, y, before?.id === 'rest');
+    if (before?.id === 'rest' && !stats.activeAction) this.woke = stats.daysTraveled;
+    const eyesShut = before?.id === 'rest' ? before.progressDays > DOZED_OFF : stats.daysTraveled - this.woke < WAKING;
+    this.tendTraps(x, y, eyesShut);
     // Fires burn out quietly, and the camp stays.
     for (const f of this.fires) if (f.litDays !== null && f.litDays >= f.burnDays) this.goOut(f);
 
@@ -695,6 +912,20 @@ export class Expedition {
         messages.push(this.building.built >= 1
           ? 'The canoe is finished. Press B to carry it.'
           : 'It’s too dark to work. The canoe will wait for morning.');
+        this.building = null;
+      } else if (before.id === 'build_rack' && this.building) {
+        this.building.built = Math.min(1, before.progressDays / before.durationDays);
+        if (this.building.built < 1) messages.push('It’s too dark to work. The rack will wait for morning.');
+        this.building = null;
+      } else if (before.id === 'build_trap' && this.building) {
+        if (before.progressDays >= before.durationDays) {
+          this.trapWork.built = 0;
+          this.onTrapMade?.();
+          messages.push('The trap is finished. Press B to set it, where rabbits feed.');
+        } else {
+          this.trapWork.built = before.progressDays / before.durationDays;
+          messages.push('It’s too dark to work. The trap will wait for morning.');
+        }
         this.building = null;
       } else if (before.id === 'harvest' && this.harvesting) {
         const carcass = this.harvesting;

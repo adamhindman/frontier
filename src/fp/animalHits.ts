@@ -121,7 +121,7 @@ export function hitAnimal(herds: Iterable<Herd>, from: THREE.Vector3, dir: THREE
 // The dead animal you're looking at, within `far` metres, once it has come to
 // rest. Near enough to its middle will do, or a rabbit would be hard to pick out.
 const NEAR_ENOUGH = 0.3; // metres
-export function fallenUnder(herds: Iterable<Herd>, from: THREE.Vector3, dir: THREE.Vector3, far: number): Animal | null {
+export function fallenUnder(herds: Iterable<Pick<Herd, 'fallen'>>, from: THREE.Vector3, dir: THREE.Vector3, far: number): Animal | null {
   const ray = new THREE.Ray(from, dir);
   let best: Animal | null = null, nearest = far;
   for (const herd of herds) for (const a of herd.fallen) {

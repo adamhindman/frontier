@@ -52,7 +52,7 @@ export const TREELINE_ELEV = 0.76;
 // this wakes the player up early.
 export const FREEZING_WARMTH_THRESHOLD = 21;
 
-const DAWN = 6 / 24;
+export const DAWN = 6 / 24;
 const BEDTIME = 18 / 24; // from 6 PM, while it's still light
 
 // Whether resting now means sleeping until dawn, rather than a two-hour break.

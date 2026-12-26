@@ -4,6 +4,7 @@
 
 // In hours since you were full.
 export const HUNGRY = 8;    // your stomach rumbles, and you'd eat if you could
+export const FAMISHED = 16; // only a warning: it rumbles again, and the icon turns yellow
 export const STARVING = 24; // it growls, you stop healing, and you begin to weaken
 export const WASTING = 48;  // your health goes fast
 const WEAKEST = 72;
@@ -21,11 +22,11 @@ export const WEAKNESS = {
   cold: 0.25,       // warmth lost faster
 };
 
-const STAGES = ['fed', 'hungry', 'starving', 'wasting'] as const;
+const STAGES = ['fed', 'hungry', 'famished', 'starving', 'wasting'] as const;
 export type HungerStage = typeof STAGES[number];
 
 export function hungerStage(hunger: number): HungerStage {
-  return hunger >= WASTING ? 'wasting' : hunger >= STARVING ? 'starving' : hunger >= HUNGRY ? 'hungry' : 'fed';
+  return hunger >= WASTING ? 'wasting' : hunger >= STARVING ? 'starving' : hunger >= FAMISHED ? 'famished' : hunger >= HUNGRY ? 'hungry' : 'fed';
 }
 
 // How weak hunger has made you: 0 until you're starving, rising steadily to 1.
@@ -48,11 +49,24 @@ export function afterSteak(hunger: number): number {
   return Math.max(0, Math.min(hunger, WASTING) - STEAK_HOURS);
 }
 
+// Mushrooms fill you slowly: about five patches of them (debris.ts) are worth a steak.
+export const CAP_HOURS = 0.2; // what one takes off your hunger
+
+// How many you'd eat at a sitting, of those you have: till you're full, or have had as much as a steak.
+export function capsAtOnce(hunger: number, have: number): number {
+  return Math.min(have, Math.ceil(Math.min(hunger, STEAK_HOURS) / CAP_HOURS));
+}
+
+// Your hunger after n of them. Unlike a steak, a few won't bring you back from wasting.
+export function afterCaps(hunger: number, n: number): number {
+  return Math.max(0, hunger - n * CAP_HOURS);
+}
+
 // ── What you hear ─────────────────────────────────────────────────────────────
 
 export type StomachNoise = 'rumble' | 'growl';
 
-const EVERY = { hungry: 4, starving: 2.5, wasting: 2.5 }; // hours between noises, more or less
+const EVERY = { hungry: 4, famished: 4, starving: 2.5, wasting: 2.5 }; // hours between noises, more or less
 const LEAST_GAP = 20; // real seconds, for when the day speeds by as you work
 const NEWS_GAP = 4;   // and before the noise that begins a stage, so they don't overlap
 
@@ -78,7 +92,7 @@ export class Stomach {
     this.heard = stage;
     this.wait();
     this.quiet = 0;
-    return stage === 'hungry' ? 'rumble' : 'growl';
+    return stage === 'hungry' || stage === 'famished' ? 'rumble' : 'growl';
   }
 
   private wait() { this.hours = this.heard === 'fed' ? 0 : EVERY[this.heard] * (0.7 + 0.6 * Math.random()); }

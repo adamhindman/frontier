@@ -1,5 +1,5 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
-// parameters: nation=aurenni|hargan|lethmari|brennoi|meridian (the expedition's camp), size=village|two|one, view=foot|above,
+// parameters: nation=aurenni|hargan|lethmari|brennoi|meridian (the expedition's camp; size=one is the one at the City), size=village|two|one, view=foot|above,
 // hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
 // above centres on), t (seconds to let pass first), and
 // seed=1, 2, 3… for which village of the nation, where they differ, and
@@ -15,7 +15,8 @@ import { HarganVillage } from './harganVillage';
 import { AurenniHomestead, BrennoiHomestead, HarganHomestead, LethmariHomestead, type Families } from './homesteads';
 import { LethmariVillage } from './lethmariVillage';
 import './fonts';
-import { PASSAGES, type Passage } from './briefing';
+import { PASSAGES, WELCOME, type Passage } from './briefing';
+import { Sound } from './sound';
 import { showSpeech } from './speech';
 import { ExpeditionCamp, campTalk } from './expeditionCamp';
 import { NATIONS, type PeopleId } from './peoples';
@@ -46,7 +47,7 @@ const VILLAGES = {
   hargan: { whole: () => new HarganVillage(material, String(which)), small: (n: Families) => new HarganHomestead(material, n), start: [2.6, 44] },
   lethmari: { whole: () => new LethmariVillage(material, String(which), params.has('river')), small: (n: Families) => new LethmariHomestead(material, n), start: [0.5, 42] },
   brennoi: { whole: () => new BrennoiVillage(material, String(which)), small: (n: Families) => new BrennoiHomestead(material, n), start: [0, 60] }, // or rather outside its gate
-  meridian: { whole: () => new ExpeditionCamp(material), small: () => new ExpeditionCamp(material), start: [0.7, 1] }, // the Commodore's camp: there's only the one
+  meridian: { whole: () => new ExpeditionCamp(material), small: () => new ExpeditionCamp(material, null), start: [0.7, 1] }, // the Commodore's camp by the sea, or the smaller one at the City
 };
 const nameOf = (w: Where) => w === 'meridian' ? 'The expedition' : NATIONS[w].name;
 const VARIES = ['aurenni', 'brennoi', 'hargan', 'lethmari']; // nations whose villages differ
@@ -143,7 +144,12 @@ canvas.addEventListener('pointerup', e => {
 // In the expedition's camp, a click shows what someone there says (the Commodore,
 // his briefing) or what there is to say of a thing in his tent.
 const spokenTo = new Map<string, number>();
-const say = (pages: Passage[]) => { held.clear(); showSpeech(pages, 'Close', () => {}); };
+const voice = new Sound(); // only the Commodore's
+const say = (pages: Passage[], isAloud = false) => {
+  held.clear();
+  if (isAloud) voice.start();
+  showSpeech(pages, 'Close', () => voice.hush(), null, page => { if (isAloud) voice.orate(page.lines); });
+};
 function ask(sx: number, sy: number) {
   if (!(village instanceof ExpeditionCamp)) return;
   const caster = new THREE.Raycaster(), far = view === 'foot' ? 14 : 400;
@@ -152,10 +158,11 @@ function ask(sx: number, sy: number) {
   const found = view === 'foot' ? village.thingOn(origin, direction, person?.distance ?? far) : null, said = found?.gear ?? found?.thing;
   if (said) { say([{ title: found?.gear?.title ?? 'The Commodore’s tent', lines: said.lines }]); return; }
   if (!person) return;
-  if (person.villager === village.commodore) { say(PASSAGES); return; }
+  const isLater = size !== 'village'; // the camp at the City
+  if (person.villager === village.commodore) { say(isLater ? WELCOME : PASSAGES, true); return; }
   const { role } = person.villager, times = spokenTo.get(role) ?? 0;
   spokenTo.set(role, times + 1);
-  say([campTalk(role, times)]);
+  say([campTalk(role, times, isLater)]);
 }
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;

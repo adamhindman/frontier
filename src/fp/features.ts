@@ -54,8 +54,8 @@ export function peakNear(terrain: Terrain, x: number, y: number, id: string): Na
   const h = (p: { x: number; y: number }) => terrain.sample(p.x, p.y).height;
   if (ring(top.x, top.y, PEAK_RING, 16).some(p => h(p) > s.height - PEAK_RISE)) return null;
   // The highest for miles around, or anyone could make for the wrong one.
-  for (let r = 3; r <= PEAK_REIGN; r += 3) {
-    if (ring(top.x, top.y, r, Math.ceil(r * 2.5)).some(p => h(p) >= s.height - RIVAL)) return null;
+  for (let r = 2; r <= PEAK_REIGN; r += 2) {
+    if (ring(top.x, top.y, r, Math.ceil(r * 3)).some(p => h(p) >= s.height - RIVAL)) return null;
   }
   const look = terrain.biomeOf(s) === 'snow' ? 'a snow-capped peak' : 'a lone peak';
   // Crowned with something of the Ancients', the same for the same peak.

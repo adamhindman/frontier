@@ -162,13 +162,21 @@ export function bearings(x: number, y: number, places: KnownPlace[], at: string 
     .map(({ p }) => roughly(x, y, p));
 }
 
+// How far a lookout must stand above the country around it, on average: at 10 m
+// you're typically about half a mile from one.
+export const LOOKOUT_RISE = 10; // metres
+const COUNTRY = 40;             // tiles out to the country it's measured against
+
 // Whether (x, y) looks out over the country around: higher than all the
-// ground in two rings around it. height(x, y) is in metres.
+// ground in two rings around it, and well above the country beyond, so a mere
+// knoll won't do. height(x, y) is the ground's, or the water's over it, in metres.
 export function isLookout(x: number, y: number, height: (x: number, y: number) => number): boolean {
   const here = height(x, y);
-  for (const r of [8, 16]) for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    if (height(x + Math.cos(a) * r, y + Math.sin(a) * r) > here - 1) return false;
-  }
-  return true;
+  const ring = (r: number, count: number) => Array.from({ length: count }, (_, i) => {
+    const a = i / count * Math.PI * 2;
+    return height(x + Math.cos(a) * r, y + Math.sin(a) * r);
+  });
+  if ([8, 16].some(r => ring(r, 12).some(h => h > here - 1))) return false;
+  const country = ring(COUNTRY, 24);
+  return here - country.reduce((sum, h) => sum + h, 0) / country.length >= LOOKOUT_RISE;
 }

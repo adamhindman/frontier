@@ -36,8 +36,9 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
  * Shows the pages, then calls `onEnd` once they've been read or skipped. `done` is what
  * the last page's button says. Enter and the arrow keys turn the pages; every
  * other key is left to the page behind. `below` is what it's drawn beneath.
+ * `onPage` is called with each page as it's shown, to say it aloud.
  */
-export function showSpeech(pages: Passage[], done: string, onEnd: () => void, below: Element | null = null) {
+export function showSpeech(pages: Passage[], done: string, onEnd: () => void, below: Element | null = null, onPage: (page: Passage) => void = () => {}) {
   const root = make('div'), box = make('div'), leaves = make('div', 'pages'), nav = make('nav');
   root.id = 'speech';
   box.tabIndex = -1;
@@ -74,6 +75,7 @@ export function showSpeech(pages: Passage[], done: string, onEnd: () => void, be
     skip.classList.toggle('away', isLast);
     back.classList.toggle('away', at === 0);
     next.textContent = isLast ? done : 'Next';
+    onPage(pages[at]);
   }
   function turn(by: number) {
     if (at + by >= pages.length) close(); else show(Math.max(0, at + by));

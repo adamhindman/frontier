@@ -13,8 +13,9 @@ export const STRIDE_SECONDS = 1.15;
 export const ACTS = ['stand', 'walk', 'talk', 'sit', 'work'] as const;
 // And two that need a horse, on its back and holding its rein from the ground,
 // and one that needs a boat, pushing it along with a pole; and one for someone
-// you've shot, down on the ground.
-export type Act = typeof ACTS[number] | 'ride' | 'lead' | 'pole' | 'hurt';
+// you've shot, down on the ground. The last three are the Commodore's, as he
+// takes a medal from his table, pins it on you and salutes (pinning.ts).
+export type Act = typeof ACTS[number] | 'ride' | 'lead' | 'pole' | 'hurt' | 'reach' | 'pin' | 'salute';
 export const POLING = 1.25; // radians a forearm is raised, on average, while poling
 
 // Radians about x, y and z for each joint, in the order of JOINTS. About x, a
@@ -85,6 +86,21 @@ export function poseOf(act: Act, t: number, out: Pose = newPose()): Pose {
     set('armL', -0.75, 0, 0.1); set('foreL', -0.95, -0.35);
     set('armR', -0.75 + wave(1.2) * 0.22, 0, -0.12); set('foreR', -1.0 + wave(1.2, 0.2) * 0.35, 0.3);
     set('cape', 0.02);
+  } else if (act === 'reach') {
+    set('spine', 0.32 + breath);
+    set('head', 0.3);
+    set('armR', -0.8, 0, -0.05); set('foreR', -0.3);
+  } else if (act === 'pin') {
+    // Both hands up before them, busy with a clasp.
+    set('spine', 0.06 + breath);
+    set('head', 0.22, wave(2.3) * 0.04);
+    set('armL', -0.68, -0.4, -0.3); set('foreL', -1.4 + wave(0.9) * 0.05);
+    set('armR', -0.7 + wave(0.7) * 0.03, 0.4, 0.3); set('foreR', -1.45 + wave(0.8, 0.3) * 0.05);
+  } else if (act === 'salute') {
+    set('spine', -0.05 + breath);
+    set('head', -0.04);
+    set('armR', -0.25, 0, -1.3); set('foreR', 0, 0, -2.6);
+    set('armL', 0, 0, 0.06); set('foreL', -0.05);
   } else if (act === 'ride') {
     set('hips', 0);
     set('spine', 0.05 + breath);

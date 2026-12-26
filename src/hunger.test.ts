@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { afterSteak, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, STEAK_HOURS, Stomach, WASTING, weakness } from './hunger';
+import { afterCaps, afterSteak, CAP_HOURS, capsAtOnce, FAMISHED, growHungry, hungerHealthLoss, hungerStage, HUNGRY, STARVING, STEAK_HOURS, Stomach, WASTING, weakness } from './hunger';
 
 describe('hunger', () => {
   it('goes from fed to wasting', () => {
-    expect([0, HUNGRY, STARVING, WASTING, 500].map(hungerStage)).toEqual(['fed', 'hungry', 'starving', 'wasting', 'wasting']);
+    expect([0, HUNGRY, FAMISHED, STARVING, WASTING, 500].map(hungerStage)).toEqual(['fed', 'hungry', 'famished', 'starving', 'wasting', 'wasting']);
   });
 
   it('weakens you only once you are starving, and then steadily', () => {
@@ -23,6 +23,15 @@ describe('hunger', () => {
     expect(afterSteak(5)).toBe(0);
     expect(hungerStage(afterSteak(500))).toBe('starving');
   });
+
+  it('is sated by enough mushrooms, though a few do little', () => {
+    const meal = capsAtOnce(HUNGRY, 1000);
+    expect(meal).toBeGreaterThan(20);
+    expect(afterCaps(HUNGRY, meal)).toBe(0);
+    expect(capsAtOnce(HUNGRY, 5)).toBe(5);
+    expect(capsAtOnce(60, 1000) * CAP_HOURS).toBeCloseTo(STEAK_HOURS); // no more at a sitting than a steak
+    expect(hungerStage(afterCaps(60, 8))).toBe('wasting');
+  });
 });
 
 describe('Stomach', () => {
@@ -41,7 +50,8 @@ describe('Stomach', () => {
 
   it('is heard as soon as a stage begins', () => {
     expect(new Stomach(0).update(HUNGRY, 0, 0.1, false)).toBe('rumble');
-    expect(new Stomach(HUNGRY).update(STARVING, 0, 0.1, false)).toBe('growl');
+    expect(new Stomach(HUNGRY).update(FAMISHED, 0, 0.1, false)).toBe('rumble');
+    expect(new Stomach(FAMISHED).update(STARVING, 0, 0.1, false)).toBe('growl');
   });
 
   it('announces a new stage soon after another noise, but not over it', () => {

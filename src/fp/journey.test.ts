@@ -87,6 +87,27 @@ describe('Journey', () => {
     expect(journey.activeQuests).toHaveLength(0);
   });
 
+  it('has you wait in the City for the expedition, then report, and remembers how far you are', () => {
+    const { journey } = create(), done = (j: Journey) => j.questLog.map(q => q.isDone);
+    const saved = (j: Journey) => create('expedition-1', JSON.parse(JSON.stringify(j.toSave()))).journey;
+    journey.expeditionCame(); // not before you've found it
+    expect(journey.muster).toBeNull();
+    journey.update(journey.capital.tileX, journey.capital.tileY);
+    expect(journey.muster).toBe('waiting');
+    expect(done(journey)).toEqual([true, false]);
+    journey.report(); // nor before they're here
+    expect(saved(journey).muster).toBe('waiting');
+    journey.expeditionCame();
+    expect(done(journey)).toEqual([true, true, false]);
+    expect(saved(journey).muster).toBe('arrived');
+    journey.report();
+    expect(done(journey)).toEqual([true, true, true]);
+    expect(saved(journey).muster).toBe('reported');
+    // A game from before this, already in the City, is waiting too.
+    const { muster: _, ...old } = journey.toSave();
+    expect(saved({ toSave: () => old } as unknown as Journey).muster).toBe('waiting');
+  });
+
   it('goes on from the City, by the message there and the ruins after it, to the next city', () => {
     const { journey } = create(), save = () => create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey;
     journey.update(journey.capital.tileX, journey.capital.tileY);
@@ -329,6 +350,20 @@ describe('Journey', () => {
       expect(loaded.directions[0].struck).toBe(last.stage + 1);
       loaded.see(stops[0].id); // going back to an earlier one changes nothing
       expect(loaded.directions[0].struck).toBe(last.stage + 1);
+    });
+
+    it('has a next waypoint for as far as you have read', () => {
+      const { journey } = create();
+      for (const s of journey.knownStops.filter(s => s.leg === 0)) {
+        expect(journey.nextWaypoint).toMatchObject({ id: s.id, isStop: true });
+        journey.see(s.id);
+      }
+      const end = journey.nextWaypoint!;
+      expect(end).toMatchObject({ id: 'ruins_0', isStop: false });
+      journey.update(end.x + end.reach, end.y); // near enough to find it
+      expect(journey.nextWaypoint).toBeNull();  // till you've read the way on
+      journey.readCarving('ruins_0', 0);
+      expect(journey.nextWaypoint?.id).toBe(journey.routes[1]!.stops[0]?.id ?? 'ruins_1');
     });
 
     it('strikes out all the directions on reaching where they lead', () => {

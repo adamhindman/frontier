@@ -574,6 +574,20 @@ describe('Expedition', () => {
       expect(e.stats.hunger).toBe(30);
     });
 
+    it('is sated by mushrooms, which grow back days after they’re picked', () => {
+      const e = create(10);
+      expect(e.eatCaps(50)).toBe(0); // not hungry
+      e.stats.hunger = 8;
+      expect(e.eatCaps(50)).toBe(40);
+      expect(e.stats.hunger).toBe(0);
+      e.pick('3,-4');
+      const loaded = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
+      expect([loaded.isPicked('3,-4'), loaded.isPicked('3,-5')]).toEqual([true, false]);
+      loaded.stats.daysTraveled += 11;
+      expect(loaded.isPicked('3,-4')).toBe(false);
+      expect(loaded.toSave().picked).toEqual({});
+    });
+
     it('starts full in a save from before there was hunger', () => {
       const save = JSON.parse(JSON.stringify(create().toSave()));
       delete save.stats.hunger;

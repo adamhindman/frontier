@@ -25,10 +25,10 @@ describe('what a trader asks', () => {
   });
 
   it('always covers the price, never with more than you have, and never with much to spare', () => {
-    const items: Item[] = ['pelts', 'meat', 'cooked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
+    const items: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'hat', 'boots', 'trousers', 'bedroll', 'coat'];
     for (let k = 0; k < 500; k++) {
       const counts = Object.fromEntries(items.map(i => [i, Math.floor(rand() * rand() * 30)])) as Record<Item, number>;
-      const [item, count] = ([['cartridges', 10], ['cooked', 3], ['hat', 1], ['boots', 1], ['coat', 1]] as const)[Math.floor(rand() * 5)];
+      const [item, count] = ([['cartridges', 10], ['smoked', 3], ['hat', 1], ['boots', 1], ['coat', 1]] as const)[Math.floor(rand() * 5)];
       const give = payment(item, count, pack(counts)), price = asking(item, count);
       const have = items.filter(i => i !== item).reduce((sum, i) => sum + WORTH[i]! * counts[i], 0);
       if (!give) { expect(have).toBeLessThan(price); continue; }
@@ -56,8 +56,8 @@ describe('what the trader does', () => {
   it('says, once it’s done, what went from your pack and what came into it', () => {
     expect(traded({ nation: 'hargan', woman: true }, 'a bundle of ten cartridges', 'cartridges', 10, [{ item: 'pelts', count: 1 }, { item: 'meat', count: 1 }])[0])
       .toBe('You hand over a pelt and a piece of raw meat. She nods, and you put a bundle of ten cartridges in your pack.');
-    expect(traded({ nation: 'aurenni', woman: false }, 'a smoked haunch', 'cooked', 3, [{ item: 'pelts', count: 2 }])[0])
-      .toBe('You hand over two pelts. He nods, and you put a smoked haunch (three pieces of cooked meat) in your pack.');
+    expect(traded({ nation: 'aurenni', woman: false }, 'a smoked haunch', 'smoked', 3, [{ item: 'pelts', count: 2 }])[0])
+      .toBe('You hand over two pelts. He nods, and you put a smoked haunch (three pieces of smoked meat) in your pack.');
     expect(traded({ nation: 'brennoi', woman: false }, 'the fur coat', 'coat', 1, [{ item: 'pelts', count: 9 }, { item: 'cooked', count: 2 }, { item: 'hat', count: 1 }])[0])
       .toBe('You hand over nine pelts, two pieces of cooked meat and your spare fur hat. He nods, and you put the fur coat in your pack.');
   });
@@ -65,7 +65,7 @@ describe('what the trader does', () => {
   it('labels each lot with what it is and what they’d take for it', () => {
     expect(priceTag('the fur hat', 'hat', 1, pack({ pelts: 30 }), MARKUP)).toBe('Fur hat\nCosts eight pelts');
     expect(priceTag('a bundle of ten cartridges', 'cartridges', 10, pack({ pelts: 30 }), MARKUP)).toBe('Bundle of ten cartridges\nCosts four pelts');
-    expect(priceTag('a smoked haunch', 'cooked', 3, pack({ pelts: 30 }), MARKUP)).toBe('Smoked haunch (three pieces of cooked meat)\nCosts five pelts');
+    expect(priceTag('a smoked haunch', 'smoked', 3, pack({ pelts: 30 }), MARKUP)).toBe('Smoked haunch (three pieces of smoked meat)\nCosts six pelts');
     expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 2 }), MARKUP)).toBe('Fur coat\nCosts thirty-eight pelts, or their worth: more than you have');
     expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 30 }), null)).toBe('Fur coat');
   });
