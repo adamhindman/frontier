@@ -1186,7 +1186,7 @@ function reachQuestPlace(at: Arrival) {
     withRenown(`You’ve reached the ruins of ${at.name}.`, gained),
     ...(at.label ? [`You note it in your journal as ${at.name}, ${at.label}.`] : []),
     `Day ${Math.floor(stats.daysTraveled) + 1}. You’ve traveled ${stats.milesTraveled.toFixed(1)} miles.`,
-    ...(left > 0 ? [left > 1 ? `${left} inscriptions among the stones tell the way on. Search the ruins for them.` : 'One inscription among the stones tells the way on. Search the ruins for it.'] : []),
+    ...(left > 0 ? [left > 1 ? `${left} inscriptions among the stones tell the way to the next landmark. Search the ruins for them.` : 'One inscription among the stones tells the way to the next landmark. Search the ruins for it.'] : []),
   ]);
   persist();
 }
