@@ -15,7 +15,7 @@ import { LethmariVillage } from './lethmariVillage';
 import type { Speaker } from './murmur';
 import type { Settlements, Site } from './settlements';
 import { turn, type Solids } from './solids';
-import { Village, type Villager } from './village';
+import { Village, type Clock, type Villager } from './village';
 import type { Ware } from './villageProps';
 
 const BUILT = { village: 160, homestead: 90 }; // tiles off within which one is built
@@ -52,7 +52,7 @@ export class SettlementModels {
   constructor(private settlements: Settlements, private solids: Solids, private land: Land) {}
 
   // Builds what's near (x, y), in tiles, one at a time, lets go of what's far, and moves everyone on. eye is where you are, in metres, if you're on foot.
-  update(x: number, y: number, m: number, dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
+  update(x: number, y: number, m: number, dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, clock: Clock) {
     // Those whose smoke is all that's seen are worked out a few a frame.
     const prepared = this.prepare(x, y);
     this.probe.lap('settle near');
@@ -88,7 +88,7 @@ export class SettlementModels {
         const [lx, lz] = turn(eye.x - frame.x, eye.z - frame.z, -frame.rot);
         this.eye.set(lx, eye.y - frame.y, lz);
       }
-      village.update(dt, time, daylight, eye ? this.eye : null);
+      village.update(dt, time, daylight, eye ? this.eye : null, clock);
     }
   }
 
@@ -162,10 +162,10 @@ export class SettlementModels {
     return best;
   }
 
-  // Everyone in those within `reach` metres of (x, z), and where they are in the world, for murmur.ts.
+  // Everyone up and about in those within `reach` metres of (x, z), and where they are in the world, for murmur.ts.
   speakers(x: number, z: number, reach: number): Speaker[] {
     return [...this.shown.values()].filter(({ site, frame }) => Math.hypot(frame.x - x, frame.z - z) < site.reach * INSIDE + reach)
-      .flatMap(({ village, frame }) => village.people.map(villager => {
+      .flatMap(({ village, frame }) => village.people.filter(v => !v.abed).map(villager => {
         const [sx, sz] = worldOf(frame, villager.person.position.x, villager.person.position.z);
         return { villager, x: sx, z: sz };
       }));

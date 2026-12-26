@@ -4,7 +4,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // seeds, to see that everything in them can be reached and nothing's broken.
 // `npm run test:world` runs them, and `npm test` all the others. A test file
 // that takes more than a few seconds and builds worlds belongs here.
-const WORLD = ['city', 'journey', 'landing', 'roadside', 'roads', 'route', 'ruinSites.*', 'settlements', 'village', 'village.days'].map(name => `src/fp/${name}.test.ts`);
+const WORLD = ['city', 'journey', 'landing', 'roadside', 'roads', 'route', 'ruinSites.*', 'settlements', 'village', 'village.days', 'village.nights'].map(name => `src/fp/${name}.test.ts`);
 
 export default defineConfig({
   test: {

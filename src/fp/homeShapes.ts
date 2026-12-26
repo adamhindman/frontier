@@ -15,6 +15,7 @@ export interface Home {
   deck?: { z: number; w: number; d: number; y: number }; // what it stands on over the water: its middle, size and height
   stand: { at: Point; facing: number }[]; // places for a man and a woman
   seat: { at: Point; facing: number };    // the ground in front of a seat, for someone sitting
+  way: Point[];                 // the way in: from the ground outside to just inside the door
 }
 
 const SHADOW = '#1b1814';
@@ -170,7 +171,7 @@ function aurenni(b: Builder): Omit<Home, 'model'> {
   jar(b, 3.0, 0, 3.8, 1.1, '#b86b45'); jar(b, 3.65, 0, 3.6, 1.3, '#a55b3c'); jar(b, 3.5, 0, 4.3, 0.8, '#c98a5c');
   // Their tops clear of a village's turf, and of each other where they overlap.
   for (let i = 0; i < 9; i++) b.box(b.random(-3.4, 4.4), -0.2, 4.2 + b.random(0, 2.6), b.random(0.7, 1.3), 0.26 + i * 0.008, b.random(0.6, 1.1), STONES[i % STONES.length], false);
-  return { chimneys: [[-3.1, 8.2, -1.6]], size: { width: 9, height: 8 }, stand: [{ at: [0.5, 0.04, 5.9], facing: 0.35 }, { at: [1.75, 0.04, 6.1], facing: -0.5 }], seat: { at: [-2.6, 0, 4.35], facing: 0.15 } };
+  return { chimneys: [[-3.1, 8.2, -1.6]], size: { width: 9, height: 8 }, stand: [{ at: [0.5, 0.04, 5.9], facing: 0.35 }, { at: [1.75, 0.04, 6.1], facing: -0.5 }], seat: { at: [-2.6, 0, 4.35], facing: 0.15 }, way: [[0.9, 0, 4.8], [0.9, 0, 2.8]] };
 }
 
 // ── Hargan ────────────────────────────────────────────────────────────────────
@@ -242,7 +243,7 @@ function hargan(b: Builder): Omit<Home, 'model'> {
   // Rolls of felt and a saddle chest to sit on.
   b.box(-2.9, 0, 5.9, 1.2, 0.45, 0.6, TIMBER).box(-2.9, 0.42, 5.9, 1.26, 0.06, 0.66, RED, false);
   for (const [x, y, h] of [[3.1, 0.2, CREAM], [3.5, 0.2, BLUE], [3.3, 0.54, OCHRE]] as const) b.posed([x, y, 2.6], [Math.PI / 2, 0, 0], () => b.drum(0, -0.6, 0, 0.2, 0.2, 1.2, h, 9));
-  return { chimneys: [[0, ridge + 0.4, z0]], size: { width: 9, height: 7.6 }, stand: [{ at: [1.5, 0, 6.9], facing: -0.1 }, { at: [2.7, 0, 6.7], facing: -0.7 }], seat: { at: [-2.9, 0, 6.2], facing: 0.3 } };
+  return { chimneys: [[0, ridge + 0.4, z0]], size: { width: 9, height: 7.6 }, stand: [{ at: [1.5, 0, 6.9], facing: -0.1 }, { at: [2.7, 0, 6.7], facing: -0.7 }], seat: { at: [-2.9, 0, 6.2], facing: 0.3 }, way: [[0, 0, 6.3], [0, deck + 0.05, 4.7], [0, deck + 0.05, front - 0.3]] };
 }
 
 // ── Lethmari ──────────────────────────────────────────────────────────────────
@@ -300,7 +301,7 @@ function lethmari(b: Builder): Omit<Home, 'model'> {
   // A bench by the door, and a stove pipe.
   b.box(1.55, deck + 0.38, front + 0.42, 1.5, 0.08, 0.42, BOARD).box(0.95, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false).box(2.15, deck, front + 0.42, 0.1, 0.38, 0.36, POST, false);
   b.drum(-1.25, top + 0.4, -2.4, 0.15, 0.15, 2.5, '#6a5a50', 8).drum(-1.25, top + 2.95, -2.4, 0.26, 0.04, 0.2, '#6a5a50', 8);
-  return { water: true, deck: { z: -0.17, w: 5.8, d: 8.2, y: deck + 0.03 }, chimneys: [[-1.25, top + 2.95, -2.4]], size: { width: 9, height: 9.2 }, stand: [{ at: [-1.5, deck + 0.04, 3.1], facing: 0.4 }, { at: [-0.3, deck + 0.04, 3.3], facing: -0.5 }], seat: { at: [1.6, deck + 0.04, front + 0.66], facing: 0 } };
+  return { water: true, deck: { z: -0.17, w: 5.8, d: 8.2, y: deck + 0.03 }, chimneys: [[-1.25, top + 2.95, -2.4]], size: { width: 9, height: 9.2 }, stand: [{ at: [-1.5, deck + 0.04, 3.1], facing: 0.4 }, { at: [-0.3, deck + 0.04, 3.3], facing: -0.5 }], seat: { at: [1.6, deck + 0.04, front + 0.66], facing: 0 }, way: [[-0.85, deck + 0.04, front + 1.1], [-0.85, deck + 0.04, front - 0.3]] };
 }
 
 // ── Brennoi ───────────────────────────────────────────────────────────────────
@@ -359,7 +360,7 @@ function brennoi(b: Builder): Omit<Home, 'model'> {
   for (let r = 0; r < 4; r++) for (let i = 0; i < 9 - r; i++) b.posed([-4.6, 0.13 + r * 0.21, 2.6 - i * 0.26 - r * 0.13], [0, 0, Math.PI / 2], () => b.drum(0, -0.4, 0, 0.12, 0.12, 0.8, i % 2 ? '#7a5a3c' : '#8b6a48', 7));
   for (const [i, z] of [0.4, 1.5, 2.6].entries()) { b.box(4.9, 0, z, 0.7, 0.35, 0.7, LOG, false); for (let k = 0; k < 4; k++) b.drum(4.9, 0.35 + k * 0.17, z, 0.34 - k * 0.06 * (k > 1 ? 1.2 : 0.4), 0.33 - (k + 1) * 0.06 * (k > 0 ? 1.2 : 0.4), 0.18, i % 2 ? '#c7a55c' : '#bb974e', 9); }
   b.posed([-2.5, 0.24, 5.9], [0, 0.2, Math.PI / 2], () => b.drum(0, -1.1, 0, 0.24, 0.23, 2.2, LOG, 9));
-  return { chimneys: [[-1.7, 9.6, -1.9]], size: { width: 10, height: 11 }, stand: [{ at: [0.9, 0, 6.6], facing: 0.1 }, { at: [2.1, 0, 6.5], facing: -0.6 }], seat: { at: [-2.45, 0, 6.2], facing: 0.25 } };
+  return { chimneys: [[-1.7, 9.6, -1.9]], size: { width: 10, height: 11 }, stand: [{ at: [0.9, 0, 6.6], facing: 0.1 }, { at: [2.1, 0, 6.5], facing: -0.6 }], seat: { at: [-2.45, 0, 6.2], facing: 0.25 }, way: [[0, 0, front + 2], [0, 0.3, front + 1], [0, 0.3, front - 0.3]] };
 }
 
 const HOMES: Record<NationId, (b: Builder) => Omit<Home, 'model'>> = { aurenni, hargan, lethmari, brennoi };

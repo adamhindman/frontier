@@ -6,7 +6,7 @@ import { createModelObject } from './landmarkModels';
 import { Builder, type Point } from './modelBuilder';
 import type { Person } from './peopleModels';
 import { drawTree, type SpeciesId } from './trees';
-import { Village, type Who } from './village';
+import { Village, type Clock, type Who } from './village';
 import { beam } from './homeShapes';
 
 const FERN = ['#5d7d38', '#6b8a40', '#4f6e33', '#7a8f45'], BRAMBLE = ['#3f5f2e', '#4a6b35', '#395428', '#55753a'];
@@ -133,9 +133,14 @@ export abstract class Woodland extends Village {
     this.bees = { points, homes };
   }
 
-  override update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
-    super.update(dt, time, daylight, eye);
-    this.hung.forEach(({ object, far, pace, person }, i) => { object.rotation.x = far * Math.sin(time * pace + i * 1.7); person?.update(dt); });
+  override update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, clock: Clock | null = null) {
+    super.update(dt, time, daylight, eye, clock);
+    this.hung.forEach(({ object, far, pace, person }, i) => {
+      if (person && clock) person.visible = !this.goneIn(!person.visible, clock.hour, object.parent!.position, eye);
+      const isEmpty = person?.visible === false; // a swing with nobody on it only stirs
+      object.rotation.x = far * (isEmpty ? 0.12 : 1) * Math.sin(time * pace + i * 1.7);
+      if (!isEmpty) person?.update(dt);
+    });
     if (!this.bees) return;
     const { points, homes } = this.bees, at = points.geometry.getAttribute('position') as THREE.BufferAttribute, each = at.count / homes.length;
     points.visible = daylight > 0.35; // they're abed at night

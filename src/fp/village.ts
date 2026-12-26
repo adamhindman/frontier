@@ -8,8 +8,10 @@
 import * as THREE from 'three';
 import { AnimalMesh } from './animalModels';
 import { coatFor, PART } from './animalShapes';
+import { OUTINGS, hoursFor, isAbed, leapt, wakeful, type Hours } from './bedtime';
 import { POSE_SIZE, advance, motionAt, pose, type Motion } from './animalMotion';
 import { createGroundMaterial, createModelMaterial } from './environment';
+import { Footways, type Foot } from './footways';
 import type { Home } from './homeShapes';
 import { createModelObject } from './landmarkModels';
 import { randomFrom, type KindId } from './landmarks';
@@ -42,14 +44,21 @@ Object.assign(pavedOver, { polygonOffset: true, polygonOffsetFactor: -3, polygon
 // `wait` seconds where it says to.
 export interface Stop { x: number; z: number; wait?: number; act?: Act; facing?: number }
 // While `heeding` (seconds), they've stopped to attend to you, and go back to `was` after.
-// Once `hurt`, you've shot them, and they stay down.
-export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number; heeding: number; was?: Act; hurt?: boolean }
+// Once `hurt`, you've shot them, and they stay down. While `abed`, they're indoors, and nowhere to be seen.
+export interface Villager { person: Person; role: string; home: { x: number; z: number; facing: number }; route?: Stop[]; next: number; waiting: number; heeding: number; was?: Act; hurt?: boolean; abed?: boolean; night?: Night }
+
+// The hour of the day, and whether nothing can be seen just now (your eyes are shut), when people are at once where they should be.
+export interface Clock { hour: number; unseen: boolean }
+// How someone spends the night: up and about, on their way in, abed, or on their
+// way out again to where they were and what they were doing. `way` leads in
+// through a door. Someone who can't get there on foot (`strayed`) goes and comes only while you can't see.
+interface Night extends Hours { phase: 'up' | 'leaving' | 'abed' | 'rising'; way: Foot[]; path: Foot[] | null; strayed: boolean; act: Act; y: number }
 export interface Who { woman?: boolean; as?: Role; child?: boolean; dye?: number; skin?: string; hair?: string; holds?: Look['holds']; post?: Post; route?: Stop[] }
 
 // An animal, and what's on its back, which moves with its body.
 interface Beast { group: THREE.Group; mesh: AnimalMesh; m: Motion; until: number; grazes: boolean; tack: THREE.Group }
-interface Rider { beast: Beast; person: Person; route: { x: number; z: number }[]; next: number; speed: number }
-interface Schooling { beast: Beast; trainer: Person; x: number; z: number; r: number; at: number; speed: number; rein: THREE.Mesh }
+interface Rider { beast: Beast; person: Person; route: { x: number; z: number }[]; next: number; speed: number; gone?: boolean }
+interface Schooling { beast: Beast; trainer: Person; x: number; z: number; r: number; at: number; speed: number; rein: THREE.Mesh; gone?: boolean }
 
 const WALKING = 1.25;   // metres a second, to suit their stride
 const NOTICE = 7;       // metres within which they look at you
@@ -58,6 +67,10 @@ const SADDLE = 1.6;     // how high a rider's hips are on a full-grown horse, me
 const HIPS_RIDING = 0.75; // and above their own origin, in the pose for riding
 const HAND: Point = [-0.2, 1.3, 0.55]; // the hand holding a rein out, for `lead`
 const TURNING = 1.25;   // radians a second a ridden horse comes round
+const OUT_OF_SIGHT = 150; // metres off at which those who can't walk home come and go
+const SEARCH_MS = 1;     // a frame's time for finding ways home
+const ROOM = 3;          // how many a house sleeps, at least
+const FIRE_GAP = 0.8;    // metres kept from a fire
 const HEEDING = 30;     // seconds someone you've spoken to waits on you
 const LET_GO = 6;       // metres off at which they give up and go back to what they were doing
 const TURN_TO = new Set<Act>(['stand', 'walk', 'talk', 'work']); // and those doing these turn to face you; others only look
@@ -113,6 +126,8 @@ export abstract class Village<N extends PeopleId = NationId> {
   private schooling: Schooling[] = [];
   private scratch = new Float32Array(POSE_SIZE);
   private placed = 0;
+  private doors: Foot[][] = []; // the way into each house
+  private fires: { x: number; z: number }[] = [];
 
   // `seed` tells one village of a nation from another.
   constructor(protected readonly material: THREE.Material, readonly nation: N, readonly seed = '') {
@@ -152,6 +167,7 @@ export abstract class Village<N extends PeopleId = NationId> {
     o.rotation.y = facing;
     o.scale.x = flip;
     this.group.add(o);
+    for (const { at } of model.lights) if (at[1] < 0.9) { const [ox, oz] = turn(at[0] * flip, at[2], facing); this.fires.push({ x: x + ox, z: z + oz }); }
     this.solids.add(String(this.placed++), x, z, model.solid.map(b => {
       const [ox, oz] = turn(b.x * flip, b.z, facing);
       return { ...b, x: x + ox, z: z + oz, rot: (b.rot ?? 0) * flip + facing, y0: y + b.y0, y1: y + b.y1 };
@@ -174,6 +190,7 @@ export abstract class Village<N extends PeopleId = NationId> {
   protected house(home: Home, x: number, z: number, facing: number, mirror = false) {
     const y = home.water ? 0 : this.groundAt(x, z); // the water's surface is always at 0
     this.put(home.model, x, z, facing, mirror, y);
+    this.doors.push(home.way.map(([wx, wy, wz]) => { const [ox, oz] = turn(wx * (mirror ? -1 : 1), wz, facing); return { x: x + ox, y: y + wy, z: z + oz }; }));
     for (const [cx, cy, cz] of home.chimneys) {
       const [ox, oz] = turn(cx * (mirror ? -1 : 1), cz, facing);
       this.smokeAt(x + ox, y + cy, z + oz, 13);
@@ -301,20 +318,26 @@ export abstract class Village<N extends PeopleId = NationId> {
 
   // ── Their day ───────────────────────────────────────────────────────────────
 
-  // Moves everyone on. eye is where you are, if you're there on foot.
-  update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
+  // Moves everyone on. eye is where you are, if you're there on foot. Without a clock, nobody goes to bed.
+  update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, clock: Clock | null = null) {
+    if (clock) this.tellTime(clock, eye);
     for (const s of this.smoke) s.update(time + 30, daylight);
     for (const r of this.riders) this.riding(r, dt, eye);
     for (const s of this.schooling) this.schoolOn(s, dt);
     for (const v of this.people) {
       if (v.hurt) v.person.act = 'hurt';
-      else if (v.heeding > 0) this.attending(v, dt, eye);
+      else if (v.heeding > 0 && !(clock && this.unseen)) this.attending(v, dt, eye);
+      else if (clock && v.night && this.nightly(v, v.night, clock.hour, dt, eye)) { if (v.abed) continue; }
+      else if (v.abed) continue;
       else if (v.route) this.follow(v, v.route, dt);
       const { x, y, z } = v.person.position;
       this.notice(v.person, x, y, z, v.person.rotation.y, eye);
       v.person.update(dt);
     }
+    const trader = this.stall && this.trader; // who packs up the goods on going to bed
+    if (this.stall && trader?.night) this.stall.mesh.visible = trader.night.phase === 'up' || !!trader.hurt;
     for (const b of this.beasts) {
+      if (!b.group.visible) continue;
       if ((b.until -= dt) < 0) b.until = 4 + this.rand() * 10;
       b.m.graze += ((b.grazes && b.until > 2.5 ? 1 : 0) - b.m.graze) * (1 - Math.exp(-dt * 3));
       advance(b.m, b.mesh.rig, dt);
@@ -326,6 +349,153 @@ export abstract class Village<N extends PeopleId = NationId> {
       b.tack.position.y += posed[12];
     }
     for (const s of this.schooling) this.drawRein(s);
+  }
+
+  // ── Their night ─────────────────────────────────────────────────────────────
+
+  private hour: number | null = null;
+  private unseen = false;
+  private footways: Footways | null = null;
+  private search: { night: Night; job: Iterator<unknown, Foot[] | null> } | null = null;
+
+  // Before anyone moves: whether they're to be where they should at once, and
+  // who can't walk home, and so is gone by night and back only when you can't see.
+  private tellTime(clock: Clock, eye: THREE.Vector3 | null) {
+    if (this.hour === null) this.assignBeds();
+    this.unseen = clock.unseen || this.hour === null || leapt(this.hour, clock.hour);
+    this.hour = clock.hour;
+    for (const r of this.riders) {
+      const { group } = r.beast;
+      r.gone = this.goneIn(!!r.gone, clock.hour, group.position, eye);
+      group.visible = !r.gone;
+    }
+    for (const s of this.schooling) {
+      s.gone = this.goneIn(!!s.gone, clock.hour, s, eye);
+      s.beast.group.visible = s.rein.visible = s.trainer.visible = !s.gone;
+      const trainer = this.people.find(v => v.person === s.trainer);
+      if (trainer) trainer.abed = s.gone;
+    }
+  }
+
+  // Whether something out by day, now at `at`, is gone for the night, if it was `gone` before.
+  protected goneIn(gone: boolean, hour: number, at: { x: number; z: number }, eye: THREE.Vector3 | null): boolean {
+    return this.isHidden(at, eye) ? isAbed(OUTINGS, hour) : gone;
+  }
+
+  private isHidden(at: { x: number; z: number }, eye: THREE.Vector3 | null) {
+    return this.unseen || !eye || Math.hypot(eye.x - at.x, eye.z - at.z) > OUT_OF_SIGHT;
+  }
+
+  // Gives everyone their hours, and the nearest house with room. Drawn apart from `rand`, which lays out the village.
+  private assignBeds() {
+    if (!this.doors.length) return;
+    const rand = randomFrom(`${this.nation} bedtimes${this.seed}`), { people } = this, up = wakeful(people.map(({ role, person: { who } }) => ({ role, as: who.role, child: who.child })));
+    const sleepers = people.filter((v, i) => !up.has(i) && !this.schooling.some(s => s.trainer === v.person));
+    const room = Math.max(ROOM, Math.ceil(sleepers.length / this.doors.length) + 1), left = this.doors.map(() => room);
+    for (const v of sleepers.sort((a, b) => Number(isHead(b.person.who.role)) - Number(isHead(a.person.who.role)))) {
+      const off = (way: Foot[]) => Math.hypot(way[0].x - v.home.x, way[0].z - v.home.z);
+      const i = this.doors.map((way, k) => ({ k, d: left[k] > 0 ? off(way) : Infinity })).sort((a, b) => a.d - b.d)[0].k;
+      left[i]--;
+      const { who } = v.person;
+      v.night = { ...hoursFor({ child: who.child, isHead: isHead(who.role) }, rand), phase: 'up', way: this.doors[i], path: null, strayed: false, act: v.was ?? v.person.act, y: v.person.position.y };
+    }
+  }
+
+  // Sees someone to bed and up again; false while they're up and about.
+  private nightly(v: Villager, n: Night, hour: number, dt: number, eye: THREE.Vector3 | null): boolean {
+    const { person } = v, isLate = isAbed(n, hour);
+    if (this.unseen || (n.strayed && this.isHidden(n.phase === 'abed' ? v.home : person.position, eye))) {
+      if (isLate !== (n.phase === 'abed') || n.phase === 'leaving' || n.phase === 'rising') { if (isLate) this.turnIn(v, n); else this.getUp(v, n); }
+      return n.phase !== 'up';
+    }
+    if (n.phase === 'up') {
+      if (!isLate || n.strayed) return false;
+      n.phase = 'leaving';
+    }
+    if (n.phase === 'abed') {
+      if (isLate || n.strayed) return true;
+      const out = this.wayFound(n, n.way[0], { ...v.home, y: n.y });
+      if (!out) return true;
+      const door = n.way[n.way.length - 1];
+      n.path = [...n.way.slice(0, -1).reverse(), ...out];
+      person.position.set(door.x, door.y, door.z);
+      person.rotation.y = Math.atan2(n.path[0].x - door.x, n.path[0].z - door.z);
+      person.visible = true;
+      v.abed = false;
+      n.phase = 'rising';
+    }
+    if (!n.path) {
+      if (v.route) person.act = 'stand';
+      const home = this.wayFound(n, person.position, n.way[0]);
+      if (!home) { if (n.strayed) n.phase = 'up'; return !n.strayed; }
+      n.path = [...home, ...n.way.slice(1)];
+    }
+    if (n.path.length) this.walkOn(person, n.path, dt);
+    else if (n.phase === 'leaving') this.turnIn(v, n);
+    else {
+      person.act = 'stand';
+      turnToward(person, v.home.facing, dt);
+      if (v.route || Math.cos(person.rotation.y - v.home.facing) > 0.99) this.getUp(v, n);
+    }
+    return true;
+  }
+
+  // One step along a path, whose stops are dropped as they're come to.
+  private walkOn(person: Person, path: Foot[], dt: number) {
+    const to = path[0], { position: p } = person, dx = to.x - p.x, dz = to.z - p.z, far = Math.hypot(dx, dz), step = WALKING * person.who.height * dt;
+    person.act = 'walk';
+    if (far <= step) { p.set(to.x, to.y, to.z); path.shift(); return; }
+    turnToward(person, Math.atan2(dx, dz), dt);
+    p.x += dx / far * step; p.z += dz / far * step;
+    // Up or down to where they're going, over what's level between: only a door's steps aren't.
+    const under = this.underfoot(p.x, p.z);
+    p.y = under && !under.raised && Math.abs(under.y - to.y) < 0.02 ? under.y : p.y + (to.y - p.y) * step / far;
+  }
+
+  private turnIn(v: Villager, n: Night) {
+    const door = n.way[n.way.length - 1];
+    v.person.visible = false;
+    v.person.gaze = null;
+    v.person.position.set(door.x, door.y, door.z);
+    v.abed = true; v.heeding = 0;
+    n.phase = 'abed'; n.path = null; n.strayed = false;
+    this.stopLooking(n);
+  }
+
+  // Back to where they spend the day, and what they do there.
+  private getUp(v: Villager, n: Night) {
+    v.person.visible = true;
+    v.person.position.set(v.home.x, n.y, v.home.z);
+    v.person.rotation.y = v.home.facing;
+    v.person.act = n.act;
+    v.abed = false; v.next = 0; v.waiting = 0;
+    n.phase = 'up'; n.path = null; n.strayed = false;
+    this.stopLooking(n);
+  }
+
+  // Lets go of a search for someone who no longer needs it, or nobody else could begin one.
+  private stopLooking(night: Night | undefined) { if (night && this.search?.night === night) this.search = null; }
+
+  // Looks for a way on foot, one person's at a time and a little each frame:
+  // null while it's still looking, or if there's none, when they've `strayed`.
+  private wayFound(night: Night, from: { x: number; z: number }, to: Foot): Foot[] | null {
+    if (this.search && this.search.night !== night) return null;
+    this.footways ??= new Footways((x, z) => this.underfoot(x, z));
+    this.search ??= { night, job: this.footways.find({ x: from.x, z: from.z }, to) };
+    for (const until = performance.now() + SEARCH_MS; ;) {
+      const { done, value } = this.search.job.next();
+      if (done) { this.search = null; night.strayed = !value; return value as Foot[] | null; }
+      if (performance.now() > until) return null;
+    }
+  }
+
+  // Whether ground at this height is out of the water.
+  protected isDry(_y: number): boolean { return true; }
+
+  private underfoot(x: number, z: number): { y: number; raised: boolean } | null {
+    const ground = this.groundAt(x, z), top = this.solids.floorAt(x, z, ground), raised = top !== null && top > ground + 0.12, y = raised ? top : ground;
+    if (!this.isDry(y) || this.solids.blocked(x, z, y) || this.fires.some(f => Math.hypot(f.x - x, f.z - z) < FIRE_GAP)) return null;
+    return { y, raised };
   }
 
   protected notice(person: Person, x: number, y: number, z: number, facing: number, eye: THREE.Vector3 | null) {
@@ -345,6 +515,7 @@ export abstract class Village<N extends PeopleId = NationId> {
     const flat = dir.x * dir.x + dir.z * dir.z;
     if (flat < 1e-6) return null; // straight down or up
     for (const villager of this.people) {
+      if (villager.abed) continue;
       const { position: p, who } = villager.person, sitting = villager.person.act === 'sit' || villager.person.act === 'hurt';
       // Where the ray comes nearest their upright middle, seen from above.
       const t = ((p.x - origin.x) * dir.x + (p.z - origin.z) * dir.z) / flat;
@@ -361,6 +532,7 @@ export abstract class Village<N extends PeopleId = NationId> {
   passedBy(origin: THREE.Vector3, dir: THREE.Vector3, far: number, near: number): { villager: Villager; along: number }[] {
     const unit = dir.clone().normalize(), point = new THREE.Vector3(), closest = new THREE.Vector3();
     return this.people.flatMap(villager => {
+      if (villager.abed) return [];
       const { position: p, who } = villager.person, along = Math.max(0, Math.min(far, point.copy(p).sub(origin).dot(unit)));
       closest.copy(origin).addScaledVector(unit, along);
       const y = Math.max(p.y, Math.min(p.y + 1.7 * who.height, closest.y));
@@ -372,6 +544,7 @@ export abstract class Village<N extends PeopleId = NationId> {
   wound(v: Villager) {
     v.hurt = true;
     v.heeding = 0;
+    this.stopLooking(v.night);
     v.person.act = 'hurt';
   }
 
@@ -418,7 +591,7 @@ export abstract class Village<N extends PeopleId = NationId> {
 
   // The lot a ray in the village's frame strikes within `far`, and how far along.
   wareOn(origin: THREE.Vector3, dir: THREE.Vector3, far: number): { ware: Ware; distance: number } | null {
-    if (!this.stall) return null;
+    if (!this.stall?.mesh.visible) return null; // the trader has packed up for the night
     const { mesh, lots } = this.stall, flip = mesh.scale.x;
     const [ox, oz] = turn(origin.x - mesh.position.x, origin.z - mesh.position.z, -mesh.rotation.y), [dx, dz] = turn(dir.x, dir.z, -mesh.rotation.y);
     const o = [ox * flip, origin.y - mesh.position.y, oz], d = [dx * flip, dir.y, dz];
@@ -450,7 +623,7 @@ export abstract class Village<N extends PeopleId = NationId> {
 
   // They stop what they're doing and attend to you, for a while or until you go.
   attend(v: Villager) {
-    if (v.hurt) return;
+    if (v.hurt || v.abed) return;
     if (v.heeding <= 0) v.was = v.person.act;
     v.heeding = HEEDING;
   }
@@ -493,11 +666,12 @@ export abstract class Village<N extends PeopleId = NationId> {
   // pulls up for you, and for another rider in front going the same way (two
   // meeting head on would both wait for ever).
   private riding(r: Rider, dt: number, eye: THREE.Vector3 | null) {
+    if (r.gone) return;
     const { group, m } = r.beast, at = group.position;
     if (Math.hypot(r.route[r.next].x - at.x, r.route[r.next].z - at.z) < 3) r.next = (r.next + 1) % r.route.length;
     const to = r.route[r.next], off = (x: number, z: number) => { const a = Math.atan2(x - at.x, z - at.z) - group.rotation.y; return Math.atan2(Math.sin(a), Math.cos(a)); };
     const inWay = (x: number, z: number, near: number) => Math.hypot(x - at.x, z - at.z) < near && Math.abs(off(x, z)) < 0.7;
-    const stop = (eye && inWay(eye.x, eye.z, REIN_IN)) || this.riders.some(o => o !== r && Math.cos(o.beast.group.rotation.y - group.rotation.y) > 0 && inWay(o.beast.group.position.x, o.beast.group.position.z, 4));
+    const stop = (eye && inWay(eye.x, eye.z, REIN_IN)) || this.riders.some(o => o !== r && !o.gone && Math.cos(o.beast.group.rotation.y - group.rotation.y) > 0 && inWay(o.beast.group.position.x, o.beast.group.position.z, 4));
     m.speed += ((stop ? 0 : r.speed) - m.speed) * (1 - Math.exp(-dt * (stop ? 4 : 1.2)));
     if (stop && m.speed < 0.05) m.speed = 0;
     const turning = THREE.MathUtils.clamp(off(to.x, to.z) * 2, -TURNING, TURNING) * m.speed / r.speed;
@@ -510,6 +684,7 @@ export abstract class Village<N extends PeopleId = NationId> {
   }
 
   private schoolOn(s: Schooling, dt: number) {
+    if (s.gone) return;
     const { group, m } = s.beast;
     m.speed = s.speed;
     m.look = 0.2; // bent a little to the middle

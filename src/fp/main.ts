@@ -3294,7 +3294,8 @@ function tick(now: number) {
   landmarkModels.update(player.x, player.y, settings.viewDistance / settings.metresPerTile, settings.metresPerTile, surfaceAt);
   probe.lap('landmarks');
   settlementModels.update(player.x, player.y, settings.metresPerTile, dt, clock, env.daylight,
-    player.fly ? null : new THREE.Vector3(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile));
+    player.fly ? null : new THREE.Vector3(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile),
+    { hour: expedition.hour, unseen: repose.lids === 1 });
   if (toStand) {
     const m = settings.metresPerTile, stand = toStand === 'trader' ? settlementModels.traderStand(player.x * m, player.y * m) : settlementModels.headStand(player.x * m, player.y * m);
     if (stand) {

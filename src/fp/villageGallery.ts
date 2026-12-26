@@ -1,7 +1,8 @@
 // Walks you round a village, for village.html: on foot, or from above. URL
 // parameters: nation=aurenni|hargan|lethmari|brennoi|meridian (the expedition's camp; size=one is the one at the City), size=village|two|one, view=foot|above,
 // hour=23, x, z, turn and tilt (radians), zoom, cx and cz (what the view from
-// above centres on), t (seconds to let pass first), and
+// above centres on), t (seconds to let pass first), pace=1 for the hours to pass
+// as in the game (as from hour=20.5, to watch people go to bed), and
 // seed=1, 2, 3… for which village of the nation, where they differ, and
 // river (for the Lethmari) for one laid out along a river, snow=1 for winter, and
 // leaves=turned or bare for fall.
@@ -18,6 +19,7 @@ import './fonts';
 import { PASSAGES, WELCOME, type Passage } from './briefing';
 import { Sound } from './sound';
 import { showSpeech } from './speech';
+import { SECONDS_PER_DAY } from './expedition';
 import { ExpeditionCamp, campTalk } from './expeditionCamp';
 import { NATIONS, type PeopleId } from './peoples';
 import type { Village } from './village';
@@ -89,6 +91,7 @@ visit(nation in VILLAGES ? nation as Where : 'aurenni', asked in SIZES ? asked a
 stand(number('x', feet.x), number('z', feet.z));
 
 let view = params.get('view') ?? 'foot', hour = number('hour', 10.5);
+const pace = number('pace', 0);
 const looking = view === 'foot' ? foot : above;
 Object.assign(looking, { turn: number('turn', looking.turn), tilt: number('tilt', looking.tilt) });
 
@@ -194,6 +197,7 @@ function walk(dt: number) {
 let last = performance.now(), time = 0;
 const frame = (dt: number) => {
   time += dt;
+  hour = (hour + dt * pace * 24 / SECONDS_PER_DAY) % 24;
   if (view === 'foot') {
     walk(dt);
     camera.fov = 60;
@@ -208,7 +212,7 @@ const frame = (dt: number) => {
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   env.update(camera, hour, 6000, time, weather);
-  village.update(dt, time, env.daylight, view === 'foot' ? camera.position : null);
+  village.update(dt, time, env.daylight, view === 'foot' ? camera.position : null, { hour, unseen: false });
 };
 for (let t = number('t', 0); t > 0; t -= 0.05) frame(0.05);
 const tick = (now: number) => {

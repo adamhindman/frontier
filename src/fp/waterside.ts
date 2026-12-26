@@ -13,7 +13,7 @@ import type { Person } from './peopleModels';
 import type { NationId } from './peoples';
 import { turn } from './solids';
 import { drawTree } from './trees';
-import { TURF, Village, type Who } from './village';
+import { TURF, Village, type Clock, type Who } from './village';
 import { ashore, landAt, type Lake } from './villagePlan';
 
 export type { Lake };
@@ -24,7 +24,7 @@ const SEAT = 0.5; // how far a grown sitter's feet are below what they sit on
 // Something to walk on, sloping from y0 at its -z end to y1 at its +z end.
 interface Deck { x: number; z: number; rot: number; w: number; d: number; y0: number; y1: number }
 
-interface Boat { group: THREE.Group; crew: Person[]; course: THREE.CatmullRomCurve3 | null; long: number; at: number; speed: number; phase: number; freezes: boolean }
+interface Boat { group: THREE.Group; crew: Person[]; course: THREE.CatmullRomCurve3 | null; long: number; at: number; speed: number; phase: number; freezes: boolean; gone?: boolean }
 interface Ducks { drakes: BirdMesh; hens: BirdMesh; course: THREE.CatmullRomCurve3; long: number; many: number; freezes: boolean }
 
 // Someone aboard, at (x, z) from the boat's middle, facing the bow unless told otherwise.
@@ -114,6 +114,8 @@ export abstract class Waterside extends Village {
 
   // ── Decks ───────────────────────────────────────────────────────────────────
 
+  protected override isDry(y: number): boolean { return y > 0.05; }
+
   // Makes a strip from (x0, z0) to (x1, z1) something to stand on. For looks, draw it too.
   protected deck(x0: number, z0: number, x1: number, z1: number, w: number, y0: number, y1 = y0) {
     const d = Math.hypot(x1 - x0, z1 - z0), rot = Math.atan2(x1 - x0, z1 - z0), steps = y0 === y1 ? 1 : Math.ceil(d / 0.4);
@@ -202,11 +204,13 @@ export abstract class Waterside extends Village {
     this.ducks.push({ drakes, hens, course, long: course.getLength(), many, freezes: this.freezes(points) });
   }
 
-  override update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null) {
-    super.update(dt, time, daylight, eye);
+  override update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, clock: Clock | null = null) {
+    super.update(dt, time, daylight, eye, clock);
     const winter = snowUniform.value > 0.5; // boats on a frozen lake lie where they are, with nobody aboard
     for (const o of this.boats) {
       const { group, phase } = o, stuck = winter && o.freezes;
+      if (clock && o.crew.length) { o.gone = this.goneIn(!!o.gone, clock.hour, group.position, eye); group.visible = !o.gone; }
+      if (o.gone) continue;
       for (const p of o.crew) p.visible = !stuck;
       if (o.course) {
         if (!stuck) o.at +=o.speed * (1 + Math.sin(time * 1.85 + phase) * 0.25) * dt; // a little surge with each push

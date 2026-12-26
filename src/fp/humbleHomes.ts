@@ -117,7 +117,7 @@ function aurenni(b: Builder, { tallest = 5.6, column = true, face = true, garden
   if (garden) for (let r = 0; r < 4; r++) { b.box(4.2 + r * 0.55, -0.1, 0.5, 0.36, 0.18, 4.4, '#5b4632', false); for (let i = 0; i < 9; i++) b.blob(4.2 + r * 0.55, 0.17, -1.4 + i * 0.48, 0.17, r % 2 ? 0.22 : 0.13, r % 2 ? '#6c8a3c' : '#4f7a3e'); }
   jar(b, 1.5, 0, 2.75, 1.0, '#b86b45'); jar(b, 1.95, 0, 2.95, 0.75, '#c98a5c');
   hearth(b, 0.9, 5.4);
-  return { chimneys: [[-0.6, 3.1, -0.8]], size: { width: 10, height: 5.8 }, stand: [{ at: [-0.6, 0.04, 4.7], facing: 0.5 }, { at: [1.9, 0, 4.7], facing: -0.5 }], seat: { at: [-2.35, 0, 4.2], facing: 0.4 } };
+  return { chimneys: [[-0.6, 3.1, -0.8]], size: { width: 10, height: 5.8 }, stand: [{ at: [-0.6, 0.04, 4.7], facing: 0.5 }, { at: [1.9, 0, 4.7], facing: -0.5 }], seat: { at: [-2.35, 0, 4.2], facing: 0.4 }, way: [[0.35, 0, 3.6], [0.35, 0, 1.8]] };
 }
 
 // ── Hargan ────────────────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ function hargan(b: Builder, { felt = ['#a59a82', '#998e77', '#b0a58d', '#8d836e'
   b.limb([[-2.2, -0.4, 1.2], [-2.2, 2.6, 1.2], [-2.2, 5.0, 1.2]], [0.08, 0.06, 0.04], TIMBER, 7);
   for (let k = 0; k < 2; k++) b.loft(Array.from({ length: 8 }, (_, i): Point[] => { const t = i / 7, y = 4.9 - k * 0.28, sway = Math.sin(t * 6 + k) * 0.1; return [[-2.2 + t * 1.5, y - t * t * 0.6 + sway, 1.2 + sway], [-2.2 + t * 1.5, y - 0.17 - t * t * 0.55 + sway, 1.2 + sway]]; }), [RED, CREAM][k], 0.05);
   hearth(b, -0.9, 5.0);
-  return { chimneys: [[-0.9, 0.5, 5.0]], size: { width: 8, height: 5 }, stand: [{ at: [0.9, 0, 4.6], facing: -0.2 }, { at: [2.1, 0, 4.4], facing: -0.7 }], seat: { at: [-2.6, 0, 3.88], facing: 0.5 } };
+  return { chimneys: [[-0.9, 0.5, 5.0]], size: { width: 8, height: 5 }, stand: [{ at: [0.9, 0, 4.6], facing: -0.2 }, { at: [2.1, 0, 4.4], facing: -0.7 }], seat: { at: [-2.6, 0, 3.88], facing: 0.5 }, way: [[0, 0, 3.4], [0, deck, 2.2], [0, deck, front - 0.3]] };
 }
 
 // ── Lethmari ──────────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ function lethmari(b: Builder, { reed: REED = ['#b9a468', '#a9945c', '#c4b079', '
   canoe(b, 3.25, -0.3, 4.8, TEAL, TRIM);
   beam(b, [2.15, 0.9, 1.0], [2.8, 0.36, 1.1], 0.018, NET, 3);
   b.posed([0.95, deck, front + 0.45], [0, 0, 0], () => { b.box(0, 0.34, 0, 1.1, 0.08, 0.36, DRIFT[0]); for (const s of [1, -1]) b.rock(s * 0.42, 0.16, 0, 0.12, 0.18, 0.15, DRIFT[1], 0.15, 0); });
-  return { water: true, deck: { z: -0.15, w: 4.7, d: 5.7, y: deck + 0.02 }, chimneys: [[0, top + rise + 0.1, z0 - 1.6]], size: { width: 7, height: 4.6 }, stand: [{ at: [-1.3, deck + 0.02, 2.0], facing: 0.4 }, { at: [-0.1, deck + 0.02, 2.15], facing: -0.5 }], seat: { at: [0.95, deck + 0.02, front + 0.66], facing: 0 } };
+  return { water: true, deck: { z: -0.15, w: 4.7, d: 5.7, y: deck + 0.02 }, chimneys: [[0, top + rise + 0.1, z0 - 1.6]], size: { width: 7, height: 4.6 }, stand: [{ at: [-1.3, deck + 0.02, 2.0], facing: 0.4 }, { at: [-0.1, deck + 0.02, 2.15], facing: -0.5 }], seat: { at: [0.95, deck + 0.02, front + 0.66], facing: 0 }, way: [[-0.52, deck + 0.02, front + 1.1], [-0.52, deck + 0.02, front - 0.3]] };
 }
 
 // ── Brennoi ───────────────────────────────────────────────────────────────────
@@ -281,7 +281,7 @@ function brennoi(b: Builder, { army = 'empire', turf: TURF = ['#5f7a38', '#6d854
   if (hives) b.wall(3.5, 0.5, 0.7, 1.7, 0.9);
   if (hives) for (const z of [0, 1.0]) { b.drum(3.5, 0, z, 0.3, 0.3, 0.3, LOG[1], 8); for (let k = 0; k < 4; k++) b.drum(3.5, 0.3 + k * 0.15, z, [0.29, 0.29, 0.24, 0.15][k], [0.29, 0.24, 0.15, 0.03][k], 0.16, k % 2 ? '#c7a55c' : '#bb974e', 9); }
   b.posed([-2.0, 0.23, 4.3], [0, 0.25, Math.PI / 2], () => b.drum(0, -0.95, 0, 0.23, 0.21, 1.9, LOG[0], 9));
-  return { chimneys: [[0, H + rise + 0.35, -0.9]], size: { width: 8, height: 5.2 }, stand: [{ at: [0.4, 0, 4.7], facing: 0.1 }, { at: [1.6, 0, 4.8], facing: -0.6 }], seat: { at: [-1.95, 0, 4.6], facing: 0.3 } };
+  return { chimneys: [[0, H + rise + 0.35, -0.9]], size: { width: 8, height: 5.2 }, stand: [{ at: [0.4, 0, 4.7], facing: 0.1 }, { at: [1.6, 0, 4.8], facing: -0.6 }], seat: { at: [-1.95, 0, 4.6], facing: 0.3 }, way: [[0, 0, 4], [0, 0, front - 0.3]] };
 }
 
 const HOMES: Record<NationId, (b: Builder, v?: Variation) => Plan> = { aurenni, hargan, lethmari, brennoi };
