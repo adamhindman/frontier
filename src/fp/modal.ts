@@ -5,8 +5,10 @@
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// Something to pick from a list. share is how far along it is, 0 to 1.
-export interface Choice { id: string; name: string; count: string; note: string; progress: string; cost: string; share: number; unavailable?: boolean }
+// Something to pick from a list. share is how far along it is, 0 to 1. discard,
+// if given, puts an × beside it, which works even if it's unavailable: its label,
+// and what picking it resolves to.
+export interface Choice { id: string; name: string; count: string; note: string; progress: string; cost: string; share: number; unavailable?: boolean; discard?: { id: string; label: string } }
 
 export interface ModalOptions {
   title: string;
@@ -78,9 +80,17 @@ function present({ title, text, confirm = 'Continue', input, cancel: cancellable
     random.hidden = !input?.random;
     field.value = input?.value ?? '';
     const listed = (choices ?? []).map(c => {
-      const el = choiceButton(c);
+      const row = document.createElement('div'), el = choiceButton(c), { discard } = c;
+      row.className = 'choice-row';
       el.onclick = () => close(c.id);
-      return el;
+      row.append(el);
+      if (discard) {
+        const x = Object.assign(document.createElement('button'), { className: 'discard', textContent: '×', title: discard.label });
+        x.setAttribute('aria-label', discard.label);
+        x.onclick = () => close(discard.id);
+        row.append(x);
+      }
+      return row;
     });
     $('modal-choices').hidden = !choices;
     $('modal-choices').replaceChildren(...listed);

@@ -83,6 +83,14 @@ export class Workshop {
     return null;
   }
 
+  // Gives up on something unfinished: all that went into it is back in your
+  // pack, and the hours are lost. What's finished isn't here to be given up.
+  abandon(id: ProjectId) {
+    const { used } = this.progress(id);
+    delete this.begun[id];
+    if (used) this.inventory.add(projectOf(id).uses.item, used);
+  }
+
   // How many should have gone into it for work to go on from here.
   private needed(id: ProjectId, hours: number): number {
     const { hours: total, uses } = projectOf(id);

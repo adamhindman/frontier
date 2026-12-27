@@ -93,9 +93,9 @@ describe('Expedition', () => {
     const e = create();
     camp(e, plains);
     run(e, plains, 120, () => !e.action);
-    e.update(0.05, plains.x + 1.5, plains.y, 0.1);
+    e.update(0.05, plains.x + 8, plains.y, 0.1);
     expect(e.camp).not.toBeNull();
-    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    e.update(0.05, plains.x + 9, plains.y, 0.1);
     expect(e.camp).toBeNull();
     expect(e.fires).toHaveLength(1);
   });
@@ -107,7 +107,7 @@ describe('Expedition', () => {
     const fire = e.fires[0], made = e.camp, lit = fire.litDays!;
     expect(camp(e, plains)).toBe('Your camp is already made.');
     expect(e.camp).toBe(made);
-    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    e.update(0.05, plains.x + 9, plains.y, 0.1);
     expect(e.camp).toBeNull();
     // From elsewhere by the fire, facing away from it.
     expect(e.startCamp(plains.x, plains.y, plains.x - 0.4, plains.y, fire.layout!)).toBeNull();
@@ -116,7 +116,7 @@ describe('Expedition', () => {
     expect(e.fires).toEqual([fire]);
     expect(fire.litDays).toBeGreaterThan(lit); // it burned on
     // Putting the fire out while you're at it stops you.
-    e.update(0.05, plains.x + 3, plains.y, 0.1);
+    e.update(0.05, plains.x + 9, plains.y, 0.1);
     camp(e, plains);
     e.douse(fire);
     expect(e.action).toBeNull();

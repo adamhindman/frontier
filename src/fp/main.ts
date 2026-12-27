@@ -1595,7 +1595,7 @@ async function chooseWork() {
   if (!seated) return;
   seated.now = 'choosing';
   const pelts = inventory.count('pelts'), plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
-  const chosen = await ask({
+  const picked = await ask({
     title: 'What will you work on?', cancel: 'Get up',
     text: [pelts ? `You have ${plural(pelts, 'pelt')}.` : 'You have no pelts. Hunt, and harvest what you kill.'],
     choices: PROJECT_IDS.map(id => {
@@ -1604,10 +1604,22 @@ async function chooseWork() {
         id, ...ITEMS[id], count: have ? `You have ${have}` : '', share: hours / total, unavailable: workshop.isShort(id),
         progress: used ? `${Math.floor(hours + 1e-6)} of ${total} hours done` : `${total} hours`,
         cost: used ? `${used} of ${plural(uses.count, 'pelt')} used` : plural(uses.count, 'pelt'),
+        discard: used ? { id: `abandon:${id}`, label: `Abandon the ${ITEMS[id].name.toLowerCase()}` } : undefined,
       };
     }),
-  }) as ProjectId | null;
+  });
   if (!seated || seated.now !== 'choosing') return;
+  const abandoned = PROJECT_IDS.find(id => picked === `abandon:${id}`);
+  if (abandoned) {
+    const { hours, used } = workshop.progress(abandoned), done = Math.floor(hours + 1e-6);
+    const sure = await ask({
+      title: `Abandon the ${ITEMS[abandoned].name.toLowerCase()}?`, confirm: 'Abandon it', cancel: 'Keep it',
+      text: [`You’ll get back ${plural(used, 'pelt')}${done ? `, but lose ${plural(done, 'hour')} of work` : ''}.`],
+    });
+    if (sure !== null) { workshop.abandon(abandoned); persist(); }
+    return chooseWork();
+  }
+  const chosen = picked as ProjectId | null;
   const refusal = chosen && expedition.startCraft(player.x, player.y, chosen, workshop);
   if (refusal) hud.say(refusal);
   if (chosen && !refusal) seated.now = 'working'; else standUp();

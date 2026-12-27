@@ -75,4 +75,16 @@ describe('Workshop', () => {
     expect(loaded.progress('hat')).toEqual({ hours: 1, used: 1 });
     expect(loaded.progress('coat')).toEqual({ hours: 2, used: 1 });
   });
+
+  it('gives back every pelt from what you abandon, and leaves the rest alone', () => {
+    const { pack, shop } = withPelts(8);
+    shop.work('hat', 8); shop.work('hat', 1); shop.work('coat', 7);
+    expect(pack.count('pelts')).toBe(2);
+    shop.abandon('coat');
+    expect(pack.count('pelts')).toBe(5);
+    expect(shop.toSave()).toEqual({ hat: { hours: 1, used: 1 } });
+    // The finished hat stays, and there's nothing more to get from either.
+    shop.abandon('hat'); shop.abandon('hat'); shop.abandon('coat');
+    expect([pack.count('hat'), pack.count('pelts')]).toEqual([1, 6]);
+  });
 });

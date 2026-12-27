@@ -101,7 +101,8 @@ export interface Camp extends CampLayout {
   fire: { x: number; y: number } | null; // the fire it was made with, lit or not
   made: boolean;                         // false while you're still at it
 }
-const CAMP_RADIUS = 10 / 6;  // tiles from your bed: in camp. Beyond it, you've packed up and gone.
+const CAMP_RADIUS = 10 / 6;  // tiles from your bed: in camp
+const CAMP_LEFT = 50 / 6;   // tiles from your bed: beyond it, you've packed up and gone
 const CAMP_BY_FIRE = 1;      // tiles: this near a lit fire, you camp by it rather than build another. The bed is up to 3 m beyond it, and must be within CAMP_RADIUS
 
 // A canoe on land: pulled up on a bank, set down, or still being built.
@@ -883,7 +884,7 @@ export class Expedition {
     // Walking off abandons whatever you were doing.
     if (stats.activeAction && Math.hypot(x - this.actionOrigin.x, y - this.actionOrigin.y) > 0.25) this.cancelAction();
 
-    if (this.camp?.made && !this.isInCamp(x, y)) this.camp = null;
+    if (this.camp?.made && Math.hypot(this.camp.x - x, this.camp.y - y) > CAMP_LEFT) this.camp = null;
     for (const f of this.fires) if (Math.hypot(f.x - x, f.y - y) > STONE_LEFT) this.clearStone(f);
 
     if (stats.activeAction?.id === 'rest' && !stats.activeAction.sheltered && this.tooColdToSleep(x, y)) {
