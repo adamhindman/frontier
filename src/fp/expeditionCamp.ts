@@ -20,7 +20,8 @@ import type { Speaker } from './murmur';
 import { Person } from './peopleModels';
 import { musket } from './peopleShapes';
 import { Pinning } from './pinning';
-import type { Land } from './settlementModels';
+import { castVillage, type Land } from './settlementModels';
+import type { Casters } from './shade';
 import { turn, type Solids } from './solids';
 import { METRES_PER_TILE } from './terrain';
 import { Village, fromPath, turnToward, type Villager } from './village';
@@ -332,6 +333,11 @@ export class CampInWorld {
   update(dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, x: number, z: number) {
     if (Math.hypot(x - this.x, z - this.z) < LIVELY) this.camp.update(dt, time, daylight, eye && this.within(eye));
     else this.camp.rock(time);
+  }
+
+  /** The shadows of everyone in it, and its horses, if any of it is within `reach` metres of (x, z). */
+  cast(out: Casters, x: number, z: number, reach: number) {
+    if (Math.hypot(this.x - x, this.z - z) < reach + GROUND) castVillage(out, this.camp, { x: this.x, z: this.z, rot: this.rot });
   }
 
   /** Everyone whose talk makes up the camp's murmur, and where they are in the world: not the Commodore, whose words you're given. */

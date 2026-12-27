@@ -120,7 +120,63 @@ export const groundPattern = new Pattern(NOISE_SIZE), waterPattern = new Pattern
 export function measureFrom(camera: THREE.Camera) {
   const at = camera.matrixWorld.elements;
   for (const p of [groundPattern, waterPattern]) p.measureFrom(at[12], at[14], uniforms.uTime.value);
+  measureAir(at[12], at[13], at[14], uniforms.uTime.value);
+  for (const map of Object.values(castMaps)) map.measure(at[12], at[14]);
 }
+/** Where the light on the land comes from: the sun, or the moon at night. */
+export const lightFrom = (): THREE.Vector3 => uniforms.uSunDir.value;
+
+// The clouds, their shadows, the mist's thicker patches and the wind's gusts belong to
+// places in the world too, but are only ever wanted as measured from you: so what the
+// graphics card is given is how far through each of them you are, worked out here in full.
+//
+// The clouds are a flat layer CLOUD_HEIGHT up, in squares CLOUD_SIZE metres across, of four
+// sizes at once. The sky draws them, and the land under them is shaded by the first three, by
+// the same sums, so you're in the shade just when a cloud's before the sun.
+const WIND = { x: 0.92, z: 0.38 }; // which way it blows, everywhere: as the grass bows and smoke drifts
+const CLOUD_HEIGHT = 900, CLOUD_SIZE = CLOUD_HEIGHT / 1.3, CLOUD_SPEED = 6; // metres, and metres per second
+const CLOUD_OCTAVES = [{ size: 1, by: 0 }, { size: 2.1, by: 7 }, { size: 4.3, by: 3 }, { size: 9.1, by: 0 }], PUFFS = [0.5, 0.27, 0.15, 0.08];
+const CLOUD_SHADE = 0.7; // the most of the sun's light a cloud keeps off
+const MIST_PATCHES = [170, 53], MIST_SPEED = 0.6; // metres across, and metres per second
+const GUSTS = [[0.21, 0.09], [-0.05, 0.11]]; // as in createPlantMaterial, so that trees and grass bow together
+const airUniforms = {
+  uAirNoise: { value: noiseTexture },
+  uClouds: { value: CLOUD_OCTAVES.map(() => new THREE.Vector2()) },
+  uMistPatches: { value: MIST_PATCHES.map(() => new THREE.Vector2()) },
+  uGust: { value: new THREE.Vector2() },
+  uShade: { value: 0 },                   // how much of the sun a cloud keeps off the land
+  uSlant: { value: new THREE.Vector2() }, // how far along the light goes for each metre it falls
+  uMist: { value: new THREE.Vector3() },  // how thick it is, how far you are above its foot, and 1 for each metre up, both by MIST_DEPTH
+};
+export function measureAir(x: number, y: number, z: number, time: number) {
+  const { uClouds, uMistPatches, uGust, uMist } = airUniforms, by = time * CLOUD_SPEED, creep = time * MIST_SPEED;
+  CLOUD_OCTAVES.forEach((o, i) => uClouds.value[i].set(
+    ((x - WIND.x * by) / CLOUD_SIZE * o.size + o.by) % NOISE_SIZE, ((z - WIND.z * by) / CLOUD_SIZE * o.size + o.by) % NOISE_SIZE));
+  MIST_PATCHES.forEach((size, i) => uMistPatches.value[i].set(((x - WIND.x * creep) / size) % NOISE_SIZE, ((z - WIND.z * creep) / size) % NOISE_SIZE));
+  uGust.value.fromArray(GUSTS.map(([a, b]) => (a * x + b * z) % (2 * Math.PI)));
+  uMist.value.set(mist.amount * MIST_THICK, (y - mist.foot) / MIST_DEPTH, 1 / MIST_DEPTH);
+  return airUniforms;
+}
+// Mist lying in low ground of a morning (mist.ts), 0 to 1, and the height it lies from, in metres.
+// It thins to a third for each MIST_DEPTH up, so hills stand clear of it.
+export const mist = { amount: 0, foot: 0 };
+// How bright a rainbow is (rainbow.ts), 0 to 1, if the sun's out and low enough for one.
+export const rainbow = { amount: 0, double: false };
+// It rings the point across the sky from the sun: these are how far from there, in degrees, its
+// violet and red edges are, and those of the fainter one now and then seen outside it, whose colours
+// run the other way. Both are drawn rather wider than they are.
+const BOW = { violet: 39.8, red: 42.6 }, OUTER_BOW = { violet: 53.3, red: 50 }, BOW_BRIGHT = 0.3, OUTER_BRIGHT = 0.18; // the outer's as a share of the other's
+const MIST_DEPTH = 9, MIST_THICK = 0.012; // metres; and how much of the view each metre of it hides, at its foot
+
+const AIR_NOISE_GLSL = /* glsl */`
+  uniform sampler2D uAirNoise; uniform vec2 uClouds[4];
+  float airNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return textureLod(uAirNoise, (i + f + 0.5) / ${NOISE_SIZE}.0, 0.0).r;
+  }
+  uniform float uCover;
+  // Where the clouds' edges are: puffs over this are cloud.
+  float cloudEdge() { return mix(0.72, 0.08, uCover); }`;
 
 const uniforms = {
   uTime:   { value: 0 },
@@ -152,6 +208,47 @@ export const roadMapUniforms = {
   uRoadMap: { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() as THREE.Texture },
   uRoadArea: { value: new THREE.Vector4(0, 0, 1, 1e9) },
 };
+// The soft shadows of trees, boulders, animals and people on the ground round
+// you (shade.ts draws the maps, one of what stays put and a smaller one of what
+// moves): red what keeps the sun off, green what lies close under something.
+// `at` is where you are in a map, from 0 to 1, and how much of it each metre is.
+class CastMap {
+  readonly map = { value: roadMapUniforms.uRoadMap.value }; // nothing, till there is one
+  readonly at = { value: new THREE.Vector3(0.5, 0.5, 0) };
+  private x = 0; private z = 0; private reach = Infinity; // metres
+  show(map: THREE.Texture, x: number, z: number, reach: number) { this.map.value = map; Object.assign(this, { x, z, reach }); }
+  // From where you are, in metres: worked out here in full, as the graphics card couldn't far out.
+  measure(x: number, z: number) {
+    const each = 0.5 / this.reach;
+    return this.at.value.set((x - this.x) * each + 0.5, (z - this.z) * each + 0.5, each);
+  }
+}
+export const castMaps = { still: new CastMap(), moving: new CastMap() };
+const castUniforms = {
+  uStillMap: castMaps.still.map, uStillAt: castMaps.still.at, uMovingMap: castMaps.moving.map, uMovingAt: castMaps.moving.at,
+  uCastBy: { value: new THREE.Vector2(0, 0) }, // how dark each is
+};
+const CAST = { sun: 0.82, sky: 0.45 }; // the most of each kept off
+const CAST_GLSL = /* glsl */`
+  uniform sampler2D uStillMap, uMovingMap; uniform vec3 uStillAt, uMovingAt; uniform vec2 uCastBy;
+  // How much of the sun's light, and of the sky's, is kept off a spot measured from you.
+  vec2 castOn(vec2 from) {
+    vec2 a = from * uStillAt.z + uStillAt.xy, b = from * uMovingAt.z + uMovingAt.xy;
+    return uCastBy * max(texture2D(uStillMap, a).rg * (1.0 - smoothstep(0.75, 1.0, 2.0 * length(a - 0.5))),
+      texture2D(uMovingMap, b).rg * (1.0 - smoothstep(0.75, 1.0, 2.0 * length(b - 0.5))));
+  }`;
+// Lets those shadows fall on a material that's been through addHorizonFog: looked up at each corner, for small things, or at every pixel.
+function takeCast(shader: { uniforms: object; vertexShader: string; fragmentShader: string }, corners = false) {
+  Object.assign(shader.uniforms, castUniforms);
+  if (corners) shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\nvarying vec2 vCast; ${CAST_GLSL}`)
+    .replace('vSunlit = 1.0;', 'vSunlit = 1.0;\nvCast = castOn(vHaze.xz);');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${corners ? 'varying vec2 vCast;' : CAST_GLSL}`)
+    .replace('#include <lights_lambert_fragment>', `#include <lights_lambert_fragment>\nvec2 keptOff = ${corners ? 'vCast' : 'castOn(vHaze.xz)'};`)
+    .replace('directLight.color *= vSunlit;', 'directLight.color *= vSunlit * (1.0 - keptOff.x);')
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 1.0 - keptOff.y;');
+}
 // Snow lying in winter (snowfall.ts): 1 when it is, 0 when not. The ground
 // takes it all over, but for steep rock and wherever its `snowless` attribute
 // says; a geometry without one takes it everywhere.
@@ -226,15 +323,37 @@ const SKY_GLSL = /* glsl */`
 // different colour from the (tone-mapped) sky. Fade to the sky's own colour at
 // the horizon that way first, so far hills go gold towards a low sun and
 // violet away from it.
+// Everything on the land goes through here, so this is also where mist hides
+// it, and where clouds shade it from the sun (but not from fires or your
+// lantern). Both change slowly enough over the land to be worked out only at
+// each corner of a shape: how sunlit it is, and how patchy the mist.
+const SUNLIT_CHUNK = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\ndirectLight.color *= vSunlit;');
 export function addHorizonFog(shader: { uniforms: object; vertexShader: string; fragmentShader: string }) {
-  Object.assign(shader.uniforms, uniforms);
+  Object.assign(shader.uniforms, uniforms, airUniforms);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vHaze;')
-    .replace('#include <fog_vertex>', '#include <fog_vertex>\nvHaze = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;');
+    .replace('#include <common>', `#include <common>
+      varying vec3 vHaze; varying float vSunlit, vMist; uniform vec2 uMistPatches[2], uSlant; uniform vec3 uMist; uniform float uShade;
+      ${AIR_NOISE_GLSL}`)
+    .replace('#include <fog_vertex>', `#include <fog_vertex>
+      vHaze = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;
+      vSunlit = 1.0;
+      if (uShade > 0.0) {
+        vec2 over = (vHaze.xz - uSlant * vHaze.y) / ${glsl(CLOUD_SIZE)} + uSlant * 1.3; // where the light here came through the clouds
+        float puff = 0.04 + ${CLOUD_OCTAVES.slice(0, 3).map((o, i) => `airNoise(over * ${glsl(o.size)} + uClouds[${i}]) * ${PUFFS[i]}`).join(' + ')};
+        vSunlit = 1.0 - uShade * smoothstep(cloudEdge(), cloudEdge() + 0.13, puff); // sharper than the cloud looks, or thin ones would hardly show
+      }
+      vMist = 1.0;
+      if (uMist.x > 0.0) vMist = 0.25 + 1.5 * smoothstep(0.2, 0.8, ${MIST_PATCHES.map((size, i) => `airNoise(vHaze.xz / ${glsl(size)} + uMistPatches[${i}]) * ${i ? 0.35 : 0.65}`).join(' + ')});`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${SKY_GLSL}`)
+    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze; varying float vSunlit, vMist; uniform vec3 uMist;\n${SKY_GLSL}`)
+    .replace('#include <lights_fragment_begin>', () => SUNLIT_CHUNK)
     .replace('#include <tonemapping_fragment>', `
       float fogAmount = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      if (uMist.x > 0.0) { // the mist between you and here, thinning with height all the way
+        float from = max(uMist.y, -0.5), to = max(uMist.y + vHaze.y * uMist.z, -0.5), rise = to - from;
+        float among = abs(rise) < 0.01 ? exp(-from) : (exp(-from) - exp(-to)) / rise;
+        fogAmount = 1.0 - (1.0 - fogAmount) * exp(-uMist.x * vMist * among * length(vHaze));
+      }
       gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(normalize(vHaze)), fogAmount);
       #include <tonemapping_fragment>`)
     .replace('#include <fog_fragment>', '');
@@ -242,6 +361,7 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
 
 // How much of the difference between a crown's lit and shaded sides is kept, 0 to 1.
 const CROWN_CONTRAST = 0.35;
+const LEAF_GLOW = 1.1; // how brightly a low sun shows through leaves, by what lands on them
 
 // skylight scales the light reaching shaded faces. Landmarks are drawn on both
 // sides and have a 'glow' attribute for parts that shine, mostly after dark.
@@ -251,16 +371,35 @@ const CROWN_CONTRAST = 0.35;
 // rounded uses the shape's own normals instead of each facet's (trees.ts).
 // snow is how snow settles on it in winter; without it, it never does.
 // leaves: whether trees in it turn and shed their leaves (always, if it takes snow).
-export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0, rounded = false, snow: SnowCap | null = null, leaves = !!snow && (isLandmark || lifted)): THREE.Material {
+// shaded: whether the shadows of trees and the like fall on it (shade.ts): only for
+// what lies flat on the ground, as anything taller would be darkened by its own.
+export function createModelMaterial(skylight = 1, isLandmark = false, lifted = false, thicken = 0, rounded = false, snow: SnowCap | null = null, leaves = !!snow && (isLandmark || lifted), shaded = false): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !rounded, side: isLandmark ? THREE.DoubleSide : THREE.FrontSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
+    if (shaded) takeCast(shader);
     if (lifted) {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float lift; attribute float bark;')
+        .replace('#include <common>', '#include <common>\nattribute float lift; attribute float bark; uniform float uTime, uWind; uniform vec2 uGust; varying float vLeaf;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 transformed.xz *= 1.0 + bark * lift * ${thicken.toFixed(3)};
-transformed.y += lift * step(0.0, position.y);`);
+transformed.y += lift * step(0.0, position.y);`)
+        // Bowing in the same gusts as the grass, more the higher up, while the foliage stirs. Where it
+        // stands is measured from you, and it's moved as you see it, so it's as fine far out as anywhere.
+        .replace('#include <project_vertex>', `#include <project_vertex>
+{
+  vec2 stands = (vec4((modelViewMatrix * (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0))).xyz, 0.0) * viewMatrix).xz;
+  float gust = 0.5 + 0.5 * sin(uTime * 1.6 - dot(stands, vec2(${GUSTS[0].join(', ')})) - uGust.x + 1.5 * sin(dot(stands, vec2(${GUSTS[1].join(', ')})) + uGust.y));
+  float high = max(transformed.y, 0.0) * 0.1, own = dot(instanceColor, vec3(37.0, 61.0, 17.0)); // tens of metres; and its own luck
+  float bow = high * high * (uWind * (0.35 + 0.65 * gust) * 0.7 + (0.04 + uWind * 0.1) * sin(uTime * 1.1 + own));
+  float stir = (1.0 - bark) * min(high, 1.0) * (0.02 + uWind * 0.09);
+  vec3 moved = vec3(${WIND.x}, 0.0, ${WIND.z}) * bow + stir * vec3(sin(uTime * 2.3 + position.y * 2.7 + own), 0.7 * sin(uTime * 2.9 + position.x * 1.9 + position.z * 2.3 + own), cos(uTime * 2.6 + position.x * 2.1 + own));
+  mvPosition.xyz += mat3(viewMatrix) * moved;
+  gl_Position = projectionMatrix * mvPosition;
+}
+vLeaf = (1.0 - bark)${leaves ? ' * (uLeaves > 1.5 ? 1.0 - turns : 1.0)' : ''}; // bare boughs aren't bark, but they aren't leaves either`);
+      shader.uniforms.uWind = plantUniforms.uWind;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLeaf;');
     }
     if (isLandmark) {
       shader.vertexShader = shader.vertexShader
@@ -314,7 +453,10 @@ vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in
 {
   float contrast = ${snow ? `mix(${CROWN_CONTRAST.toFixed(2)}, 1.0, snowed)` : CROWN_CONTRAST.toFixed(2)};
   vec3 leaf = BRDF_Lambert(diffuseColor.rgb);
-  reflectedLight.directDiffuse = mix(directionalLights[0].color * leaf * 0.4, reflectedLight.directDiffuse, contrast);
+  reflectedLight.directDiffuse = mix(directionalLights[0].color * vSunlit * leaf * 0.4, reflectedLight.directDiffuse, contrast);${lifted ? `
+  // Looking towards the sun, its light comes through the leaves, the more so the lower it is.
+  float through = pow(max(dot(normalize(vHaze), uSunTrue), 0.0), 4.0) * smoothstep(-0.02, 0.06, uSunTrue.y) * mix(1.0, 0.3, smoothstep(0.15, 0.6, uSunTrue.y));
+  reflectedLight.directDiffuse += directionalLights[0].color * vSunlit * leaf * vec3(1.15, 1.05, 0.6) * through * vLeaf * ${LEAF_GLOW}${snow ? ' * (1.0 - snowed)' : ''};` : ''}
   reflectedLight.indirectDiffuse = mix((hemisphereLights[0].skyColor + hemisphereLights[0].groundColor) * 0.5 * leaf, reflectedLight.indirectDiffuse, contrast);
 }
 #endif`);
@@ -322,7 +464,7 @@ vTree = vec2(step(0.5, season) * step(season, 3.5), normal.y); // as round as in
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
       `#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= ${snow ? `mix(${skylight.toFixed(2)}, 1.0, snowed)` : skylight.toFixed(2)};`);
   };
-  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}-${rounded}-${snow ? `${snow.from}-${snow.full}-${snow.most}` : ''}-${leaves}`;
+  mat.customProgramCacheKey = () => `model-${skylight}-${isLandmark}-${lifted}-${thicken}-${rounded}-${snow ? `${snow.from}-${snow.full}-${snow.most}` : ''}-${leaves}-${shaded}`;
   return mat;
 }
 
@@ -343,6 +485,7 @@ export function createPlantMaterial(): THREE.Material {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
+    takeCast(shader, true);
     Object.assign(shader.uniforms, plantUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -460,6 +603,7 @@ export function createGroundMaterial(): THREE.Material {
   mat.onBeforeCompile = shader => {
     addWorldVaryings(shader, TEXTURE_NOISE_GLSL, on);
     addHorizonFog(shader);
+    takeCast(shader);
     shader.uniforms.uNoise = { value: noiseTexture };
     Object.assign(shader.uniforms, roadMapUniforms, { uSnow: snowUniform, uLeaves: leavesUniform, uFrost: frostUniform });
     shader.vertexShader = shader.vertexShader
@@ -651,6 +795,8 @@ export class Environment {
   private fog  = new THREE.FogExp2(0, 0.001);
   private dome: THREE.Mesh;
   private tmp = new THREE.Color();
+  private bow = { value: 0 }; // how bright the rainbow is
+  private outerBow = { value: 0 }; // and the one outside it, as a share of that
 
   constructor(scene: THREE.Scene) {
     scene.fog = this.fog;
@@ -658,20 +804,25 @@ export class Environment {
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(1, 32, 24),
       new THREE.ShaderMaterial({
-        uniforms, side: THREE.BackSide, depthTest: false, depthWrite: false,
+        uniforms: { ...uniforms, ...airUniforms, uBow: this.bow, uOuterBow: this.outerBow }, side: THREE.BackSide, depthTest: false, depthWrite: false,
         vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: /* glsl */`
-          varying vec3 vDir; uniform vec3 uSunDir, uSunColor, uCloudLit, uCloudDark; uniform float uCover, uNight, uTime;
-          ${NOISE_GLSL}
-          ${SKY_GLSL}
+          varying vec3 vDir; uniform vec3 uSunDir, uSunColor, uCloudLit, uCloudDark; uniform float uNight, uBow, uOuterBow;
+          // A rainbow's colours, from 0 at its violet edge to 1 at its red one.
+          vec3 spectrum(float t) {
+            vec3 c = vec3(smoothstep(0.42, 0.72, t) + 0.45 * (1.0 - smoothstep(0.08, 0.3, t)), smoothstep(0.2, 0.45, t) * (1.0 - smoothstep(0.68, 0.92, t)), 1.0 - smoothstep(0.3, 0.52, t));
+            return c * vec3(1.35, 0.85, 1.0) * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.88, 1.0, t)); // red is the hardest to see against a blue sky
+          }
+          float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+          ${AIR_NOISE_GLSL}          ${SKY_GLSL}
           void main() {
             vec3 d = normalize(vDir);
             vec3 c = skyAt(d);
             float s = max(dot(d, uSunDir), 0.0), sun = max(dot(d, uSunTrue), 0.0), toward = sunward(d);
             // Clouds on a flat layer overhead, thinning towards the horizon.
-            vec2 p = d.xz / (max(d.y, 0.0) + 0.14) * 1.3 + uTime * vec2(0.008, 0.004);
-            float puff = vnoise(p) * 0.5 + vnoise(p * 2.1 + 7.0) * 0.27 + vnoise(p * 4.3 + 3.0) * 0.15 + vnoise(p * 9.1) * 0.08;
-            float edge = mix(0.72, 0.08, uCover);
+            vec2 p = d.xz / (max(d.y, 0.0) + 0.14) * 1.3;
+            float puff = ${CLOUD_OCTAVES.map((o, i) => `airNoise(p *${glsl(o.size)} + uClouds[${i}]) * ${PUFFS[i]}`).join(' + ')};
+            float edge = cloudEdge();
             float cloud = smoothstep(edge, edge + 0.28, puff) * smoothstep(0.0, 0.22, d.y);
             float open = (1.0 - cloud) * (1.0 - uCover * 0.6);
             // The sun's disc reddens as it nears the horizon; the moon's doesn't.
@@ -689,6 +840,15 @@ export class Environment {
             vec3 shade = mix(uCloudDark, uCloudLit, mix(0.4, 1.0, toward) * (1.0 - thick * 0.45));
             shade += uCloudLit * pow(sun, 8.0) * (1.0 - thick) * 0.8;
             c = mix(c, shade, cloud * 0.9);
+            if (uBow > 0.0) { // before the clouds, as the rain is, which darkens that side of the sky as it goes
+              float across = -dot(d, uSunTrue), off = degrees(acos(clamp(across, -1.0, 1.0)));
+              c *= 1.0 - uBow * 0.35 * smoothstep(0.0, 0.8, across);
+              // Thicker in some places than others, as the rain is.
+              float drops = uBow * (0.55 + 0.45 * smoothstep(0.3, 0.7, airNoise(p * 0.8 + uClouds[0])));
+              c += ${glsl(BOW_BRIGHT)} * drops * uSunColor * (spectrum((off - ${glsl(BOW.violet)}) / ${glsl(BOW.red - BOW.violet)})
+                + uOuterBow * spectrum((off - ${glsl(OUTER_BOW.violet)}) / ${glsl(OUTER_BOW.red - OUTER_BOW.violet)})
+                + 0.12 * (1.0 - smoothstep(${glsl(BOW.violet - 6)}, ${glsl(BOW.violet + 1)}, off))); // and paler inside it
+            }
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -734,7 +894,17 @@ export class Environment {
     dark.lerp(this.tmp.setRGB(grey * 0.72, grey * 0.76, grey * 0.8), overcast * 0.9).multiplyScalar(dim);
     uniforms.uHalo.value = haloFor(y) * (1 - sky.cover * 0.8);
     uniforms.uCover.value = sky.cover;
+    this.outerBow.value = rainbow.double ? OUTER_BRIGHT : 0;
+    // Gone once the sun's so high that all of it would be below the horizon.
+    this.bow.value = truly.y < 0.8 ? rainbow.amount * THREE.MathUtils.smoothstep(truly.y, 0, 0.08) * (1 - THREE.MathUtils.smoothstep(sky.cover, 0.35, 0.8)) : 0;
+    // Under a sky that's all cloud there are no shadows to pick out (and the sun's dimmer below),
+    // nor from a sun so low that it shines in beneath them.
+    airUniforms.uShade.value = CLOUD_SHADE * (1 - THREE.MathUtils.smoothstep(sky.cover, 0.35, 0.8)) * THREE.MathUtils.smoothstep(dir.y, 0.03, 0.25);
+    airUniforms.uSlant.value.set(dir.x, dir.z).divideScalar(Math.max(dir.y, 0) + 0.14); // the 0.14 is the sky's, for its horizon
     uniforms.uNight.value = toNight;
+    // Things' own shadows are gone by the time the sun gives way to the moon, which stands elsewhere in the sky.
+    const shines = isDay ? THREE.MathUtils.smoothstep(dir.y, 0.04, 0.2) : THREE.MathUtils.smoothstep(-altitude, 0, 0.2);
+    castUniforms.uCastBy.value.set(CAST.sun * shines, CAST.sky);
     this.daylight = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.5, 1, toDay), 0.3, toNight) * (1 - gloom * 0.5) + sky.flash * 0.4;
 
     uniforms.uSunColor.value.copy(this.sun.color).multiplyScalar(isDay ? 1 : 0.15);

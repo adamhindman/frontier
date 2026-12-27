@@ -9,6 +9,7 @@ import { type Terrain, type TerrainSample, METRES_PER_TILE } from './terrain';
 import { createModelMaterial } from './environment';
 import type { Broadleaf } from './foliage';
 import { SEASON, type Builder } from './modelBuilder';
+import type { Casters } from './shade';
 
 const CELL = 16;         // tiles
 const RADIUS = 7;        // cells in each direction
@@ -354,19 +355,48 @@ function lifted(shape: THREE.BufferGeometry, lifts: number[], broadleaved: boole
 
 interface Cell {
   near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[];
-  trunks: { x: number; y: number; r: number; species: SpeciesId }[]; // tiles, and radius in metres
+  trunks: Trunk[];
 }
+interface Trunk {
+  x: number; y: number; r: number; species: SpeciesId; // tiles, and radius in metres
+  size: number; lift: number; slope: { x: number; z: number }; // its size, its extra trunk in metres, and how far the ground rises for each metre
+}
+
+// Each species' crown, for its shadow (shade.ts): how high it begins and ends, in metres,
+// and how thick it is there. Conifers taper to a point.
+const CROWN: Record<SpeciesId, { from: number; r0: number; to: number; r1: number }> = {
+  pine: { from: 2.8, r0: 1.7, to: 8.8, r1: 0.25 }, spruce: { from: 2.2, r0: 1.35, to: 10, r1: 0.2 },
+  oak: { from: 4.6, r0: 2.9, to: 5.4, r1: 2.6 }, birch: { from: 4.8, r0: 1.4, to: 7.3, r1: 1.3 }, willow: { from: 3, r0: 2.7, to: 4.4, r1: 2.4 },
+};
+const LEAFY = 0.85, BOUGHS = 0.3; // how much of the sun a crown keeps off, in leaf and bare
 
 export class Trees {
   readonly group = new THREE.Group();
   private cells = new Map<string, Cell>();
   private material = createModelMaterial(1, false, true, THICKEN, true, { from: 0.25, full: 0.75, most: 0.9 });
   private bare = false;
+  /** Goes up whenever what stands about you changes. */
+  version = 0;
+
+  // The shadows of those within `reach` metres of (x, z), in metres.
+  cast(out: Casters, x: number, z: number, reach: number) {
+    const m = this.scale.x, cell = (v: number) => Math.floor(v / m / CELL);
+    for (let cy = cell(z - reach); cy <= cell(z + reach); cy++) for (let cx = cell(x - reach); cx <= cell(x + reach); cx++) {
+      for (const t of this.cells.get(`${cx},${cy}`)?.trunks ?? []) {
+        const tx = t.x * m, tz = t.y * m;
+        if (Math.hypot(tx - x, tz - z) > reach) continue;
+        const { from, r0, to, r1 } = CROWN[t.species], bare = this.bare && !!BARE[t.species], up = (y: number) => y * t.size + t.lift;
+        out.add({ x: tx, y: 0, z: tz, r: t.r }, { x: tx, y: up(bare ? to : from), z: tz, r: t.r * (bare ? 0.3 : 0.6) }, t.slope, 0.9);
+        out.add({ x: tx, y: up(from), z: tz, r: r0 * t.size }, { x: tx, y: up(to), z: tz, r: r1 * t.size }, t.slope, bare ? BOUGHS : LEAFY, 0.6 * t.size);
+      }
+    }
+  }
 
   // Whether the broadleaved trees are bare. Changes those already grown at once.
   setBare(bare: boolean) {
     if (bare === this.bare) return;
     this.bare = bare;
+    this.version++;
     for (const cell of this.cells.values()) for (const [meshes, far] of [[cell.near, false], [cell.far, true]] as const) for (const mesh of meshes) {
       const species = mesh.name as SpeciesId;
       if (!BARE[species]) continue;
@@ -408,6 +438,7 @@ export class Trees {
         cell.near.forEach(m => { m.visible = r <= NEAR_CELLS; });
         cell.far.forEach(m => { m.visible = r > NEAR_CELLS; });
         this.cells.set(key, cell);
+        this.version++;
         if (performance.now() > deadline) return;
       }
     }
@@ -472,6 +503,7 @@ export class Trees {
   clear() {
     for (const cell of this.cells.values()) this.remove(cell);
     this.cells.clear();
+    this.version++;
   }
 
   private remove(cell: Cell) {
@@ -498,8 +530,8 @@ export class Trees {
       const s = this.terrain.sample(wx, wy);
       if (s.wet > -0.2 || s.elev > 0.75) continue;
       // Nothing takes root on ground too steep to stand on.
-      const rise = Math.hypot(this.terrain.sample(wx + 0.3, wy).height - s.height, this.terrain.sample(wx, wy + 0.3).height - s.height);
-      if (rise > STEEPEST * 0.3 * METRES_PER_TILE) continue;
+      const riseX = this.terrain.sample(wx + 0.3, wy).height - s.height, riseY = this.terrain.sample(wx, wy + 0.3).height - s.height;
+      if (Math.hypot(riseX, riseY) > STEEPEST * 0.3 * METRES_PER_TILE) continue;
       // Each tree judges the ground with a little shift in moisture and
       // height, so woods thin out over a few hundred metres at their edge
       // rather than stopping at a line.
@@ -513,7 +545,7 @@ export class Trees {
       const crowding = (PER_TILE[this.terrain.biomeOf(s)] ?? 0) * density;
       const crowded = THREE.MathUtils.smoothstep(crowding, CROWDED.from, CROWDED.to);
       const { size, lift } = growth(species, young, grow, tall, crowded);
-      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN), species });
+      trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN), species, size, lift, slope: { x: riseX / (0.3 * METRES_PER_TILE), z: riseY / (0.3 * METRES_PER_TILE) } });
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d), lift,
         matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)

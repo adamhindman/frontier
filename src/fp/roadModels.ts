@@ -66,10 +66,10 @@ export class RoadModels {
   private pieces = new Map<string, Piece>();
   private looked: { x: number; y: number } | null = null;
   // Snow half covers them in winter, so you can still make out the way. In the desert there's none.
-  private stoneMaterial = createModelMaterial(2.2, false, false, 0, false, { from: 0.5, full: 0.95, most: 0.6 });
-  private bedMaterial = createModelMaterial(1, false, false, 0, false, { from: 0.4, full: 0.8, most: 0.6 });
-  private desertStone = createModelMaterial(2.2);
-  private desertBed = createModelMaterial(1);
+  private stoneMaterial = createModelMaterial(2.2, false, false, 0, false, { from: 0.5, full: 0.95, most: 0.6 }, false, true);
+  private bedMaterial = createModelMaterial(1, false, false, 0, false, { from: 0.4, full: 0.8, most: 0.6 }, false, true);
+  private desertStone = createModelMaterial(2.2, false, false, 0, false, null, false, true);
+  private desertBed = createModelMaterial(1, false, false, 0, false, null, false, true);
   private patches = createNoise2D(randomFrom('road-patches'));
   private map = Object.assign(document.createElement('canvas'), { width: MAP_PX, height: MAP_PX });
   private mapTexture = new THREE.CanvasTexture(this.map);

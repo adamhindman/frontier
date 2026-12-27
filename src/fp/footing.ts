@@ -10,6 +10,7 @@
 // distances are along the flat too, unless they say otherwise.
 
 import type { Ground } from './sound';
+import type { TerrainSample } from './terrain';
 
 const slope = (degrees: number) => Math.tan(degrees * Math.PI / 180);
 
@@ -17,6 +18,13 @@ const slope = (degrees: number) => Math.tan(degrees * Math.PI / 180);
 export const SAFE = { upright: slope(40), careful: slope(60) };
 const VERY_STEEP = slope(50); // from which it's harder to save yourself, and likelier than not to be bad
 export const CANOE_SAFE = slope(40); // the steepest you'll carry a canoe down
+// Whether it's too steep to carry one from here to a spot `metres` ahead. Water is as high as its
+// surface, where you'd launch, not its bed: rivers are deep right up to their banks.
+export function tooSteepForCanoe(here: Spot, ahead: Spot, metres: number): boolean {
+  const top = ahead.wet > 0 ? Math.max(ahead.height, ahead.waterLevel) : ahead.height;
+  return here.wet <= 0 && here.height - top > CANOE_SAFE * metres;
+}
+type Spot = Pick<TerrainSample, 'height' | 'waterLevel' | 'wet'>;
 export const CAREFUL_FROM = slope(27); // crouched on anything steeper, you pick your way with the stick
 const FAST = 1.4;          // walking speeds: coasting on faster than this is as risky as running
 const ACROSS = 0.35;      // share of a hillside's own steepness that tells on you, whichever way you cross it

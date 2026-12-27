@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Footing, harm, hindrance, OUT_COLD_FROM, surfaceOf, tumbleChance, type Going, type Mishap } from './footing';
+import { CANOE_SAFE, Footing, harm, hindrance, OUT_COLD_FROM, surfaceOf, tooSteepForCanoe, tumbleChance, type Going, type Mishap } from './footing';
+import { createTerrain } from './terrain';
 
 const STEP = 1 / 60, WALK = 6;
 const slope = (degrees: number) => Math.tan(degrees * Math.PI / 180);
@@ -24,6 +25,34 @@ function descend(degrees: number, how: Partial<Going> & { speed?: number; headin
   return { f, heard, went, x, slid };
 }
 const run = { running: true, speed: 10 }, creep = { careful: true, speed: 1.8 };
+
+describe('carrying a canoe', () => {
+  it('is stopped by a steep hillside, but not by deep water off a low bank', () => {
+    const bank = { height: 11, waterLevel: 10, wet: -0.3 };
+    expect(tooSteepForCanoe(bank, { height: 6, waterLevel: 10, wet: 0.7 }, 3)).toBe(false);
+    expect(tooSteepForCanoe(bank, { height: 6, waterLevel: 5, wet: -0.3 }, 3)).toBe(true);
+    expect(tooSteepForCanoe({ ...bank, height: 14 }, { height: 6, waterLevel: 10, wet: 0.7 }, 3)).toBe(true); // a high one
+  });
+
+  it('can be done into the water from nearly any real bank', () => {
+    const terrain = createTerrain('canoe'), PROBE = 0.5;
+    let banks = 0, stopped = 0, byItsBed = 0;
+    for (let x = 0; x < 1500; x += 7) for (let y = 0; y < 1500; y += 7) {
+      const here = terrain.sample(x, y);
+      if (here.wet > 0 || here.wet < -0.4 || here.elev < 0.42) continue;
+      for (let a = 0; a < 8; a++) {
+        const ahead = terrain.sample(x + Math.cos(a * Math.PI / 4) * PROBE, y + Math.sin(a * Math.PI / 4) * PROBE);
+        if (ahead.wet <= 0) continue;
+        banks++;
+        if (tooSteepForCanoe(here, ahead, PROBE * 6)) stopped++;
+        if (here.height - ahead.height > CANOE_SAFE * PROBE * 6) byItsBed++;
+      }
+    }
+    expect(banks).toBeGreaterThan(100);
+    expect(byItsBed).toBeGreaterThan(0); // as it was once judged
+    expect(stopped / banks).toBeLessThan(0.01);
+  });
+});
 
 describe('keeping your feet', () => {
   it('is certain below 40° even running, and 60° with care', () => {

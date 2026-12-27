@@ -82,6 +82,55 @@ function fittingsGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts.map(p => p.toNonIndexed()))!;
 }
 
+// Points over the outside of the hull, for finding how it lies.
+const BOTTOM = (() => {
+  const out: THREE.Vector3[] = [], STATIONS = 20, ACROSS = 6;
+  for (let i = 0; i <= STATIONS; i++) {
+    const { z, half, top, keel } = section(i / STATIONS);
+    for (let j = 0; j <= ACROSS; j++) {
+      const a = Math.PI * j / ACROSS;
+      out.push(new THREE.Vector3(-half * Math.cos(a), top - (top - keel) * Math.sin(a) ** 0.8, z));
+    }
+  }
+  return out;
+})();
+export const DRAUGHT = DEPTH - FREEBOARD; // how deep the keel lies in the water
+const STEEPEST = 1.2; // rise over run that it may be tilted to
+
+// The lowest point of a function that curves only upwards, between -STEEPEST and STEEPEST.
+function lowest(f: (v: number) => number): number {
+  let a = -STEEPEST, b = STEEPEST;
+  for (let i = 0; i < 18; i++) {
+    const third = (b - a) / 3;
+    if (f(a + third) < f(b - third)) b -= third; else a += third;
+  }
+  return (a + b) / 2;
+}
+
+export interface Lie { y: number; rotation: THREE.Euler; points: THREE.Vector3[] } // points: BOTTOM's, as it lies, from its middle on the flat
+
+// How a canoe with its middle at (x, z) metres comes to rest: tipped along and
+// across to wherever its middle is lowest without any of the hull being under
+// `support`, the height that holds it up at each spot (Canoes.update).
+export function lieOf(support: (x: number, z: number) => number, x: number, z: number, heading: number): Lie {
+  const cos = Math.cos(heading), sin = Math.sin(heading);
+  const under = BOTTOM.map(p => support(x + p.x * cos + p.z * sin, z - p.x * sin + p.z * cos) - p.y);
+  // The slope under it from end to end and side to side. Its bottom is round, so it would
+  // lie as low rolled a little either way: of those, it lies as the ground does.
+  const over = (dx: number, dz: number) => (support(x + dx, z + dz) - support(x - dx, z - dz)) / (2 * Math.hypot(dx, dz));
+  const fore = over(sin * LENGTH * 0.4, cos * LENGTH * 0.4), side = over(cos * BEAM / 2, -sin * BEAM / 2);
+  const height = (along: number, across: number) => {
+    let most = -Infinity;
+    for (let i = 0; i < BOTTOM.length; i++) most = Math.max(most, under[i] - BOTTOM[i].z * along - BOTTOM[i].x * across);
+    return most + 0.05 * ((along - fore) ** 2 + (across - side) ** 2);
+  };
+  const along = lowest(a => height(a, lowest(c => height(a, c)))), across = lowest(c => height(along, c));
+  const pitch = -Math.atan(along), rotation = new THREE.Euler(pitch, heading, Math.atan(across * Math.cos(pitch)), 'YXZ');
+  // Turned, each point is over a slightly different spot than it was, so it's set down again there.
+  const points = BOTTOM.map(p => p.clone().applyEuler(rotation));
+  return { y: Math.max(...points.map(p => support(x + p.x, z + p.z) - p.y)), rotation, points };
+}
+
 const HULL = hullGeometry();
 const LID = lidGeometry();
 const FITTINGS = fittingsGeometry();
@@ -168,10 +217,11 @@ export class Canoes {
     return g;
   }
 
-  // canoes: those on land, in tiles. ground(x, y) gives the height in metres
-  // at a point in tiles. mode says where your own canoe is; eye is the
+  // canoes: those on land, in tiles. support(x, z) gives the height that holds
+  // one up at a spot, all in metres: the ground as drawn, or DRAUGHT under the
+  // surface of water. mode says where your own canoe is; eye is the
   // camera, for placing it; yaw the way it points; stroke where the paddle is.
-  update(canoes: Canoe[], metresPerTile: number, ground: (x: number, y: number) => number,
+  update(canoes: Canoe[], metresPerTile: number, support: (x: number, z: number) => number,
     mode: 'none' | 'paddling' | 'carrying', eye: THREE.Vector3, yaw: number, waterHeight: number,
     stroke: Stroke, dt: number, clock: number) {
     for (const [c, m] of this.models) {
@@ -188,15 +238,15 @@ export class Canoes {
         this.models.set(c, m);
         this.group.add(m);
       }
-      // Resting on its keel where the ground under it is highest, or up on
-      // the trestles while being built.
-      let rest = -Infinity;
-      for (let z = -LENGTH * 0.4; z <= LENGTH * 0.4; z += LENGTH * 0.1) {
-        const under = ground(c.x + Math.sin(c.heading) * z / metresPerTile, c.y + Math.cos(c.heading) * z / metresPerTile);
-        rest = Math.max(rest, under - section(uAt(z)).keel);
-      }
-      m.position.set(c.x * metresPerTile, rest + (c.built >= 1 ? 0.02 : 0.15), c.y * metresPerTile);
-      m.rotation.set(0, c.heading, 0);
+      // Lying as the ground does, or up on the trestles while being built.
+      // Worked out again only if it, or what's under it (as when ice comes or goes), has changed.
+      const x = c.x * metresPerTile, z = c.y * metresPerTile;
+      const key = [x, z, c.heading, ...[-0.5, 0, 0.5].map(d => support(x + Math.sin(c.heading) * d * LENGTH, z + Math.cos(c.heading) * d * LENGTH))].join();
+      if (m.userData.key === key) continue;
+      m.userData.key = key;
+      const lie = lieOf(support, x, z, c.heading);
+      m.position.set(x, lie.y + (c.built >= 1 ? 0.02 : 0.15), z);
+      m.rotation.copy(lie.rotation);
     }
 
     this.own.visible = mode !== 'none';

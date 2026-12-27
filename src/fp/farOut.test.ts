@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { Animals } from './animalModels';
 import { Birds } from './birdModels';
 import type { Flock } from './birds';
-import { Pattern } from './environment';
+import { Pattern, addHorizonFog, measureAir } from './environment';
 import { FallingLeaves } from './fallingLeaves';
 import type { Broadleaf } from './foliage';
 import { Footprints } from './footprints';
@@ -66,6 +66,30 @@ it("keeps the ground's and water's patterns in place as the spot they're measure
       expect(Math.abs(squares - Math.round(squares)) * repeats).toBeLessThan(1e-4);
     });
   }
+});
+
+it("keeps clouds' shadows, mist and gusts in place as you move, however far out", () => {
+  // Where a spot falls in each, as the graphics card works it out, seen from (x, z); and what each repeats by.
+  const seenFrom = (x: number, z: number) => {
+    const { uClouds, uMistPatches, uGust } = measureAir(x, 5, z, 1234.5), px = FAR.x - x, pz = FAR.z - z;
+    for (const v of [...uClouds.value, ...uMistPatches.value]) expect(Math.max(Math.abs(v.x), Math.abs(v.y))).toBeLessThan(256); // small enough to be fine
+    return [
+      ...[1, 2.1, 4.3, 9.1].flatMap((k, i) => [[px * 1.3 / 900 * k + uClouds.value[i].x, 256], [pz * 1.3 / 900 * k + uClouds.value[i].y, 256]]),
+      ...[170, 53].flatMap((size, i) => [[px / size + uMistPatches.value[i].x, 256], [pz / size + uMistPatches.value[i].y, 256]]),
+      [px * 0.21 + pz * 0.09 + uGust.value.x, 2 * Math.PI], [px * -0.05 + pz * 0.11 + uGust.value.y, 2 * Math.PI],
+    ];
+  };
+  const first = seenFrom(FAR.x, FAR.z);
+  for (const [dx, dz] of [[30, 0], [-200, 75], [900, -900]]) seenFrom(FAR.x + dx, FAR.z + dz).forEach(([v, repeats], i) => {
+    const turns = (v - first[i][0]) / repeats; // the same but for whole repeats
+    expect(Math.abs(turns - Math.round(turns)) * repeats).toBeLessThan(1e-4);
+  });
+});
+
+it('shades the land by a line of three.js that is still there', () => {
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <lights_fragment_begin>' };
+  addHorizonFog(shader);
+  expect(shader.fragmentShader).toContain('directLight.color *= vSunlit;');
 });
 
 it('places birds finely, however far out', () => {

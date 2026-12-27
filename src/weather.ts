@@ -231,6 +231,11 @@ export function createWeatherSystem(weatherSeed: number) {
     return events[0];
   }
 
+  // The weather there was before the present kind began, if there was any.
+  function getPrevious(daysTraveled: number): WeatherEvent | null {
+    return events[events.indexOf(getCurrentEvent(daysTraveled)) - 1] ?? null;
+  }
+
   function getForecast(daysTraveled: number, count: number): WeatherEvent[] {
     ensureCoverage(daysTraveled + count * (16 / 24) + 2);
     const result: WeatherEvent[] = [];
@@ -240,5 +245,5 @@ export function createWeatherSystem(weatherSeed: number) {
     return result;
   }
 
-  return { getCurrentEvent, getForecast };
+  return { getCurrentEvent, getPrevious, getForecast };
 }

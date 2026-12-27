@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { AnimalMesh } from './animalModels';
-import { coatFor, PART } from './animalShapes';
+import { coatFor, PART, type Rig } from './animalShapes';
 import { OUTINGS, hoursFor, isAbed, leapt, wakeful, type Hours } from './bedtime';
 import { POSE_SIZE, advance, motionAt, pose, type Motion } from './animalMotion';
 import { createGroundMaterial, createModelMaterial } from './environment';
@@ -34,10 +34,10 @@ const ROOFED = 1.5;  // metres above the ground that something keeps the snow of
 // For what stands outdoors, which snow lies on in winter, and for paving, which
 // is trodden half clear. People, animals and what they use take none.
 const outdoors = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.95 });
-const paved = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 });
+const paved = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 }, true, true);
 // Out in the world the turf is drawn over the land with a depth offset (turf()),
 // which from far off would hide the paving, so it's drawn with a stronger one.
-const pavedOver = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 });
+const pavedOver = createModelMaterial(2.2, true, false, 0, false, { from: 0.35, full: 0.7, most: 0.45 }, true, true);
 Object.assign(pavedOver, { polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 });
 
 // Someone who lives here. With a route, they walk round it, stopping for
@@ -349,6 +349,13 @@ export abstract class Village<N extends PeopleId = NationId> {
       b.tack.position.y += posed[12];
     }
     for (const s of this.schooling) this.drawRein(s);
+  }
+
+  // Calls back with everyone up and about, and every animal, for their shadows (shade.ts): a person's height as a
+  // share of full-grown and whether they're sitting, or an animal's joints, pose and size. All in the village's frame.
+  eachStanding(person: (x: number, z: number, height: number, sitting: boolean) => void, animal: (x: number, z: number, heading: number, rig: Rig, m: Motion, size: number) => void) {
+    for (const v of this.people) if (!v.abed && v.person.visible) person(v.person.position.x, v.person.position.z, v.person.who.height, v.person.act === 'sit' || v.person.act === 'hurt');
+    for (const { group, mesh, m } of this.beasts) if (group.visible) animal(group.position.x, group.position.z, group.rotation.y, mesh.rig, m, group.scale.x);
   }
 
   // ── Their night ─────────────────────────────────────────────────────────────

@@ -265,6 +265,12 @@ export class Expedition {
     return { sample, biome, tempF, weather, effects: getWeatherEffects(weather), byFire: this.isByFire(x, y) };
   }
 
+  // The weather before this, as it would have felt at the given temperature.
+  weatherBefore(tempF: number): WeatherEvent | null {
+    const before = this.weatherOverride ? null : this.weatherSystem.getPrevious(this.stats.daysTraveled);
+    return before && resolveWeatherForTemp(before, tempF);
+  }
+
   // The next change of weather, as it would feel at the given temperature.
   forecast(tempF: number): WeatherEvent {
     return resolveWeatherForTemp(this.weatherSystem.getForecast(this.stats.daysTraveled, 1)[0], tempF);

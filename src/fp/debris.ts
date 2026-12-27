@@ -11,6 +11,7 @@ import { createModelMaterial } from './environment';
 import { BERRIES_AT, type Leaves } from './foliage';
 import { randomFrom } from './landmarks';
 import { Builder } from './modelBuilder';
+import type { Casters, End } from './shade';
 import { snowless } from './snowfall';
 import { turn, type Block, type Solids } from './solids';
 import { drawnHeight, smoothstep, type Terrain, type TerrainSample } from './terrain';
@@ -239,7 +240,8 @@ export function debrisAt(terrain: Terrain, s: TerrainSample, x: number, y: numbe
   return out;
 }
 
-interface Cell { meshes: { mesh: THREE.InstancedMesh; far: boolean; tiles: string[] }[] } // tiles: the one each thing in the mesh lies in (for a sprig of berries, sprigAt)
+interface Shadow { a: End; b: End; slope: { x: number; z: number } } // shade.ts
+interface Cell { shadows: Shadow[]; meshes: { mesh: THREE.InstancedMesh; far: boolean; tiles: string[] }[] } // tiles: the one each thing in the mesh lies in (for a sprig of berries, sprigAt)
 const sprigAt = (tile: string, i: number | '') => `${BERRIES_AT}${tile}:${i}`;
 /** A patch of brown caps, or a sprig of berries on a bush: which it is of those in its mesh, and the tiles they grow in. */
 export interface Patch { mesh: THREE.InstancedMesh; tiles: string[]; index: number }
@@ -258,6 +260,14 @@ export class Debris {
   leaves: Leaves = 'green'; // how the bushes' are, as the trees'
   inFruit = false; // whether there are berries on the bushes
   isPicked: (patch: string) => boolean = () => false; // whether the brown caps in a tile, or a sprig of berries (sprigAt), have been picked, and not grown back
+
+  /** Goes up whenever what lies about you changes. */
+  version = 0;
+
+  // The shadows of what's big enough to have one, within `reach` metres of (x, z), in metres.
+  cast(out: Casters, x: number, z: number, reach: number) {
+    for (const { shadows } of this.cells.values()) for (const { a, b, slope } of shadows) if (Math.hypot(a.x - x, a.z - z) < reach) out.add(a, b, slope, 0.95);
+  }
 
   // isClear says whether a circle, in tiles, is free for something to lie in.
   constructor(
@@ -288,6 +298,7 @@ export class Debris {
       const cell = this.scatter(cx, cy, metresPerTile, verticalScale);
       for (const m of cell.meshes) m.mesh.visible = d < (m.far ? far : close);
       this.cells.set(`${cx},${cy}`, cell);
+      this.version++;
       if (performance.now() > deadline) return;
     }
   }
@@ -368,11 +379,12 @@ export class Debris {
     }
     this.solids.remove(`debris:${key}`);
     this.cells.delete(key);
+    this.version++;
   }
 
   private scatter(cx: number, cy: number, m: number, vs: number): Cell {
     const rand = randomFrom(`debris:${cx}:${cy}`), x0 = cx * CELL, y0 = cy * CELL;
-    const placed = new Map<string, { id: DebrisId; bare: boolean; matrices: THREE.Matrix4[]; tints: THREE.Color[]; tiles: string[] }>(), blocks: Block[] = [];
+    const placed = new Map<string, { id: DebrisId; bare: boolean; matrices: THREE.Matrix4[]; tints: THREE.Color[]; tiles: string[] }>(), blocks: Block[] = [], shadows: Shadow[] = [];
     const drawn = drawnHeight(this.terrain), height = (x: number, y: number) => drawn(x, y) * vs;
     const put = (id: DebrisId, bare: boolean, matrix: THREE.Matrix4, tint: THREE.Color, tile: string) => {
       const key = `${id}:${bare}`;
@@ -437,6 +449,12 @@ export class Debris {
         put(id, bare, new THREE.Matrix4().compose(new THREE.Vector3((px - x0) * m, height(px, py), (py - y0) * m), spin, one.size.clone().multiplyScalar(scale)), tint, tile);
       } else put(id, bare, matrix, tint, tile);
 
+      if (solid || id === 'bush') {
+        // As thick as it's deep, and as high as it stands; a log's from end to end.
+        const r = (solid ? solid.d / 2 : this.leaves === 'bare' ? 0.3 : 0.75) * scale, top = (solid?.top ?? 0.85) * scale, [ex, ez] = long ? turn(half - r, 0, rot) : solid ? turn((solid.w - solid.d) / 2 * scale, 0, rot) : [0, 0];
+        const end = (k: number): End => ({ x: x * m + ex * k, y: Math.max(0.05, top - r), z: y * m + ez * k, r });
+        shadows.push({ a: end(-1), b: end(1), slope: { x: dx, z: dy } });
+      }
       if (solid) {
         // Logs in three lengths, so that they follow a slope.
         const parts = long ? 3 : 1, w = solid.w * scale / parts;
@@ -448,6 +466,7 @@ export class Debris {
     }
     if (blocks.length) this.solids.add(`debris:${cx},${cy}`, (x0 + CELL / 2) * m, (y0 + CELL / 2) * m, blocks);
     return {
+      shadows,
       meshes: [...placed.values()].map(({ id, bare, matrices, tints, tiles }) => {
         const { shape, leafless } = kindOf(id);
         const mesh = new THREE.InstancedMesh(this.leaves === 'bare' && leafless || shape, bare ? this.desertMaterial : this.material, matrices.length);

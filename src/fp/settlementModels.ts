@@ -13,7 +13,9 @@ import { plumeGeometry } from './landmarkModels';
 import { RIVER, planLethmari } from './lethmariPlan';
 import { LethmariVillage } from './lethmariVillage';
 import type { Speaker } from './murmur';
+import type { PeopleId } from './peoples';
 import type { Settlements, Site } from './settlements';
+import { castAnimal, castPerson, type Casters } from './shade';
 import { turn, type Solids } from './solids';
 import { Village, type Clock, type Villager } from './village';
 import type { Ware } from './villageProps';
@@ -171,6 +173,11 @@ export class SettlementModels {
       }));
   }
 
+  // The shadows of people and animals in those within `reach` metres of (x, z).
+  cast(out: Casters, x: number, z: number, reach: number) {
+    for (const { site, village, frame } of this.shown.values()) if (Math.hypot(frame.x - x, frame.z - z) < site.reach * INSIDE + reach) castVillage(out, village, frame);
+  }
+
   // What's built, for finding the nearest.
   get built(): Site[] { return [...this.shown.values()].map(s => s.site); }
 
@@ -268,9 +275,16 @@ export function frameOf(site: Site, m: number): Frame {
 }
 
 // From a village's own frame to the world's, in metres.
-export function worldOf(frame: Frame, x: number, z: number) {
+export function worldOf(frame: Omit<Frame, 'y'>, x: number, z: number) {
   const [ox, oz] = turn(x, z, frame.rot);
   return [frame.x + ox, frame.z + oz] as const;
+}
+
+/** The shadows of everyone in a village, and its animals (shade.ts), from its own frame into the world's. */
+export function castVillage(out: Casters, village: Village<PeopleId>, frame: Omit<Frame, 'y'>) {
+  village.eachStanding(
+    (x, z, height, sitting) => castPerson(out, ...worldOf(frame, x, z), height, sitting),
+    (x, z, heading, rig, m, size) => castAnimal(out, ...worldOf(frame, x, z), heading + frame.rot, rig, m, false, size));
 }
 
 function dispose(village: Village) {

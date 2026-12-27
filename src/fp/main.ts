@@ -23,7 +23,9 @@
 // depth of winter). snow=1 starts with snow lying, whatever the season, till
 // you next rest; snow=0 without. leaves=turned, bare or green does the same
 // for the trees (by default bare with snow=1). frost=1 starts with that much
-// frost, which goes as the morning would take it (try hour=7).
+// frost, which goes as the morning would take it (try hour=7), and mist=1 the
+// same for mist in low ground. rainbow=1 has a rainbow whenever the sun is out
+// and low enough, opposite it, and rainbow=2 a double one (try hour=18&weather=clear, looking east).
 // A new game opens with the Commodore's briefing (briefing.ts). run, x, y,
 // near and fly go without it; brief has it all the same. near=camp starts you
 // outside his tent, and near=tent in it, both with your gear. near=citycamp
@@ -81,7 +83,10 @@ import { Trees, speciesAt, treeTuning, type SpeciesId } from './trees';
 import { Grass, coverAt, grassTuning } from './grass';
 import { CROUCH, coverFrom, pastTrunks, presence, type Presence } from './stealth';
 import { BERRIES_ON_SPRIG, CAPS_IN_PATCH, Debris, debrisAt, debrisTuning, isBerries, type FruitingBush, type Patch } from './debris';
-import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, leavesUniform, snowUniform } from './environment';
+import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, leavesUniform, lightFrom, mist, rainbow, snowUniform } from './environment';
+import { mistAt } from './mist';
+import { isDouble, rainbowAt } from './rainbow';
+import { Shade, castAnimal, type Casters } from './shade';
 import { CANOE_WORK_DAYS, Expedition, SECONDS_PER_DAY, type Campfire, type Canoe } from './expedition';
 import { biteRate, Cast, CAST_REACH, FISH_PACE, holdsFish, landingSpot, type Landed } from './fishing';
 import { FishingLine } from './fishingLine';
@@ -92,7 +97,7 @@ import { CampModel, SEAT_HEIGHT } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
-import { CANOE_SAFE, CAREFUL_FROM, CATCH_HOLD, Footing, harm, hindrance, INJURED, MENDS, OUT_COLD_FROM, SPLINT_IT, surfaceOf, TAKE_CARE, type Injury, type Mishap } from './footing';
+import { tooSteepForCanoe, CAREFUL_FROM, CATCH_HOLD, Footing, harm, hindrance, INJURED, MENDS, OUT_COLD_FROM, SPLINT_IT, surfaceOf, TAKE_CARE, type Injury, type Mishap } from './footing';
 import { markerOf } from './route';
 import { Climb } from './climb';
 import { createHud, type Label } from './hud';
@@ -122,7 +127,7 @@ import { LEARNED_FROM_EACH } from './tongues';
 import { NATIONS, NATION_IDS, isHead, type NationId } from './peoples';
 import { LandmarkModels } from './landmarkModels';
 import { Pins } from './pins';
-import { Canoes } from './canoes';
+import { Canoes, DRAUGHT } from './canoes';
 import { Gait, gaitTuning, exertion } from './gait';
 import { WalkingStick } from './walkingStick';
 import { Footprints } from './footprints';
@@ -165,6 +170,7 @@ const EYE_HEIGHT = 1.7;
 const FIRE_DISTANCE = 2.2;  // metres in front of you
 const BODY_RADIUS = 0.3;    // metres, for brushing past tree trunks
 const SNOW_SINK = 0.2;      // metres your feet sink into snow
+const CANOE_PROBE = 0.5; // tiles ahead that you look at how steep it is, carrying one
 const CANOE_DISTANCE = 1.6; // metres in front of you, to the middle of a canoe being built or set down, lying across your way
 const TRAP_DISTANCE = 1.7;  // and of a trap
 const RACK_DISTANCE = 1.9;  // and of a smoking rack
@@ -2110,6 +2116,8 @@ const SPRING = 'While you slept, spring came to the land, and the trees are gree
 // The frost on the ground now, and when it was last seen to: as if it had been there all morning, to begin with.
 frostUniform.value = num('frost', 0);
 let frostedAt = params.has('frost') ? expedition.stats.daysTraveled : -1;
+mist.amount = num('mist', 0); // and the same for mist
+let mistedAt = params.has('mist') ? expedition.stats.daysTraveled : -1;
 
 // Moves the camera between standing and lying, and shuts your eyes.
 function settle(dt: number) {
@@ -3547,7 +3555,7 @@ function move(dt: number) {
       if (running && rise < -0.2) rush = Math.min(1, rush + dt / 2.5);
       if (running) speed *= 1 + 0.4 * rush;
       else if (rise < 0 && isCareful()) speed *= 1.4;
-      if (expedition.hasCanoe && -rise > CANOE_SAFE && !underfoot.safe && expedition.ground(player.x, player.y).wet <= 0) {
+      if (expedition.hasCanoe && !underfoot.safe && tooSteepForCanoe(expedition.ground(player.x, player.y), expedition.ground(player.x + dx * CANOE_PROBE, player.y + dy * CANOE_PROBE), CANOE_PROBE * settings.metresPerTile / settings.verticalScale)) {
         speed = velocity.x = velocity.y = 0;
         if (clock - toldCanoe > 6) { toldCanoe = clock; hud.say('It’s too steep to carry the canoe down here. Go round, or zigzag.'); }
       }
@@ -3777,6 +3785,21 @@ const probe: Probe = !params.has('perf') ? NO_PROBE : new PerfProbe(renderer, ()
 
 settlementModels.probe = probe;
 
+// What has a soft shadow on the ground (shade.ts): what stays put, and what moves.
+const shade = new Shade();
+const castStill = (out: Casters, x: number, z: number, reach: number) => {
+  if (settings.trees) trees.cast(out, x, z, reach);
+  debris.cast(out, x, z, reach);
+};
+const castMoving = (out: Casters, x: number, z: number, reach: number) => {
+  if (settings.animals) for (const herd of [...herds.live.values(), inTraps]) {
+    for (const a of herd.animals) if (a.under < 0 && Math.hypot(a.x - x, a.z - z) < reach) castAnimal(out, a.x, a.z, a.heading, a.rig, a.m);
+    for (const a of herd.fallen) if (Math.hypot(a.x - x, a.z - z) < reach) castAnimal(out, a.x, a.z, a.heading, a.rig, a.m, true);
+  }
+  settlementModels.cast(out, x, z, reach);
+  camp?.cast(out, x, z, reach);
+};
+
 let last = performance.now(), clock = 0, surveyedAt = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);
@@ -3877,7 +3900,10 @@ function tick(now: number) {
     }
   }
   canoes.update(expedition.canoes, settings.metresPerTile,
-    (x, y) => expedition.ground(x, y).height * settings.verticalScale,
+    (x, z) => {
+      const m = settings.metresPerTile, s = terrain.sample(x / m, z / m), land = drawnAt(x, z);
+      return s.wet <= 0 ? land : Math.max(land, s.waterLevel * settings.verticalScale - (expedition.isIce(x / m, z / m) ? 0 : DRAUGHT));
+    },
     boat, camera.position, boat === 'paddling' ? paddler.heading : yaw, Canoes.waterline(here.waterLevel * settings.verticalScale, here.height * settings.verticalScale),
     paddler, dt, clock);
   probe.lap('player');
@@ -3917,8 +3943,15 @@ function tick(now: number) {
   smoke.update(dt, wind, env.daylight);
   probe.lap('weather');
   const { daysTraveled } = expedition.stats, feet = { x: player.x * settings.metresPerTile, z: player.y * settings.metresPerTile };
-  // Frost comes and goes over an hour or more of the day, whatever the weather does.
-  const frosty = isWarm(terrain, terrain.sample(player.x, player.y)) ? 0 : frostAt(daysTraveled, weather, tempF), slowly = Math.abs(daysTraveled - frostedAt) * 24;
+  // Frost comes and goes over an hour or more of the day, whatever the weather does, and so does mist.
+  const about = terrain.sample(player.x, player.y), drifts = Math.abs(daysTraveled - mistedAt) * 24;
+  mist.amount += THREE.MathUtils.clamp(mistAt(daysTraveled, weather, about.moist) - mist.amount, -drifts, drifts);
+  mist.foot = about.waterLevel * settings.verticalScale; // that of the rivers and lakes hereabouts, even up in the hills
+  mistedAt = daysTraveled;
+  const bow = num('rainbow', 0);
+  rainbow.amount = Math.max(Math.min(1, bow), rainbowAt(daysTraveled, weather, expedition.weatherBefore(tempF)));
+  rainbow.double = bow ? bow === 2 : isDouble(weather);
+  const frosty = isWarm(terrain, about) ? 0 : frostAt(daysTraveled, weather, tempF), slowly = Math.abs(daysTraveled - frostedAt) * 24;
   frostUniform.value += THREE.MathUtils.clamp(frosty - frostUniform.value, -slowly, slowly);
   frostedAt = daysTraveled;
   fallingLeaves.update(clock, feet.x, feet.z, settings.metresPerTile, wind, env.daylight, innerHeight * renderer.getPixelRatio() / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), grass.broadleaves, drawnAt);
@@ -3986,8 +4019,10 @@ function tick(now: number) {
   footprints.update(clock);
   pins.update(journey.places, pinFoot, camera.position, sightRange());
   probe.lap('camp & pins');
-  renderer.info.reset(); // it counts both passes
+  renderer.info.reset(); // it counts all the passes
   probe.gpuBegin();
+  shade.update(renderer, camera.position.x, camera.position.z, lightFrom(), `${settings.trees && trees.version},${debris.version}`, castStill, castMoving);
+  probe.lap('shadows');
   renderer.render(scene, camera);
   probe.lap('render');
   if (rifleView.group.visible || workView.group.visible) nearView.draw(renderer, scene, camera);
