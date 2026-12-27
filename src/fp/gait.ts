@@ -23,12 +23,19 @@ export interface Stride {
   running: boolean;
   tired: boolean;    // heavier, shorter steps
   burdened: boolean; // carrying something heavy, such as a canoe
+  limp?: number;     // 0 to 1: a bad ankle, which you're quickly off again
 }
+
+// A limp: how much of its time the bad foot's step loses to the other's, and
+// how far your head drops and tilts over it, in metres and radians.
+const LIMP = { hurry: 0.35, dip: 0.07, tilt: 0.022 };
 
 export class Gait {
   private steps = 0;  // steps taken, with the fraction of the current one
   private amount = 0; // 0 standing to 1 walking, more running
   private length = SHORTEST_STEP; // metres the current step covers
+  private limp = 0;
+  private get isBad() { return Math.floor(this.steps) % 2 === 0; } // whether you're on your bad foot, if you've one
 
   // Advance by `metres` walked over dt seconds. Returns how many feet landed.
   update(dt: number, metres: number, stride: Stride | null): number {
@@ -42,7 +49,8 @@ export class Gait {
     }
     this.amount += (target - this.amount) * (1 - Math.exp(-dt * SETTLE));
     const before = this.steps;
-    if (stride) this.steps += metres / this.length;
+    this.limp = stride?.limp ?? 0;
+    if (stride) this.steps += metres / this.length / (1 + (this.isBad ? -1 : 1) * LIMP.hurry * this.limp);
     else if (this.amount < 0.01) this.steps = Math.round(this.steps); // standing still, both feet down
     return Math.floor(this.steps) - Math.floor(before);
   }
@@ -53,10 +61,11 @@ export class Gait {
     const s = this.amount * gaitTuning.bob;
     const t = this.steps % 1;               // through the current step
     const side = Math.sin(Math.PI * this.steps); // left foot, right foot
+    const lame = this.isBad ? s * this.limp * Math.sin(Math.PI * t) : 0;
     return {
-      up: s * RISE * (Math.sin(Math.PI * t) - 0.64), // lowest as each foot lands; level on average
+      up: s * RISE * (Math.sin(Math.PI * t) - 0.64) - lame * LIMP.dip, // lowest as each foot lands; level on average
       right: s * SWAY * side,
-      roll: -s * ROLL * side,
+      roll: -s * ROLL * side - lame * LIMP.tilt,
       pitch: -s * NOD * Math.cos(Math.PI * t) ** 8,
     };
   }

@@ -16,6 +16,7 @@ export const ITEMS = {
   pelts: { name: 'Pelts', note: 'Skinned from what you’ve hunted, and rolled up. Sit down in camp to make something of them.' },
   grizzlyPelt: { name: 'Grizzly pelt', note: 'The whole hide of a grizzly, claws and all. Heavy, thick, and not easily come by.' },
   trap: { name: 'Rabbit trap', note: 'A noose of cord and a springy sapling. Set it near a warren, and come back in the morning.' },
+  splint: { name: 'Splint', note: 'Straight sticks bound tight in a strip of hide. It halves the trouble a bad ankle or wrist gives you.' },
   hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.', worn: true },
   boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.', worn: true },
   trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },

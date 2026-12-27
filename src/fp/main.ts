@@ -47,6 +47,8 @@
 // traps lays a rabbit trap in each state in front of you, and trap=3 gives you
 // that many to set. pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll and
 // coat. camp makes camp as you start.
+// slope=55 starts you at the brow of the nearest slope that steep or steeper,
+// facing down it (footing.ts). injury=ankle or wrist starts you with one.
 // hungry=30 starts you that many hours from your last full meal (see hunger.ts).
 // perf shows a frame profiler (perfProbe.ts): ` copies a report, Shift+` resets it.
 // It also shows the seed and where you are on the pause screen.
@@ -90,6 +92,7 @@ import { CampModel, SEAT_HEIGHT } from './campModel';
 import { findCampSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
+import { CANOE_SAFE, CAREFUL_FROM, CATCH_HOLD, Footing, harm, hindrance, INJURED, MENDS, OUT_COLD_FROM, SPLINT_IT, surfaceOf, TAKE_CARE, type Injury, type Mishap } from './footing';
 import { markerOf } from './route';
 import { Climb } from './climb';
 import { createHud, type Label } from './hud';
@@ -301,7 +304,7 @@ if (params.has('canoe')) expedition.stats.canoes = 1;
 // was one go on without it.
 const landing = !save || save.camp ? findLanding(land) : null;
 if (landing) campGround = new CampGround(land, landing);
-const placed = ['x', 'y', 'near', 'fly'].some(p => params.has(p)); // you've asked to start somewhere
+const placed = ['x', 'y', 'near', 'fly', 'slope'].some(p => params.has(p)); // you've asked to start somewhere
 let campStage: CampStage | undefined = !landing ? undefined
   : params.has('brief') ? 'briefing'
   : save?.camp && !(placed && save.camp === 'briefing') ? save.camp
@@ -638,6 +641,37 @@ if (params.get('near') === 'water') {
     }
   }
 }
+// Which way the ground falls here, and how steeply, over a stride or two either way.
+function hillside(x: number, y: number) {
+  const reach = 0.25, h = (a: number, b: number) => expedition.ground(a, b).height * settings.verticalScale;
+  const over = 2 * reach * settings.metresPerTile;
+  const east = (h(x - reach, y) - h(x + reach, y)) / over, south = (h(x, y - reach) - h(x, y + reach)) / over, steep = Math.hypot(east, south);
+  return { steep, downhill: steep > 1e-6 ? { x: east / steep, y: south / steep } : { x: 0, y: 0 } };
+}
+if (params.has('slope')) {
+  // The brow of the nearest slope that steep which goes down 20 m or more.
+  const wanted = Math.tan(THREE.MathUtils.degToRad(num('slope', 55))), from = { x: player.x, y: player.y }, dry = (x: number, y: number) => terrain.sample(x, y).wet <= 0;
+  // Up (-1) or down (1) the hill from a spot, to where it eases off.
+  const follow = (x: number, y: number, way: number) => {
+    for (let i = 0; i < 400; i++) {
+      const { steep, downhill } = hillside(x, y);
+      if (steep < 0.6 || !dry(x, y)) break;
+      x += downhill.x * way * 0.2; y += downhill.y * way * 0.2;
+    }
+    return { x, y, height: terrain.sample(x, y).height };
+  };
+  for (let r = 0, found = false; !found && r < 3000; r += 8) for (let a = 0; !found && a < Math.PI * 2; a += 8 / Math.max(8, r)) {
+    const x = from.x + Math.cos(a) * r, y = from.y + Math.sin(a) * r;
+    if (!dry(x, y) || hillside(x, y).steep < wanted) continue;
+    const brow = follow(x, y, -1), foot = follow(x, y, 1);
+    if (brow.height - foot.height < 20 || !dry(brow.x, brow.y)) continue;
+    found = true;
+    player.x = brow.x; player.y = brow.y;
+    if (!params.has('yaw')) yaw = Math.atan2(brow.x - x, brow.y - y);
+    if (!params.has('pitch')) pitch = -0.5;
+  }
+}
+if (/^(ankle|wrist)$/.test(params.get('injury') ?? '')) expedition.injury = { kind: params.get('injury') as Injury['kind'], left: MENDS, splinted: false };
 let toStand = /^(trader|chief|elder)(:|$)/.exec(params.get('near') ?? '')?.[1] as 'trader' | 'chief' | 'elder' | undefined;
 if (/^(village|homestead|trader|chief|elder)(:|$)/.test(params.get('near') ?? '')) {
   // The nearest village or homestead (of a nation, if named), `away` metres out from it the way its way in faces, facing it.
@@ -811,7 +845,7 @@ addEventListener('keyup', e => {
 addEventListener('blur', () => { if (!autorun) setPaused(true); });
 
 function act(code: string) {
-  if (swept || isListening() || isHeld()) return;
+  if (swept || isFalling() || isListening() || isHeld()) return;
   if (briefing) {
     if (code === 'Enter' && briefing.isTaking && weatherFx.sheltered) { takeAllGear(); return; } // in the tent
     if (!briefing.allows(code)) return;
@@ -871,7 +905,9 @@ const isOpen = (fx: number, fy: number) => expedition.ground(fx, fy).wet <= 0 &&
 function workCanoe(): string | null {
   const { fx, fy } = justAhead(CANOE_DISTANCE), option = expedition.canoeOption(player.x, player.y);
   if ((option === 'build' || option === 'set_down') && !isOpen(fx, fy)) return NO_ROOM;
-  return expedition.startCanoe(player.x, player.y, fx, fy, yaw + Math.PI / 2);
+  const refusal = expedition.startCanoe(player.x, player.y, fx, fy, yaw + Math.PI / 2);
+  if (!refusal) wince('wrist');
+  return refusal;
 }
 
 function workRack(): string | null {
@@ -881,6 +917,7 @@ function workRack(): string | null {
   if (refusal) return refusal;
   if (!begun && (!isOpen(fx, fy) || (settings.trees && trees.blocks(fx, fy, 1.1, m)) || near(expedition.fires, 2) || near(expedition.racks, 2.5))) return NO_ROOM;
   const said = expedition.startRack(x, y, fx, fy, yaw);
+  if (!said) wince('wrist');
   if (!said && !begun) debris.relay(fx, fy, 1.6 / m);
   return said;
 }
@@ -936,6 +973,7 @@ async function chooseBuild() {
     ],
   });
   const refusal = chosen === 'canoe' ? workCanoe() : chosen === 'rack' ? workRack() : chosen === 'trap' ? expedition.startTrap(player.x, player.y, inventory.count('trap')) : chosen === 'set' ? setTrap() : null;
+  if (chosen === 'trap' && !refusal) wince('wrist');
   if (refusal) hud.say(refusal);
   syncMouse();
 }
@@ -1042,7 +1080,7 @@ function handsFull(): string | null {
   if (player.fly) return 'Land first (F).';
   if (expedition.hasCanoe) return 'You need both hands for the canoe.';
   if (climb || (!onStone(player.x, player.y) && s.wet > 0 && (s.waterLevel - s.height) * settings.verticalScale > WADING)) return 'You can’t use the rifle in deep water.';
-  return expedition.action || isHelpless() || bed || seated ? 'Your hands are busy.' : null;
+  return expedition.action || isHelpless() || isFalling() || bed || seated ? 'Your hands are busy.' : null;
 }
 
 // Brings it out, or puts it away.
@@ -1463,7 +1501,7 @@ function keepToCity(dt: number) {
   const { muster } = journey;
   if (sentBack || !muster || muster === 'reported') return;
   if (Math.hypot(player.x - theCity.ground.x, player.y - theCity.ground.y) <= TETHER) { isTethered = true; return; }
-  if (!isTethered || !dt || dead || player.fly || isHelpless() || climb || bed || seated) return;
+  if (!isTethered || !dt || dead || player.fly || isHelpless() || isFalling() || climb || bed || seated) return;
   expedition.cancelAction();
   keys.clear();
   sentBack = new Blackout(muster === 'arrived' ? 'Reporting for duty, sir!' : 'My orders are to await the expedition’s arrival within the city.', overlay, goBack);
@@ -1598,7 +1636,7 @@ async function chooseWork() {
   const picked = await ask({
     title: 'What will you work on?', cancel: 'Get up',
     text: [pelts ? `You have ${plural(pelts, 'pelt')}.` : 'You have no pelts. Hunt, and harvest what you kill.'],
-    choices: PROJECT_IDS.map(id => {
+    choices: PROJECT_IDS.filter(id => id !== 'splint' || (expedition.injury && !expedition.injury.splinted) || workshop.progress(id).used).map(id => {
       const { hours: total, uses } = PROJECTS[id], { hours, used } = workshop.progress(id), have = inventory.count(id);
       return {
         id, ...ITEMS[id], count: have ? `You have ${have}` : '', share: hours / total, unavailable: workshop.isShort(id),
@@ -1626,7 +1664,11 @@ async function chooseWork() {
   syncMouse();
 }
 // Finished, or out of pelts: you choose again, and the list shows why.
-expedition.onWorkStopped = () => { persist(); if (seated) void chooseWork(); };
+expedition.onWorkStopped = () => { putOnSplint(); persist(); if (seated) void chooseWork(); };
+function putOnSplint() {
+  const { injury } = expedition;
+  if (injury && !injury.splinted && inventory.take('splint')) injury.splinted = true;
+}
 
 // Moves the camera between standing and the seat.
 function sit(dt: number) {
@@ -1655,7 +1697,7 @@ const cameFrom = new THREE.Vector3(); // from the bedside to where your eyes wer
 let bed: { eye: THREE.Vector3; yaw: number } | null = null; // where you lie, until you're up again
 const asleepEl = document.getElementById('asleep')!;
 const isResting = () => expedition.action?.id === 'rest';
-const isHelpless = () => isResting() || swept !== null || knocked !== null;
+const isHelpless = () => isResting() || swept !== null || knocked !== null || fell !== null;
 
 // Swept under by a river (undertow.ts): your eyes close, and you come round on
 // the bank downstream.
@@ -1701,8 +1743,176 @@ let knocked: {
 } | null = null;
 let hurt = 0; // 1 as you're struck, fading
 
+// Losing your footing on steep ground (footing.ts): you skid, slide and maybe
+// tumble. A bad tumble leaves you out cold where you stop, as a bear does, and
+// you come round with an ankle or wrist hurt. A huge one kills you.
+const footing = new Footing();
+const isFalling = () => footing.isOff;
+let fell: { t: number; out: boolean; dark: number; headlong: boolean; injury: Injury | null } | null = null; // knocked out by a tumble
+let underfoot = { surface: surfaceOf('grass', false), ground: 'grass' as Ground, safe: true, braced: false, at: -Infinity }; // looked at a few times a second
+let hill = { steep: 0, downhill: { x: 0, y: 0 } }; // the slope you're on
+let rush = 0;            // 0 to 1: how far running downhill has carried you away
+let sunk = 0, lurch = 0; // how far your fall shows in the view: how low you are, and a jolt, fading
+// Tumbling, you go head over heels down the slope, but twist and spin as you
+// go, differently after each time you hit it, and end up facing any way.
+let rolling = false, rolled = 0; // and how far head over heels, in radians
+const spun = new THREE.Quaternion(), UPRIGHT = new THREE.Quaternion(); // how you're turned from upright, till you're the right way up again
+const rollAbout = new THREE.Vector3(1, 0, 0); // level, and across the way you're falling
+const spin = { flat: 0, over: 0, toFlat: 0, toOver: 0 }; // radians a second, like a top and like a log, and what they're heading for
+const ROLL = { least: 4.5, most: 8, settling: 5, flat: [1.5, 4], over: [1, 3.5] }; // radians a second: head over heels, by how fast you're falling; coming to rest; and the other two
+function respin() {
+  const some = ([least, most]: number[]) => (least + (most - least) * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
+  spin.toFlat = some(ROLL.flat); spin.toOver = some(ROLL.over);
+}
+const facedownEl = document.getElementById('facedown')!;
+let nextScrape = 0;
+let toldCanoe = -Infinity, toldCare = false, winced = -Infinity;
+let hasGrabbed = false; // you've clicked to stop a tumble, so needn't be told that you can
+
+// Whether you're picking your way down with your stick: crouched on a steep slope, with a hand free.
+const isCareful = () => crouching && hill.steep > CAREFUL_FROM && rifle.raised === 0 && !(rifle.out && !rifle.isLoaded);
+
+// What's under you, and whether you could slip on it: not on stonework, a road, or where people live.
+function lookUnderfoot() {
+  const { x, y } = player;
+  if (clock - underfoot.at < 0.2 && clock >= underfoot.at) return;
+  if (hill.steep < 0.5 && !footing.isOff) { underfoot.safe = true; return; }
+  const ground = groundUnderfoot(), { weather } = expedition.conditions(x, y);
+  underfoot = {
+    ground, surface: surfaceOf(ground, /rain|storm/.test(weather.type)), at: clock,
+    safe: onStone(x, y) || roads.underfoot(x, y) > 0.5 || !!cityAt(x, y) || inCamp(x, y) || (settlements?.growth(x, y) ?? 1) < 0.5,
+    braced: settings.trees && trees.blocks(x, y, 1.2, settings.metresPerTile),
+  };
+}
+
+// What's just become of your footing, as you hear, see and feel it.
+function mishaps(all: Mishap[]) {
+  for (const what of all) {
+    if (what === 'pebbles') sound.pebbles(0.8);
+    if (what === 'scrape') { sound.scrape(underfoot.ground); sound.pebbles(); lurch = Math.max(lurch, 0.5); }
+    if (what === 'skid') {
+      expedition.cancelAction();
+      crouching = false;
+      sound.scrape(underfoot.ground, 0.8, 1.3); sound.pebbles(1.3);
+      lurch = 1;
+    }
+    if (what === 'slide') nextScrape = 0;
+    if (what === 'tumble') {
+      // The way you were going, or if something stopped you dead, down the hill.
+      const { x, y } = Math.hypot(footing.v.x, footing.v.y) > 1 ? footing.v : hill.downhill;
+      if (x || y) rollAbout.set(y, 0, -x).normalize();
+      rolling = true;
+      rolled = spin.flat = spin.over = 0;
+      spun.identity();
+      respin();
+      thump(1);
+      if (!hasGrabbed) hud.say(CATCH_HOLD);
+      hurt = Math.max(hurt, 0.4);
+    }
+    if (what === 'landed') landHard();
+  }
+}
+
+// You hit the ground, tumbling, and lose what you've rolled since the last time
+// is worth, so you can watch your health go as you roll.
+function thump(loud: number, landed = false) {
+  sound.tumbled(loud);
+  footing.paid += expedition.thump(footing.owed, landed);
+}
+
+function landHard() {
+  const { drop, blow, headlong, caught } = footing, lost = harm(drop, blow);
+  hurt = Math.max(hurt, Math.min(1, 0.3 + lost / 40));
+  thump(1.3, !caught);
+  rush = 0;
+  if (expedition.dead) return; // move() sees to it
+  // If you stopped yourself you keep your wits, though you may still be hurt.
+  if (lost >= OUT_COLD_FROM && caught) {
+    const injury = expedition.injure(headlong);
+    putOnSplint(); // if you've one by you
+    hud.say(INJURED[injury.kind]);
+    if (!injury.splinted) hud.say(SPLINT_IT);
+  } else if (lost >= OUT_COLD_FROM) { fell = { t: 0, out: false, dark: 0, headlong, injury: null }; return; }
+  sound.gasp();
+  if (!toldCare) hud.say(TAKE_CARE);
+  toldCare = true;
+}
+
+// Out cold: time passes, and you come round lying where you stopped.
+function comeRoundFallen() {
+  if (!fell) return;
+  const m = settings.metresPerTile;
+  fell.injury = expedition.knockOut(fell.headlong);
+  putOnSplint(); // if you've one by you
+  footing.reset();
+  velocity.x = velocity.y = sunk = 0;
+  rolling = false;
+  spun.identity();
+  pitch = 0;
+  bed = { eye: new THREE.Vector3(player.x * m, drawnAt(player.x * m, player.y * m) + LYING.eye, player.y * m), yaw };
+  repose.comeRound();
+  fell.out = true;
+  persist();
+}
+
+// You've tried something with what you've hurt: a gasp and a flinch, and at most once a day you're told why.
+function wince(kind: Injury['kind']) {
+  const { injury, stats: { daysTraveled } } = expedition;
+  if (!hindrance(injury, kind) || clock - winced < 12) return;
+  winced = clock;
+  sound.gasp();
+  lurch = Math.max(lurch, 0.5); hurt = Math.max(hurt, 0.3);
+  if (injury!.splinted || daysTraveled - (injury!.told ?? -Infinity) < 1) return;
+  injury!.told = daysTraveled;
+  hud.say(INJURED[kind]);
+}
+
+// How a fall looks and sounds: sitting low as you slide, and head over heels
+// as you tumble, dark whenever your face is to the ground.
+function stagger(dt: number) {
+  const { state } = footing, towards = (from: number, to: number, rate: number) => from + (to - from) * (1 - Math.exp(-dt * rate));
+  sunk = towards(sunk, state === 'slide' ? 0.95 : state === 'tumble' || state === 'down' || (fell && !fell.out) ? 1.2 : 0, state === 'sure' ? 4 : 7);
+  lurch *= Math.exp(-dt * 3);
+  const speed = Math.hypot(footing.v.x, footing.v.y);
+  const upright = new THREE.Vector3(hill.downhill.x * hill.steep, 1, hill.downhill.y * hill.steep).normalize(); // square to the slope
+  if (dt && state === 'slide' && (nextScrape -= dt) <= 0) {
+    sound.scrape(underfoot.ground, 0.45, 0.5 + Math.min(0.5, speed / 12));
+    nextScrape = 0.25;
+  }
+  camera.position.y -= sunk;
+  camera.rotation.x -= 0.07 * lurch;
+  camera.rotation.z += 0.05 * lurch;
+  if (state === 'tumble' && rolling) {
+    const before = rolled, over = Math.min(ROLL.most, ROLL.least + speed * 0.35);
+    rolled += over * dt;
+    // You hit the ground twice each time over, on your hands, then your back, and it sets you spinning some other way.
+    if (Math.floor((rolled + 1.5) / Math.PI) > Math.floor((before + 1.5) / Math.PI)) { thump(0.6 + Math.random() * 0.4); footing.hitGround(); respin(); }
+    spin.flat = towards(spin.flat, spin.toFlat, 5);
+    spin.over = towards(spin.over, spin.toOver, 5);
+    const going = new THREE.Vector3().crossVectors(rollAbout, upright).normalize();
+    const about = rollAbout.clone().multiplyScalar(over).addScaledVector(upright, spin.flat).addScaledVector(going, spin.over), rate = about.length();
+    spun.premultiply(new THREE.Quaternion().setFromAxisAngle(about.divideScalar(rate), rate * dt)).normalize();
+  } else if (rolling) {
+    // Come to rest, you right yourself, facing whichever way you ended up.
+    rolling = false;
+    const now = camera.quaternion.clone().premultiply(spun), look = new THREE.Vector3(0, 0, -1).applyQuaternion(now);
+    // Flat on your face or your back, that's the way the top of your head points, or your feet.
+    if (Math.abs(look.y) > 0.9) look.set(0, look.y > 0 ? -1 : 1, 0).applyQuaternion(now);
+    yaw = Math.atan2(-look.x, -look.z); pitch = 0;
+    camera.rotation.set(0, yaw, 0);
+    spun.copy(now).multiply(camera.quaternion.clone().invert());
+  } else spun.rotateTowards(UPRIGHT, ROLL.settling * dt);
+  let dark = 0;
+  if (rolling || spun.angleTo(UPRIGHT) > 0.001) {
+    camera.quaternion.premultiply(spun);
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    dark = THREE.MathUtils.smoothstep(-look.dot(upright), 0.35, 0.85);
+  }
+  facedownEl.style.opacity = String(dark);
+}
+
 herds.strike = (herd, a) => {
-  if (knocked || isHelpless() || sentBack || bed || seated || player.fly || paddler.afloat || climb) return false;
+  if (knocked || isHelpless() || isFalling() || sentBack || bed || seated || player.fly || paddler.afloat || climb) return false;
   const m = settings.metresPerTile, dx = player.x * m - a.x, dz = player.y * m - a.z, d = Math.hypot(dx, dz) || 1;
   expedition.cancelAction();
   crouching = false;
@@ -1779,7 +1989,7 @@ herds.fires = () => {
   return expedition.fires.filter(f => f.litDays !== null).map(f => ({ x: f.x * m, z: f.y * m }));
 };
 herds.bite = () => {
-  if (knocked || swept || sentBack || player.fly || paddler.afloat || climb) return false;
+  if (knocked || swept || fell || isFalling() || sentBack || player.fly || paddler.afloat || climb) return false;
   expedition.bitten();
   crouching = false;
   hurt = Math.max(hurt, 0.75);
@@ -1891,7 +2101,7 @@ function spoilMeat() {
 }
 const winterCame = (): [string, string[]] => {
   const lines = ['While you slept, winter laid a blanket of snow over the land.'];
-  const clothes = PROJECT_IDS.filter(id => !('inBed' in PROJECTS[id]) && inventory.has(id)).length;
+  const clothes = PROJECT_IDS.filter(id => 'warms' in PROJECTS[id] && !('inBed' in PROJECTS[id]) && inventory.has(id)).length;
   if (clothes < 2) lines.push(`The weather will be harsh. Make or trade for fur clothing${inventory.has('bedroll') ? '' : ' or a fur bedroll'}.`);
   return ['Winter', lines];
 };
@@ -1919,6 +2129,19 @@ function settle(dt: number) {
       const did = knocked.by.kind.bear ? 'bear mauled' : 'moose trampled';
       knocked = null;
       hud.say(`The ${did} you and left you lying. You come round some while later, badly hurt.`);
+    }
+  }
+  if (fell) {
+    fell.t += dt;
+    if (fell.out) fell.dark += dt;
+    else if (repose.lids === 1) comeRoundFallen();
+    if (fell.dark > OUT_COLD) {
+      const { injury } = fell;
+      fell = null;
+      hud.say(`You fell, and come round some while later.${injury ? ` ${INJURED[injury.kind]}` : ''}`);
+      if (injury && !injury.splinted) hud.say(SPLINT_IT);
+      if (!toldCare) hud.say(TAKE_CARE);
+      toldCare = true;
     }
   }
   // Asleep, you never see the leaves turn or fall, the snow settle or melt, or the lakes freeze or thaw.
@@ -1951,7 +2174,7 @@ function settle(dt: number) {
     overnight = wentBad = null;
   }
   // Knocked down, you see the animal over you a moment before your eyes close.
-  const closing = resting && !(knocked && !knocked.out && knocked.t < THROWN.seconds + LIE_THERE);
+  const closing = resting && !(knocked && !knocked.out && knocked.t < THROWN.seconds + LIE_THERE) && !(fell && fell.t < 0.8);
   repose.update(dt, closing, held('KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown') > 0);
   repose.drowse(dt, expedition.stats.energy, !resting && !swept && !dead && !player.fly && repose.lids === 0);
   asleepEl.hidden = repose.shown === 0;
@@ -2789,7 +3012,7 @@ let flight: NonNullable<Journey['nextWaypoint']> | null = null;
 let buttonHeld = false;
 
 function flyToWaypoint() {
-  if (flight || knocked || climb) return;
+  if (flight || knocked || fell || climb) return;
   noticeStops(performance.now()); // so that pressing again at once goes on to the next
   const next = journey.nextWaypoint;
   if (!next) { hud.say('You’ve read no directions beyond here to fly by.'); return; }
@@ -2988,9 +3211,23 @@ const aims = (e: PointerEvent) => e.button === 2 || (e.button === 0 && e.ctrlKey
 view.addEventListener('pointerdown', e => {
   capturing = wantsCapture() && (!isCaptured() || capturePending);
   if (capturing) { syncMouse(true); return; }
+  // Off your feet, a click does nothing but snatch at the ground.
+  if (isFalling() && !isPaused() && !isHelpless()) {
+    spent = true;
+    if (footing.state === 'tumble' && e.button === 0) {
+      footing.grab();
+      hasGrabbed = true;
+      sound.scrape(underfoot.ground, 0.15, 0.6);
+    }
+    return;
+  }
   // Right button (or two fingers on a trackpad, or Ctrl) aims; then a press fires.
   spent = !isPaused() && !isHelpless() && !isHeld() && !isSurveying() && rifle.out && (aims(e) || (isCaptured() && rifle.isAiming));
-  if (spent) { if (aims(e)) rifle.toggleAim(); else fireRifle(); return; }
+  if (spent) {
+    if (!aims(e)) fireRifle();
+    else { rifle.toggleAim(); if (rifle.isAiming) wince('wrist'); }
+    return;
+  }
   if (isCaptured()) return;
   view.setPointerCapture(e.pointerId);
   view.classList.add('dragging');
@@ -3238,7 +3475,7 @@ function stepAboard() {
 function move(dt: number) {
   if (flight && !buttonHeld && !held('KeyJ')) endFlight();
   // A key still held from before you lay down or went under doesn't move you.
-  const arriving = isArriving(), still = arriving || isHelpless() || isHeld() || climb !== null || seated !== null || isListening();
+  const arriving = isArriving(), still = arriving || isHelpless() || isFalling() || isHeld() || climb !== null || seated !== null || isListening();
   if (!climb && !held('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown', 'KeyA', 'KeyD')) justClimbed = false;
   const forward = still || justClimbed ? 0 : held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
   const strafe  = still || justClimbed ? 0 : held('KeyD') - held('KeyA');
@@ -3252,7 +3489,7 @@ function move(dt: number) {
     paddler.afloat = true;
     const busy = !!expedition.action;
     const turn = held('ArrowLeft', 'KeyA') - held('ArrowRight', 'KeyD');
-    const topSpeed = settings.walkSpeed * expedition.travel(player.x, player.y, 0, false).speed;
+    const topSpeed = settings.walkSpeed * expedition.travel(player.x, player.y, 0, false).speed * (1 - 0.45 * hindrance(expedition.injury, 'wrist'));
     // The current under the bow, middle and stern. It carries you on while you
     // survey; you just don't paddle.
     const m = settings.metresPerTile, hx = -Math.sin(paddler.heading), hy = -Math.cos(paddler.heading);
@@ -3284,6 +3521,9 @@ function move(dt: number) {
   }
   paddleEffort = paddling && paddler.stroking ? 1 : 0;
 
+  hill = paddling || player.fly ? { steep: 0, downhill: { x: 0, y: 0 } } : hillside(player.x, player.y);
+  lookUnderfoot();
+
   // Where you're trying to go, and how fast.
   const want = { x: 0, y: 0 };
   if (!paddling && (forward || strafe)) {
@@ -3302,14 +3542,37 @@ function move(dt: number) {
       const travel = expedition.travel(player.x, player.y, rise, wantsToRun);
       running = travel.running;
       speed *= travel.speed;
+      if (wantsToRun && !running) wince('ankle');
+      // Running down a slope, you go faster and faster; with care, creeping down it, a little quicker than you'd creep on the flat.
+      if (running && rise < -0.2) rush = Math.min(1, rush + dt / 2.5);
+      if (running) speed *= 1 + 0.4 * rush;
+      else if (rise < 0 && isCareful()) speed *= 1.4;
+      if (expedition.hasCanoe && -rise > CANOE_SAFE && !underfoot.safe && expedition.ground(player.x, player.y).wet <= 0) {
+        speed = velocity.x = velocity.y = 0;
+        if (clock - toldCanoe > 6) { toldCanoe = clock; hud.say('It’s too steep to carry the canoe down here. Go round, or zigzag.'); }
+      }
     }
     want.x = dx * speed; want.y = dy * speed;
   }
   if (arriving) Object.assign(want, walkIn(dt));
-  // You take a moment to get going and to stop.
-  const pickUp = player.fly ? 4 : (forward || strafe ? 6 : 9);
+  if (!running || rise > -0.2) rush = Math.max(0, rush - dt);
+  // You take a moment to get going and to stop: longer if you've been running downhill, unless you pull back.
+  const carriedOn = !player.fly && !underfoot.safe && Footing.grade(velocity, hill) > 0.35 && Math.hypot(velocity.x, velocity.y) > settings.walkSpeed * 1.1;
+  const pickUp = player.fly ? 4 : forward || strafe ? (carriedOn && forward >= 0 ? 3 : 6) : carriedOn ? 1.5 : 9;
   const ease = 1 - Math.exp(-dt * pickUp);
-  if (!paddling) {
+  if (player.fly || paddling || swept || knocked || climb || seated || bed || sentBack) footing.reset();
+  else {
+    mishaps(footing.update(dt, velocity, {
+      ...hill, height: expedition.ground(player.x, player.y).height * settings.verticalScale, surface: underfoot.surface, braced: underfoot.braced,
+      safe: underfoot.safe || expedition.hasCanoe || expedition.ground(player.x, player.y).wet > 0, wet: expedition.ground(player.x, player.y).wet > 0,
+      walk: settings.walkSpeed, running, careful: isCareful(),
+      unsteady: Math.min(1, (expedition.stats.energy < 25 ? 0.6 : 0) + hindrance(expedition.injury, 'ankle')),
+      digging: held('KeyS', 'ArrowDown') > 0,
+    }));
+  }
+  const falling = isFalling();
+  if (falling) { velocity.x = footing.v.x; velocity.y = footing.v.y; running = false; }
+  else if (!paddling) {
     velocity.x += (want.x - velocity.x) * ease;
     velocity.y += (want.y - velocity.y) * ease;
   }
@@ -3335,9 +3598,15 @@ function move(dt: number) {
     else { v.x = 0; v.y = 0; if (against) wedged += dt; }
   };
   if (!paddling) go(velocity); // the canoe has moved you already
+  if (falling) {
+    // Whatever's in the way of a slide or a tumble takes the speed off you, and may hurt.
+    const lost = Math.hypot(footing.v.x, footing.v.y) - Math.hypot(velocity.x, velocity.y);
+    footing.v.x = velocity.x; footing.v.y = velocity.y;
+    mishaps(footing.struck(lost, expedition.ground(player.x, player.y).height * settings.verticalScale));
+  }
   if (!paddling && !climb && !player.fly && (forward || strafe)) stepAboard();
   if (!paddling && !climb) climbOut(want);
-  const own = Math.hypot(player.x - from.x, player.y - from.y); // tiles, by your own effort or the canoe's way
+  const own = falling ? 0 : Math.hypot(player.x - from.x, player.y - from.y); // tiles, by your own effort or the canoe's way
   if (!paddling && !climb) mantle(dt, want, own);
 
   // Out of your depth, the current takes you with it. Not while you're busy.
@@ -3403,14 +3672,14 @@ function move(dt: number) {
   }
   runningNow = running && walked > 0.001;
   const footfalls = gait.update(dt, walked, paddling || player.fly ? null : {
-    running, tired: expedition.stats.energy < 25 || winded > 0.7, burdened: expedition.hasCanoe,
+    running, tired: expedition.stats.energy < 25 || winded > 0.7, burdened: expedition.hasCanoe, limp: hindrance(expedition.injury, 'ankle'),
   });
   if (footfalls) {
     const ground = groundUnderfoot();
     sound.footstep(ground, (running ? 1.4 : 1) * (expedition.hasCanoe ? 1.2 : 1) * (1 - (1 - CROUCH.tread) * low));
     leavePrint(ground);
   }
-  if (paddler.strokes !== strokesHeard) { strokesHeard = paddler.strokes; if (paddling) sound.stroke(); }
+  if (paddler.strokes !== strokesHeard) { strokesHeard = paddler.strokes; if (paddling) { sound.stroke(); wince('wrist'); } }
 
   const floor = floorHeight(player.x, player.y).eye;
   if (player.fly) {
@@ -3429,7 +3698,7 @@ function move(dt: number) {
     const tilesMoved = own; // being carried along doesn't tire you
     // No time passes while you're still lying down to sleep, or out cold: sweepUnder() sees to that.
     // Nor till you've been briefed and have your gear, so you've the whole day ahead of you.
-    expedition.update(briefing || sentBack || swept || knocked?.out || repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
+    expedition.update(briefing || sentBack || swept || knocked?.out || fell?.out || repose.isSettling(isResting()) ? 0 : dt, player.x, player.y, tilesMoved, rise, running).forEach(hud.say);
     const reached = journey.update(player.x, player.y);
     for (const { id, text } of reached.said) hud.say(withRenown(text, creditPlace(id)));
     if (reached.arrived) reachQuestPlace(reached.arrived);
@@ -3441,7 +3710,7 @@ function move(dt: number) {
 }
 
 function persist() {
-  if (dead || leaving || autorun) return;
+  if (dead || leaving || autorun || isFalling() || (fell && !fell.out)) return; // never mid-fall: the last save is from before it
   saveFirstPerson(seed, {
     x: player.x, y: player.y, startX: start.x, startY: start.y, tilesPerMile: TILES_PER_MILE, camp: campStage, yaw, milesCounted, expedition: expedition.toSave(),
     journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(), workshop: workshop.toSave(),
@@ -3554,7 +3823,7 @@ function tick(now: number) {
     currentUniform.set(walk * CURRENT.base, walk * CURRENT.perSlope * settings.verticalScale / settings.metresPerTile, walk * CURRENT.most, walk);
   }
 
-  if (crouching && (player.fly || swept || knocked || bed || seated || mustStand())) crouching = false;
+  if (crouching && (player.fly || swept || knocked || isFalling() || bed || seated || mustStand())) crouching = false;
   low += ((crouching ? 1 : 0) - low) * (1 - Math.exp(-dt * 8));
   if (Math.abs(low - (crouching ? 1 : 0)) < 0.001) low = crouching ? 1 : 0;
   camera.position.set(player.x * settings.metresPerTile, player.eye - CROUCH.drop * low, player.y * settings.metresPerTile);
@@ -3568,12 +3837,13 @@ function tick(now: number) {
   camera.position.y += step.up + rock * Math.sin(clock * 1.3) * 0.015;
   camera.rotation.set(pitch + step.pitch + rock * Math.sin(clock * 0.8) * 0.01, yaw, step.roll + rock * Math.sin(clock * 1.1) * 0.02);
   if (dt) {
-    const heard = rifle.update(dt, handsFull() !== null);
+    const heard = rifle.update(dt, handsFull() !== null, hindrance(expedition.injury, 'wrist'));
     if (heard) sound[heard]();
   }
   if (rifle.raised > 0) {
     const [left, up] = rifle.wander(clock, {
       winded, tired: expedition.stats.energy < 25, weak: weakness(expedition.stats.hunger), moving: Math.min(1, Math.hypot(velocity.x, velocity.y) / settings.walkSpeed), crouched: low,
+      hurt: hindrance(expedition.injury, 'wrist'),
     });
     camera.rotation.y += left;
     camera.rotation.x += up + rifle.kick * 0.03;
@@ -3581,7 +3851,8 @@ function tick(now: number) {
   sit(dt);
   settle(dt);
   tumble();
-  hurt *= Math.exp(-dt * 0.9);
+  stagger(dt);
+  hurt *=Math.exp(-dt * 0.9);
   hurtEl.style.opacity = String(Math.min(1, hurt * 1.3));
   if (climb) { camera.rotation.x -= climb.stoop * 0.35; camera.rotation.z += climb.stoop * 0.07; }
   {
@@ -3594,11 +3865,14 @@ function tick(now: number) {
   }
   {
     const feetY = player.eye - EYE_HEIGHT;
-    // No stick with your hands full, in camp or crouched.
-    const inHand = !(player.fly || isArriving() || isListening() || weatherFx.sheltered || bed || seated || swept || knocked || climb || boat !== 'none' || isSurveying()
-      || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) || low > 0.3);
+    // No stick with your hands full, in camp or crouched, unless you're picking your way down a slope.
+    const careful = isCareful(), facing = -Math.sin(yaw) * hill.downhill.x - Math.cos(yaw) * hill.downhill.y;
+    const inHand = !(player.fly || isFalling() || fell || isArriving() || isListening() || weatherFx.sheltered || bed || seated || swept || knocked || climb || boat !== 'none' || isSurveying()
+      || rifle.raised > 0 || (rifle.out && !rifle.isLoaded) || expedition.isInCamp(player.x, player.y) || (low > 0.3 && !careful));
     const feet = new THREE.Vector3(player.x * settings.metresPerTile, feetY, player.y * settings.metresPerTile);
-    if (stick.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, inHand)) {
+    if (stick.update(feet, camera.position.y - feetY, yaw, gait.stepsTaken, gait.stepLength, gait.strength, runningNow, dt, inHand, {
+      left: hindrance(expedition.injury, 'wrist') > 0, often: careful || hindrance(expedition.injury, 'ankle') > 0, downhill: careful ? Math.max(0, hill.steep * facing) : 0,
+    })) {
       sound.tap(groundUnderfoot());
     }
   }

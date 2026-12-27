@@ -66,6 +66,20 @@ describe('the rifle', () => {
     expect(rifle.isLoaded).toBe(true);
   });
 
+  it('can’t be held up for long with a bad wrist, and takes twice as long to load', () => {
+    const { rifle } = aimed(), hurt = (seconds: number) => { for (let t = 0; t < seconds; t += STEP) rifle.update(STEP, false, 1); };
+    hurt(2);
+    expect(rifle.isReady).toBe(true);
+    hurt(1.5);
+    expect(rifle.aimed).toBe(0);
+    rifle.toggleAim(); hurt(1.2);
+    expect(rifle.fire()).toBe(true);
+    hurt(rifleTuning.reload * 1.5);
+    expect(rifle.isLoaded).toBe(false);
+    hurt(rifleTuning.reload * 0.6);
+    expect(rifle.isLoaded).toBe(true);
+  });
+
   it('is put away after the last cartridge, and stays away without any', () => {
     const { rifle } = aimed(new Inventory({ rifle: 1, cartridges: 1 }));
     expect(rifle.fire()).toBe(true);

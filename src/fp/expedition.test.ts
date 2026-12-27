@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CRAFT_PACE, Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
 import { BERRIES_AT } from './foliage';
+import { Footing, harm } from './footing';
 import { insulation, Workshop } from './crafting';
 import { HARVEST } from './harvest';
 import { Inventory, type Item } from './inventory';
@@ -317,6 +318,56 @@ describe('Expedition', () => {
     expect(loaded.stats.energy).toBe(7);
     expect(loaded.fires).toHaveLength(1);
     expect(loaded.weatherSeed).toBe(e.weatherSeed);
+  });
+
+  describe('falling', () => {
+    // A tumble so many metres down, with a thump every two.
+    const tumble = (e: Expedition, drop: number) => {
+      const f = new Footing(), seen: number[] = [];
+      for (f.drop = 0; f.drop < drop; f.drop += 2) { f.paid += e.thump(f.owed, false); seen.push(e.stats.health); }
+      f.drop = drop;
+      f.paid += e.thump(f.owed, true);
+      return seen;
+    };
+
+    it('takes your health a little at each thump, and as much in all as falling so far costs', () => {
+      const e = create(), seen = tumble(e, 25);
+      seen.forEach((health, i) => expect(health).toBeLessThan(i ? seen[i - 1] : 100));
+      expect(e.stats.health).toBeCloseTo(100 - harm(25));
+    });
+
+    it('kills you if it’s far enough, but only once you’ve landed', () => {
+      const huge = create(), weak = create();
+      weak.stats.health = 30;
+      for (const [e, drop] of [[huge, 70], [weak, 25]] as const) {
+        expect(Math.min(...tumble(e, drop))).toBeGreaterThan(0);
+        expect(e.dead).toBe(true);
+      }
+    });
+
+    it('leaves you hurt when it knocks you out', () => {
+      const e = create();
+      expect(e.knockOut(true)).toMatchObject({ kind: 'wrist', splinted: false });
+      expect(e.hour).toBeCloseTo(11);
+      expect(create().knockOut(false).kind).toBe('ankle');
+    });
+
+    it('leaves an ankle you can’t run on, till it mends in two days, or is splinted', () => {
+      const e = create(), pace = (run: boolean) => e.travel(plains.x, plains.y, 0, run), sound = pace(false).speed, dash = pace(true).speed;
+      e.knockOut(false);
+      expect(pace(true).running).toBe(false);
+      expect(pace(false).speed).toBeLessThan(sound);
+      e.injury!.splinted = true;
+      expect(pace(true).running).toBe(true);
+      expect(pace(true).speed).toBeLessThan(dash);
+      const saved = new Expedition(terrain, JSON.parse(JSON.stringify(e.toSave())));
+      expect(saved.injury).toEqual(e.injury);
+      const wellKept = () => { Object.assign(e.stats, { health: 100, energy: 100, warmth: 100, hunger: 0 }); return false; };
+      run(e, plains, SECONDS_PER_DAY * 1.9, wellKept);
+      expect(e.injury).not.toBeNull();
+      run(e, plains, SECONDS_PER_DAY * 0.2, wellKept);
+      expect(e.injury).toBeNull();
+    });
   });
 
   describe('through the seasons', () => {

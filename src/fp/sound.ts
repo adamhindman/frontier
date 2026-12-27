@@ -740,6 +740,46 @@ export class Sound {
     this.burst(t + 0.55, 0.3, 'lowpass', 600, 0.6, { attack: 0.004, sweepTo: 120, buffer: this.brown });
   }
 
+  // Small stones knocked loose and rattling away down the slope below you.
+  pebbles(level = 1) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    let at = ctx.currentTime + 0.005;
+    for (let i = 0; i < 9; i++) {
+      const v = level * rand(0.05, 0.12) * (1 - i / 11);
+      this.burst(at, 0.018, 'bandpass', rand(1900, 3800), v * 1.6, { Q: 2.5, attack: 0.001, pan: rand(-0.4, 0.4) });
+      this.thud(at, rand(300, 480), 180, 0.03, v * 0.5);
+      at += rand(0.05, 0.16);
+    }
+  }
+
+  // Your boot, or all of you, sliding over the ground.
+  scrape(ground: Ground, length = 0.4, level = 1) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, soft = ground === 'snow' ? 1400 : ground === 'rock' || ground === 'stone' ? 2300 : ground === 'sand' ? 2800 : 1000;
+    this.burst(t, length, 'bandpass', soft * rand(0.85, 1.15), 0.3 * level, { Q: 0.7, attack: length * 0.2, sweepTo: soft * 0.6 });
+    this.burst(t, length * 0.8, 'lowpass', 420, 0.3 * level, { attack: length * 0.15, sweepTo: 160 });
+  }
+
+  // You hitting the ground as you tumble over it.
+  tumbled(level = 1) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.thud(t, 100 * rand(0.85, 1.15), 40, 0.22, 0.9 * level);
+    this.burst(t, 0.25, 'lowpass', 750, 0.7 * level, { attack: 0.003, sweepTo: 140, buffer: this.brown });
+  }
+
+  // A sharp breath in through the teeth, and out again: something hurts.
+  gasp() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.breathe(t, 0.28, 0.5, false);
+    this.breathe(t + 0.36, 0.5, 0.35, true);
+  }
+
   // A wolf's bite: the snap of its jaws, a tearing rasp, and a growl as it pulls away.
   bitten() {
     const ctx = this.ctx;

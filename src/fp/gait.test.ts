@@ -39,6 +39,20 @@ describe('Gait', () => {
     expect(Math.abs(o.up) + Math.abs(o.right)).toBeLessThan(0.002);
   });
 
+  it('limps: as many steps, but every other one short, with a dip', () => {
+    const g = new Gait(), sound = new Gait(), falls: number[] = [];
+    let low = 0, level = 0;
+    for (let i = 0; i < 600; i++) {
+      if (g.update(1 / 60, 0.1, { ...walk, limp: 1 })) falls.push(i);
+      sound.update(1 / 60, 0.1, walk);
+      low = Math.min(low, g.offsets.up); level = Math.min(level, sound.offsets.up);
+    }
+    const gaps = falls.slice(3).map((f, i) => f - falls[i + 2]);
+    expect(Math.max(...gaps) / Math.min(...gaps)).toBeGreaterThan(1.6);
+    expect(Math.abs(falls.length - 19)).toBeLessThanOrEqual(1);
+    expect(low).toBeLessThan(level - 0.01);
+  });
+
   it('can be turned off', () => {
     const g = new Gait();
     stroll(g, 1.5, 2.1);

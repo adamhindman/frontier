@@ -17,6 +17,7 @@ import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './co
 import { PROJECTS, type ProjectId, type Workshop } from './crafting';
 import { FISH_PACE, type Landed } from './fishing';
 import { BERRIES_AT, Foliage, type FoliageSave } from './foliage';
+import { hindrance, MENDS, MENDS_ABED, type Injury } from './footing';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
 import { FIRE_GUARDS, RACK_HOLDS, RACK_TIMBER, RACK_TREES, RACK_WORK_DAYS, raidChance, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
@@ -64,6 +65,9 @@ const OVER_BOOTS = 0.35; // metres of water that soaks you in winter; less only 
 // you come round badly hurt.
 export const MAULED = { health: { loss: 85, least: 10 }, warmth: { loss: 15, least: 50 }, hours: 1 };
 export const WOLF_BITE = 12; // health one wolf's bite takes
+// Knocked out by a tumble down a slope (footing.ts says what it takes off your health, which can kill you).
+const FALLEN = { warmth: { loss: 15, least: 50 }, hours: 1 };
+const LIMPING = { slower: 0.15, onSlopes: 0.2, run: 0.5 }; // shares of your pace a bad ankle takes, and of a run's extra pace it takes in a splint
 const SHELTER_HEAT = 40; // °F a roof and your hosts' bedding are worth, as well as their hearth, to a guest asleep in a village
 const lose = (value: number, { loss, least }: { loss: number; least: number }) => Math.max(Math.min(value, least), value - loss);
 
@@ -126,6 +130,7 @@ export interface ExpeditionSave {
   snow?: SnowSave;           // absent in saves from before snow lay in winter
   foliage?: FoliageSave;     // and from before the leaves turned
   picked?: Record<string, number>; // and from before you could pick mushrooms
+  injury?: Injury | null;    // and from before you could fall
 }
 
 interface Taken { raw: number[]; cooked: number }
@@ -147,6 +152,7 @@ export class Expedition {
   racks: Rack[];            // for smoking meat (smoking.ts)
   traps: Trap[];            // for rabbits (traps.ts), where you've set them
   landed: Landed[];         // fish lying on the bank where you caught them (fishing.ts)
+  injury: Injury | null;    // from a bad tumble (footing.ts), one at a time
   private trapWork: { built: number }; // the one you're making: there's nothing to see of it till it's in your pack
   private dawns: number;    // as of the last step (dawnsBy)
   private woke = -Infinity; // when you last finished a rest, in days
@@ -201,6 +207,7 @@ export class Expedition {
     this.racks = save?.racks ?? [];
     this.traps = save?.traps ?? [];
     this.landed = save?.landed ?? [];
+    this.injury = save?.injury ?? null;
     this.trapWork = { built: save?.trapWork ?? 0 };
     this.dawns = dawnsBy(this.stats.daysTraveled);
     this.picked = { ...save?.picked };
@@ -222,6 +229,7 @@ export class Expedition {
       traps: this.traps,
       trapWork: this.trapWork.built,
       landed: this.landed,
+      injury: this.injury,
       camp: this.camp?.made ? this.camp : null,
       snow: this.snow.toSave(),
       foliage: this.foliage.toSave(),
@@ -269,14 +277,17 @@ export class Expedition {
   // Speed multiplier for moving from (x, y); rise is the gradient ahead.
   travel(x: number, y: number, rise: number, wantsToRun: boolean) {
     const { sample, biome, effects } = this.conditions(x, y);
-    // Uphill is slow going. Gentle descents carry you along a little; steep
-    // ones you pick your way down. The slope of a river's bed doesn't matter.
+    // Uphill is slow going. Gentle descents carry you along a little. Steep
+    // ones slow you only somewhat: how fast you dare take them is up to you
+    // (footing.ts). The slope of a river's bed doesn't matter.
     const slopeMult = sample.wet > 0 ? 1 : rise >= 0
       ? Math.max(0.15, 1 - rise * 0.9)
-      : Math.max(0.3, 1 + 0.15 * Math.min(1, -rise / 0.25) - Math.max(0, -rise - 0.5) * 0.8);
+      : Math.max(0.6, 1 + 0.15 * Math.min(1, -rise / 0.25) - Math.max(0, -rise - 0.5) * 0.45);
     const t = getTravel(this.stats, biome, effects, { slopeMult });
-    const running = wantsToRun && this.stats.energy > 0 && !t.inWater;
-    let speed = t.speed * (running ? RUN_SPEED : 1);
+    const lame = t.usingCanoe ? 0 : hindrance(this.injury, 'ankle');
+    const running = wantsToRun && this.stats.energy > 0 && !t.inWater && lame < 1;
+    let speed = t.speed * (running ? 1 + (RUN_SPEED - 1) * (lame ? LIMPING.run : 1) : 1)
+      * (1 - lame * (LIMPING.slower + LIMPING.onSlopes * Math.min(1, Math.abs(sample.wet > 0 ? 0 : rise))));
     if (t.inWater && !t.usingCanoe) speed *= wadingPace(sample.waterLevel - sample.height) / BIOMES[biome].speedMultiplier;
     return { ...t, running, speed };
   }
@@ -490,8 +501,9 @@ export class Expedition {
     return patch.startsWith(BERRIES_AT) ? day >= today - dayOfYear(today) : today - day < REGROW_DAYS;
   }
 
-  // Time passing at the fires and smoking racks.
+  // Time passing at the fires and smoking racks, and for whatever you've hurt.
   private burn(days: number) {
+    this.mend(days);
     for (const r of this.racks) if (r.hung.length) r.days = Math.min(SMOKE_DAYS, r.days + days);
     for (const f of this.fires) {
       if (f.litDays === null) continue;
@@ -523,6 +535,37 @@ export class Expedition {
     stats.daysTraveled += days;
     stats.hunger += MAULED.hours;
     this.burn(days);
+  }
+
+  // You hit the ground as you tumble down a slope. It may kill you, but only
+  // once you've `landed`, never while you're still rolling, nor if you catch
+  // hold and stop yourself. Returns the health
+  // it took, which is less than `lost` if you hadn't that much to lose.
+  thump(lost: number, landed: boolean): number {
+    const { stats } = this, took = Math.min(lost, Math.max(0, stats.health - (landed ? 0 : 1)));
+    stats.health -= took;
+    return took;
+  }
+
+  // A bad tumble leaves you hurt: your wrist if you went headlong, or else your ankle.
+  injure(headlong: boolean): Injury {
+    return this.injury = { kind: headlong ? 'wrist' : 'ankle', left: MENDS, splinted: false };
+  }
+
+  // And out cold for a while, unless you stopped yourself.
+  knockOut(headlong: boolean): Injury {
+    this.cancelAction();
+    const { stats } = this, days = FALLEN.hours / 24;
+    for (const f of this.fires) this.clearStone(f);
+    stats.warmth = lose(stats.warmth, FALLEN.warmth);
+    stats.daysTraveled += days;
+    stats.hunger += FALLEN.hours;
+    this.burn(days);
+    return this.injure(headlong);
+  }
+
+  private mend(days: number) {
+    if (this.injury && (this.injury.left -= days) <= 0) this.injury = null;
   }
 
   // A wolf bit you. Unlike a bear's mauling, enough of these will kill you.
@@ -942,6 +985,7 @@ export class Expedition {
     const noise = this.stomach.update(stats.hunger, days, dt, stats.activeAction?.id === 'rest');
     if (noise) this.onStomach?.(noise);
     this.burn(days);
+    if (before?.id === 'rest' && (sheltered || this.isInCamp(x, y))) this.mend(days * (MENDS_ABED - 1));
     this.leaveToBears(days, x, y, before?.id === 'rest');
     if (before?.id === 'rest' && !stats.activeAction) this.woke = stats.daysTraveled;
     const eyesShut = before?.id === 'rest' ? before.progressDays > DOZED_OFF : stats.daysTraveled - this.woke < WAKING;

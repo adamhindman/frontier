@@ -5,8 +5,8 @@ import { Inventory, ITEMS } from './inventory';
 const withPelts = (n: number) => { const pack = new Inventory({}); pack.add('pelts', n); return { pack, shop: new Workshop(pack) }; };
 
 describe('projects', () => {
-  it('take at least a day’s work, hats least of all, and each is something you can have', () => {
-    for (const id of PROJECT_IDS) {
+  it('take at least a day’s work, hats least of all, but for a splint, and each is something you can have', () => {
+    for (const id of PROJECT_IDS) if (id !== 'splint') {
       expect(PROJECTS[id].hours).toBeGreaterThanOrEqual(8);
       expect(PROJECTS[id].hours).toBeGreaterThanOrEqual(PROJECTS.hat.hours);
       expect(ITEMS[id].name).toBeTruthy();

@@ -14,9 +14,11 @@ export interface Project {
   uses: { item: Item; count: number };    // used up evenly as you go, the first as you start
   warms?: number;                         // °F warmer it makes the air feel. Having one is enough: more are no help
   inBed?: boolean;                        // only while you sleep in it, in camp
+  forInjury?: boolean;                    // only while you're injured (footing.ts), and put on as soon as it's made
 }
 
 export const PROJECTS = {
+  splint:   { method: 'sewing', hours: 2,  uses: { item: 'pelts', count: 1 },  forInjury: true },
   hat:      { method: 'sewing', hours: 8,  uses: { item: 'pelts', count: 2 },  warms: 3 },
   boots:    { method: 'sewing', hours: 12, uses: { item: 'pelts', count: 3 },  warms: 4 },
   trousers: { method: 'sewing', hours: 16, uses: { item: 'pelts', count: 5 },  warms: 6 },
