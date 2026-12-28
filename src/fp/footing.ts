@@ -16,6 +16,10 @@ const slope = (degrees: number) => Math.tan(degrees * Math.PI / 180);
 
 // The steepest you can go straight down for ever: however you like, and slowly, crouched with the stick.
 export const SAFE = { upright: slope(40), careful: slope(60) };
+// The Balance Wheel (artifacts.ts), a flywheel at your belt that pushes back as you lean: how steep is safe
+// upright, how fast your footing goes over that, and the chance of a tumble, as shares of what they'd be. You
+// hear it work from `heard` up.
+export const BALANCED = { upright: slope(48), slips: 0.5, tumbles: 0.5, heard: slope(33) };
 const VERY_STEEP = slope(50); // from which it's harder to save yourself, and likelier than not to be bad
 export const CANOE_SAFE = slope(40); // the steepest you'll carry a canoe down
 // Whether it's too steep to carry one from here to a spot `metres` ahead. Water is as high as its
@@ -83,6 +87,7 @@ export interface Going {
   unsteady: number;  // 0 to 1: tired, or with a bad ankle
   braced: boolean;   // a tree in reach
   digging: boolean;  // pulling back
+  balanced?: boolean; // you've the Balance Wheel
 }
 
 // The chance that a slide on a slope this steep becomes a tumble, if you lost your feet at `speed` walking speeds.
@@ -96,6 +101,7 @@ export type Mishap = 'pebbles' | 'scrape' | 'skid' | 'saved' | 'slide' | 'tumble
 export class Footing {
   state: 'sure' | 'skid' | 'slide' | 'tumble' | 'down' = 'sure';
   slip = 0;                  // 0 sure-footed to 1 going
+  whir = 0;                  // how hard the Balance Wheel is working, 0 to 1, if you have it
   readonly v = { x: 0, y: 0 }; // m/s, once you've lost your feet
   t = 0;                     // seconds in this state
   drop = 0;                  // metres you've tumbled down
@@ -122,7 +128,7 @@ export class Footing {
   reset() {
     this.state = 'sure';
     this.caught = false;
-    this.slip =this.t = this.drop = this.blow = this.paid = this.dug = this.v.x = this.v.y = 0;
+    this.slip = this.whir = this.t = this.drop = this.blow = this.paid = this.dug = this.v.x = this.v.y = 0;
   }
 
   // Tumbling, you snatch at the ground: a click.
@@ -142,9 +148,10 @@ export class Footing {
 
   // velocity: how you're moving on your feet. Returns what has just happened.
   update(dt: number, velocity: { x: number; y: number }, g: Going): Mishap[] {
-    if (g.safe && !this.isOff) { this.slip = 0; return []; }
+    if (g.safe && !this.isOff) { this.slip = this.whir = 0; return []; }
     if (this.state === 'sure') return this.walk(dt, velocity, g);
     this.t += dt;
+    this.whir = g.balanced && (this.state === 'skid' || this.state === 'slide') ? 1 : 0;
     if (this.state === 'down') {
       if (this.t < GET_UP) return [];
       this.reset();
@@ -157,10 +164,13 @@ export class Footing {
     const speed = Math.hypot(velocity.x, velocity.y), along = Footing.grade(velocity, g);
     const grade = along < -0.2 ? 0 : Math.max(along, g.steep * ACROSS); // climbing, you've your hands to the slope
     const fast = g.running || speed > FAST * g.walk;
-    const over = speed > 0.3 ? grade - (g.careful && !fast ? SAFE.careful : SAFE.upright) : 0;
+    const over = speed > 0.3 ? grade - (g.careful && !fast ? SAFE.careful : g.balanced ? BALANCED.upright : SAFE.upright) : 0;
     const before = this.slip;
-    if (over > 0) this.slip += over * BUILD * (fast ? RASH : g.careful ? CARE : 1) * (g.braced ? BRACED : 1) * (1 + 0.5 * g.unsteady) / g.surface.hold * dt;
+    if (over > 0) this.slip += over * BUILD * (g.balanced ? BALANCED.slips : 1) * (fast ? RASH : g.careful ? CARE : 1) * (g.braced ? BRACED : 1) * (1 + 0.5 * g.unsteady) / g.surface.hold * dt;
     else this.slip = Math.max(0, this.slip - (speed > 0.3 ? RECOVER.moving : RECOVER.still) * dt);
+    // It turns over quietly as the ground steepens, and climbs as your footing goes.
+    const leaning = speed > 0.3 ? Math.max(0, Math.min(1, (grade - BALANCED.heard) / (BALANCED.upright - BALANCED.heard))) : 0;
+    this.whir = g.balanced ? Math.max(leaning * 0.25, this.slip && 0.25 + 0.75 * Math.min(1, this.slip)) : 0;
     if (this.slip >= 1) {
       this.go('skid');
       this.headlong = fast;
@@ -196,7 +206,7 @@ export class Footing {
     if (g.wet) return this.stop(false);
 
     const skidding = this.state === 'skid';
-    const going = this.luck < tumbleChance(g.steep, this.lostAt, g.digging);
+    const going = this.luck < tumbleChance(g.steep, this.lostAt, g.digging) * (g.balanced ? BALANCED.tumbles : 1);
     const keeps = Math.exp(-dt * (going ? CARRIED : skidding ? SKIDDING : SLIDING) * g.surface.drag * (g.digging ? DIG_IN : 1));
     v.x *= keeps; v.y *= keeps;
     if (skidding) {

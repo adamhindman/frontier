@@ -1,14 +1,18 @@
 // Handling the rifle: bringing it out, aiming down the barrel, firing, and the
-// long reload, when it drops out of sight and comes back loaded. No drawing or
-// hits here: rifleModel.ts draws it, and main.ts finds what the ball strikes.
+// long reload, when it drops out of sight and comes back loaded, and the path
+// the ball takes. No drawing or hits here: rifleModel.ts draws it, and main.ts
+// finds what the ball strikes.
 
 import type { Inventory } from './inventory';
+import type { Point } from './sight';
 import { CROUCH } from './stealth';
 
 export const rifleTuning = {
   reload: 6, // seconds from one shot until you could aim the next
   fov: 40,    // the view down the barrel, degrees
   sway: 1,    // how much the aim wanders
+  zero: 50,   // metres at which the ball strikes just where the sights point
+  drop: 1.25, // how far it falls, as a share of what a real one would
 };
 const RAISE = 0.35;  // seconds to bring it up, or lower it
 const AIM = 0.35;    // seconds from your side to your eye
@@ -20,6 +24,43 @@ const HURT = {
   load: 1,    // and to load
   sway: 3,    // and how much more the aim wanders, likewise
 };
+
+// The ball: metres a second as it leaves, and the metres over which the air
+// slows it to about a third of that. That's roughly how a real round ball
+// flies, so it falls away fast past a hundred metres.
+const BALL = { speed: 450, slowed: 250, gravity: 9.8 };
+const LEG = 10; // metres: its path is taken as straight for this far at a time
+
+// How many metres it has fallen by `far` metres from the muzzle.
+function fallen(far: number): number {
+  const seconds = BALL.slowed / BALL.speed * (Math.exp(far / BALL.slowed) - 1);
+  return rifleTuning.drop * BALL.gravity / 2 * seconds ** 2;
+}
+
+// A straight piece of the ball's path. dir is a unit vector, and start how far it had come before.
+export interface Leg { from: Point; dir: Point; start: number; length: number }
+
+// The path of a ball fired from your eye with the sights along dir (a unit
+// vector), out to `range` metres. The barrel points a hair above the sights, so
+// it flies slightly high up to the distance they're set for, and low past it.
+export function ballPath(from: Point, dir: Point, range: number): Leg[] {
+  const tilt = fallen(rifleTuning.zero) / rifleTuning.zero, level = Math.hypot(dir.x, dir.z);
+  // Square to the sights, upwards.
+  const up = level > 1e-6 ? { x: -dir.x * dir.y / level, y: level, z: -dir.z * dir.y / level } : { x: 0, y: 0, z: 0 };
+  const at = (d: number): Point => ({
+    x: from.x + (dir.x + up.x * tilt) * d, y: from.y + (dir.y + up.y * tilt) * d - fallen(d), z: from.z + (dir.z + up.z * tilt) * d,
+  });
+  const legs: Leg[] = [];
+  let a = at(0), start = 0;
+  for (let d = 0; d < range;) {
+    d = Math.min(range, d + LEG);
+    const b = at(d), x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, length = Math.hypot(x, y, z);
+    legs.push({ from: a, dir: { x: x / length, y: y / length, z: z / length }, start, length });
+    start += length;
+    a = b;
+  }
+  return legs;
+}
 
 // How steady you are, for how much the aim wanders.
 export interface Steadiness {

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Steak } from './cooking';
+import { outOfDoors } from './environment';
 import type { Ashes, Campfire } from './expedition';
 import { FLAT_STONE, placeNearest, SteakModel, STONE_BOX } from './steakModel';
 
@@ -112,14 +113,14 @@ const STEAK_CLICK = 0.17; // metres from the middle of a steak: past its edges, 
 export class CampfireSprites {
   readonly group = new THREE.Group();
   private cold = new Map<Ashes, THREE.Mesh>();
-  private coldMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  private coldMat = outOfDoors(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   private light = new THREE.PointLight('#ff8a3c', 0, 30, 1.6);
   private models = new Map<Campfire, THREE.Group>();
   private steaks = new Map<Steak, { fire: Campfire; model: SteakModel }>();
   private time = { value: 0 };
-  private logMat   = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private stoneMat = new THREE.MeshLambertMaterial({ color: '#7b7770', flatShading: true });
-  private emberMat = new THREE.MeshLambertMaterial({ color: '#3a2a22', emissive: '#7a2306' });
+  private logMat   = outOfDoors(new THREE.MeshLambertMaterial({ vertexColors: true }), 0.7);
+  private stoneMat = outOfDoors(new THREE.MeshLambertMaterial({ color: '#7b7770', flatShading: true }), 0.5);
+  private emberMat = outOfDoors(new THREE.MeshLambertMaterial({ color: '#3a2a22', emissive: '#7a2306' }), 1);
   private flameMat = new THREE.ShaderMaterial({
     uniforms: { uTime: this.time }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,

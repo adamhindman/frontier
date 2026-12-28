@@ -14,7 +14,7 @@ export interface FoliageSave { leaves: Leaves; stormed: boolean }
 const FALL = DAYS_PER_SEASON * 2, STORMS_FROM = 39, LATE_FALL = 40; // days into the year (a storm comes within a day or so, so the color lasts about ten)
 
 // Whether weather is wild enough to strip a tree.
-const strips = ({ type, intensity }: WeatherEvent) => type === 'thunderstorm' || type === 'blizzard' || (type === 'rain' && intensity >= 2);
+const strips = ({ type, intensity }: WeatherEvent) => type === 'thunderstorm' || type === 'blizzard' || (type === 'rain' && intensity >= 2) || (type === 'snow' && intensity === 3);
 
 export class Foliage {
   leaves: Leaves;

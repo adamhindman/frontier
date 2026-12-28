@@ -227,12 +227,13 @@ function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes
   const natural = (i: number) => {
     const found: NaturalStop[] = [];
     const keep = (stop: NaturalStop | null) => { if (stop && isClear(stop, 20) && !found.some(f => distance(f, stop) < 15)) found.push(stop); };
-    for (let k = 0; k < NATURAL_TRIES; k++) { const p = spotFor(i, 1); if (terrain.sample(p.x, p.y).wet <= 0) keep(peakNear(terrain, p.x, p.y, `${id}_peak${i}`)); }
+    const climbed = new Set<string>();
+    for (let k = 0; k < NATURAL_TRIES; k++) { const p = spotFor(i, 1); if (terrain.sample(p.x, p.y).wet <= 0) keep(peakNear(terrain, p.x, p.y, `${id}_peak${i}`, climbed)); }
     const { centre, reach } = groundFor(i);
     const tried: Spot[] = [];
     for (let a = -reach; a <= reach; a += LAKE_COMB) for (let b = -reach; b <= reach; b += LAKE_COMB) {
       const p = { x: centre.x + a, y: centre.y + b };
-      if (terrain.sample(p.x, p.y).wet <= 0 || tried.some(t => distance(t, p) < 40)) continue;
+      if (terrain.surelyDry(p.x, p.y) || terrain.sample(p.x, p.y).wet <= 0 || tried.some(t => distance(t, p) < 40)) continue;
       tried.push(p);
       keep(lakeAt(terrain, p.x, p.y, `${id}_lake${i}`));
     }

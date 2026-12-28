@@ -8,6 +8,8 @@ import { buildModel } from './landmarkShapes';
 import type { Model } from './modelBuilder';
 import { ROADSIDE, type RoadsideKind } from './roadside';
 import { ROADSIDE_HEIGHT, buildRoadside } from './roadsideShapes';
+import type { ShapeId } from './wonders';
+import { SHAPE_VARIANTS, SHAPE_WORDS, wonderModel } from './wonderShapes';
 
 const WIDTH = 460, HEIGHT = 380;
 const TITLES: Record<Reach, string> = { far: 'Far', mid: 'Middle distance', near: 'Near' };
@@ -90,6 +92,14 @@ const roadsideSection = heading(`Beside the roads, not in directions (${besides.
 for (const [kind, { variants }] of besides) for (const variant of variants) {
   const height = ROADSIDE_HEIGHT[`${kind}.${variant}`];
   picture(roadsideSection, ROADSIDE_WORDS[kind], [`${kind}.${variant}`, `${height} m`], { model: () => buildRoadside(kind, variant), height: Math.max(height, 2), isWet: false });
+}
+
+// What the rare sights are made of (wonders.ts). Meadows and groves are best seen in the game: near=meadow.
+const shapes = Object.entries(SHAPE_VARIANTS) as [ShapeId, number][];
+const wonderSection = heading(`Rare sights, not in directions (${shapes.reduce((n, [, v]) => n + v, 0)})`);
+for (const [shape, variants] of shapes) for (let v = 0; v < variants; v++) {
+  const { geometry, solid } = wonderModel(shape, v), height = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute).max.y;
+  picture(wonderSection, SHAPE_WORDS[shape], [`${shape}.${v}`, `${Math.round(height)} m`], { model: () => ({ geometry, solid, lights: [], plume: null }), height, isWet: shape === 'stack' });
 }
 
 const drawAll = () => pictures.forEach(p => draw(p, night.checked, p.canvas));

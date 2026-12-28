@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStats, MILES_PER_TILE } from '../playerStats';
 import { COMPASS, POINT_DEG, bearingOf } from '../ruins';
-import { Journey } from './journey';
+import { Journey, STRAYS } from './journey';
 import { KINDS, Landmarks, describe as describeLandmark, distance, kindOf, type Landmark } from './landmarks';
 import { firstSights, isHidden } from './route';
 import { createTerrain, findStart } from './terrain';
@@ -32,6 +32,18 @@ describe('directions', () => {
       expect([stages[0].from.x, stages[0].from.y]).toEqual([stops[i].tileX, stops[i].tileY]);
       expect([stages[stages.length - 1].to.x, stages[stages.length - 1].to.y]).toEqual([stops[i + 1].tileX, stops[i + 1].tileY]);
     }
+  });
+
+  // journey.routesNear goes by this to tell which routes matter to a spot.
+  it('use nothing far from the straight line of their leg', () => {
+    const tooFar = legs.filter(({ route, world: { journey }, name }) => {
+      const i = Number(name.slice(-1)), [a, b] = [journey.reserved[i], journey.reserved[i + 1]].map(t => ({ x: t.tileX, y: t.tileY })), long = distance(a, b);
+      return [...route.stops, ...route.landmarks].some(({ x, y }) => {
+        const k = Math.max(0, Math.min(1, ((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / long ** 2));
+        return distance({ x, y }, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }) > STRAYS / 2; // with room to spare
+      });
+    });
+    expect(tooFar.map(l => l.name)).toEqual([]);
   });
 
   it('are the same each time', () => {
@@ -167,9 +179,25 @@ describe('Landmarks', () => {
 
   it('stand all over, not just along the route, on land or in water as suits them', () => {
     const { landmarks, terrain } = worlds[0];
-    const far = landmarks.near(3000, -2000, 500);
-    expect(far.length).toBeGreaterThan(15);
+    const far = landmarks.near(3000, -2000, 1000);
+    expect(far.length).toBeGreaterThan(30);
     expect(far.filter(l => terrain.sample(l.x, l.y).wet > 0 !== !!kindOf(l.kind).water)).toEqual([]);
+  });
+
+  it('are few besides the stops, which are all there', () => {
+    let spots = 0, kept = 0;
+    for (const { landmarks, journey, placed } of worlds) {
+      spots += landmarks.spots(3000, -2000, 800).length;
+      kept += landmarks.near(3000, -2000, 800).length;
+      const there = (l: Landmark) => landmarks.near(l.x, l.y, 1).some(o => o.id === l.id);
+      const stops = placed.filter(l => !l.id.includes('decoy'));
+      expect(stops.filter(l => !there(l))).toEqual([]);
+      expect(journey.routes.flatMap(r => r!.stops).filter(s => !isNatural(s) && placed.some(l => l.id === s.id) && !there(s as Landmark))).toEqual([]);
+      const lookalikes = placed.filter(l => l.id.includes('decoy'));
+      expect(lookalikes.filter(there).length).toBeLessThan(lookalikes.length);
+    }
+    expect(kept / spots).toBeGreaterThan(0.2);
+    expect(kept / spots).toBeLessThan(0.4);
   });
 
   it('are the same whichever way you come across them', () => {

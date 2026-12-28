@@ -11,17 +11,19 @@ export interface SkyState {
   flash: number;      // lightning brightness
 }
 
-interface Look extends Omit<SkyState, 'flash'> { rain: number; snow: number }
+// drive: how hard the wind drives the snow, from 0, drifting down, to 1.
+interface Look extends Omit<SkyState, 'flash'> { rain: number; snow: number; drive: number }
 
 function lookOf({ type, intensity: i }: WeatherEvent): Look {
-  const dry = { rain: 0, snow: 0 };
+  const dry = { rain: 0, snow: 0, drive: 0 };
   switch (type) {
     case 'clear':        return { cover: 0.25, gloom: 0, visibility: 1, ...dry };
     case 'overcast':     return { cover: 0.85, gloom: 0.2, visibility: 0.85, ...dry };
     case 'fog':          return { cover: 0.8, gloom: 0.15, visibility: [0.1, 0.05, 0.025][i - 1], ...dry };
-    case 'rain':         return { cover: 0.95, gloom: 0.2 + i * 0.12, visibility: 0.75 - i * 0.15, rain: i / 3, snow: 0 };
-    case 'thunderstorm': return { cover: 1, gloom: 0.4 + i * 0.12, visibility: 0.7 - i * 0.15, rain: 0.4 + i * 0.2, snow: 0 };
-    case 'blizzard':     return { cover: 1, gloom: 0.1 + i * 0.08, visibility: [0.22, 0.1, 0.05][i - 1], rain: 0, snow: i / 3 };
+    case 'rain':         return { cover: 0.95, gloom: 0.2 + i * 0.12, visibility: 0.75 - i * 0.15, ...dry, rain: i / 3 };
+    case 'thunderstorm': return { cover: 1, gloom: 0.4 + i * 0.12, visibility: 0.7 - i * 0.15, ...dry, rain: 0.4 + i * 0.2 };
+    case 'snow':         return { cover: 0.95, gloom: 0.08 + i * 0.05, visibility: [0.6, 0.4, 0.22][i - 1], ...dry, snow: [0.12, 0.28, 0.5][i - 1] };
+    case 'blizzard':     return { cover: 1, gloom: 0.42, visibility: 0.03, rain: 0, snow: 1, drive: 1 };
   }
 }
 
@@ -40,7 +42,7 @@ interface PrecipitationOptions {
 class Precipitation {
   readonly object: THREE.LineSegments | THREE.Points;
   private count: number;
-  private velocity: THREE.Vector3;
+  readonly velocity: THREE.Vector3; // may be changed as it falls
   private perDrop: number; // vertices
   private offset = new THREE.Vector3();
   private uniforms;
@@ -105,16 +107,19 @@ class Precipitation {
   }
 }
 
+// How snow falls, in metres a second: in still air, and in a blizzard.
+const DRIFTING = new THREE.Vector3(0.5, -1.2, 0.2), DRIVEN = new THREE.Vector3(10, -2.8, 4);
+
 export class WeatherFx {
   readonly sky: SkyState = { cover: 0.25, gloom: 0, visibility: 1, flash: 0 };
   private rain = new Precipitation({
     count: 7000, velocity: new THREE.Vector3(2, -20, 1), streak: 0.035, colour: '#b4c4d4', opacity: 0.35,
   });
   private snow = new Precipitation({
-    count: 14000, velocity: new THREE.Vector3(5, -2.2, 2), flakeSize: 0.045, sway: 0.35, colour: '#ffffff', opacity: 0.9,
+    count: 20000, velocity: DRIFTING.clone(), flakeSize: 0.045, sway: 0.35, colour: '#ffffff', opacity: 0.9,
   });
   sheltered = false; // under a roof: none falls round you
-  private amounts = { rain: 0, snow: 0 };
+  private amounts = { rain: 0, snow: 0, drive: 0 };
   private lastCamera: THREE.Vector3 | null = null;
   private nextStrike = 6;
 
@@ -127,8 +132,8 @@ export class WeatherFx {
 
   private ease(look: Look, k: number) {
     for (const key of ['cover', 'gloom', 'visibility'] as const) this.sky[key] += (look[key] - this.sky[key]) * k;
-    this.amounts.rain += (look.rain - this.amounts.rain) * k;
-    this.amounts.snow += (look.snow - this.amounts.snow) * k;
+    for (const key of ['rain', 'snow', 'drive'] as const) this.amounts[key] += (look[key] - this.amounts[key]) * k;
+    this.snow.velocity.lerpVectors(DRIFTING, DRIVEN, this.amounts.drive);
   }
 
   update(dt: number, time: number, weather: WeatherEvent, camera: THREE.Vector3, light: number) {

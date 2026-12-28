@@ -1,7 +1,8 @@
 // What stays with you of the peoples as you move on, and is saved: how each
 // nation regards you, which follows you from village to village (reputation.ts
 // says what wins and loses it); how much of each nation's tongue you know;
-// the gifts and errands chiefs have had from you, by village; and the villages
+// the gifts and errands chiefs have had from you, by village; which villages'
+// traders have sold you an artifact, as each has only one; and the villages
 // you know of, for the map. Nothing else about a village is kept: you seldom
 // go back, and what's on a trader's blanket or who you've spoken to is
 // forgotten once it's out of sight. No DOM or Three.js.
@@ -23,6 +24,7 @@ export interface RelationsSave {
   errands: Errand[];
   gifts?: Record<string, number>;
   villages?: KnownVillage[];
+  soldArtifact?: string[];
 }
 
 export class Relations {
@@ -31,8 +33,11 @@ export class Relations {
   private readonly given: Record<string, number>;
   readonly errands: Errand[];
   readonly villages: KnownVillage[];
+  /** The villages whose trader has sold you an artifact (artifacts.ts), by id. */
+  readonly soldArtifact: Set<string>;
 
   constructor(save?: RelationsSave) {
+    this.soldArtifact = new Set(save?.soldArtifact ?? []);
     this.regards = { ...save?.regard };
     this.fluencies = { ...save?.fluency };
     this.given = { ...save?.gifts };
@@ -41,7 +46,7 @@ export class Relations {
   }
 
   toSave(): RelationsSave {
-    return { regard: { ...this.regards }, fluency: { ...this.fluencies }, errands: this.errands.map(e => ({ ...e })), gifts: { ...this.given }, villages: this.villages.map(v => ({ ...v })) };
+    return { regard: { ...this.regards }, fluency: { ...this.fluencies }, errands: this.errands.map(e => ({ ...e })), gifts: { ...this.given }, villages: this.villages.map(v => ({ ...v })), soldArtifact: [...this.soldArtifact] };
   }
 
   village(id: string): KnownVillage | undefined { return this.villages.find(v => v.id === id); }

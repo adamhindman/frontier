@@ -278,21 +278,48 @@ export class Scatter {
   }
 }
 
+// The share of landmarks that are there at all, of those the directions don't name:
+// the scattered ones, and the lookalikes near some stops (route.ts). The rest are
+// only left out of `near`, so thinning them moves no roads, stops or villages.
+const KEPT = 0.3;
+
 // Every feature there is: those the directions rely on, and the scattered ones
 // that can't be mistaken for them.
 export class Landmarks {
   private scatter: Scatter;
   private settled = new Map<string, Landmark | null>();
+  private kept = new Map<string, boolean>();
 
-  // placed are the features the directions rely on; avoid is ground to leave alone.
-  constructor(private terrain: Terrain, private seed: string, readonly placed: Landmark[], avoid: Tile[], private camp: Tile) {
+  // placed are the features the directions rely on, or gives them all, or at least any within
+  // r tiles of (x, y), if they aren't all known yet; avoid is ground to leave alone.
+  constructor(
+    private terrain: Terrain, private seed: string, private placed: Landmark[] | ((x: number, y: number, r: number) => readonly Landmark[]), avoid: Tile[], private camp: Tile,
+  ) {
     this.scatter = new Scatter(terrain, seed, avoid);
+  }
+
+  private placedNear(x: number, y: number, r: number): readonly Landmark[] {
+    return typeof this.placed === 'function' ? this.placed(x, y, r) : this.placed;
   }
 
   // Every feature within radius tiles. Always the same for a world.
   near(x: number, y: number, radius: number): Landmark[] {
+    return this.spots(x, y, radius).filter(l => this.isKept(l.id));
+  }
+
+  private isKept(id: string): boolean {
+    let kept = this.kept.get(id);
+    if (kept === undefined) {
+      const isStop = !id.includes('_decoy') && !GRIDS.some(g => id.startsWith(`${g.name}:`));
+      this.kept.set(id, kept = isStop || randomFrom(`${this.seed}:${id}:kept`)() < KEPT);
+    }
+    return kept;
+  }
+
+  // The same, with those left out: for what's laid out round them.
+  spots(x: number, y: number, radius: number): Landmark[] {
     const scattered = this.scatter.near(x, y, radius).map(l => this.settle(l)).filter(l => l !== null);
-    return [...this.placed.filter(l => distance(l, { x, y }) <= radius), ...scattered];
+    return [...this.placedNear(x, y, radius).filter(l => distance(l, { x, y }) <= radius), ...scattered];
   }
 
   // Whether trees should be kept off this spot.
@@ -306,9 +333,10 @@ export class Landmarks {
   private settle(l: Landmark): Landmark | null {
     let settled = this.settled.get(l.id);
     if (settled !== undefined) return settled;
+    const placed = this.placedNear(l.x, l.y, UNIQUE_RADIUS);
     const isFree = (kind: KindId, variant: string) =>
-      !this.placed.some(p => p.kind === kind && p.variant === variant && distance(l, p) < UNIQUE_RADIUS);
-    if (this.placed.some(p => distance(l, p) < 25)) settled = null;
+      !placed.some(p => p.kind === kind && p.variant === variant && distance(l, p) < UNIQUE_RADIUS);
+    if (placed.some(p => distance(l, p) < 25)) settled = null;
     else if (isFree(l.kind, l.variant)) settled = l;
     else {
       const rand = randomFrom(`${this.seed}:${l.id}:instead`), { kinds } = GRIDS.find(g => l.id.startsWith(`${g.name}:`))!;

@@ -758,6 +758,9 @@ function face(b: Builder, r: number) {
   box(0, -0.42, 0.74, 0.5, 0.1, 0.16, SOCKET);
   box(0, -0.54, 0.72, 0.42, 0.1, 0.18);
   b.drum(0, 0.6 * r, 0, 0.84 * r, 0.92 * r, 0.34 * r, STONE, 12);
+  // Solid stone at both ends: the neck where it broke off, a little uneven, and the crown.
+  b.loft([[0, 0, -1.1], [0.2, 0.24, -1.14], [0.45, 0.45, -1.05]].map(([w, d, y]) => oval(w * r, d * r, y * r)), PALE);
+  b.loft([[0.2, 0.2, 1], [0, 0, 1.01]].map(([w, d, y]) => oval(w * r, d * r, y * r)), PALE);
 }
 
 // Arches along x between piers, with the channel on top. Spans are [start, length].

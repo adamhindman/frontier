@@ -37,6 +37,12 @@ describe('how plainly you show', () => {
     expect(coverFrom({ grass: 4 })).toBe(0);
     expect(coverFrom({ reed: 1.4 })).toBe(1);
   });
+  it('half as plainly through the Hunter’s Veil, but only while you go slowly, and no more quietly', () => {
+    expect(you({ low: 1, veiled: true }).seen).toBeCloseTo(frozen.seen / 2);
+    expect(you({ speed: creep, low: 1, veiled: true }).seen).toBeCloseTo(creeping.seen / 2);
+    expect(you({ speed: creep, low: 1, veiled: true }).heard).toBe(creeping.heard);
+    expect(you({ speed: WALK, veiled: true }).seen).toBeCloseTo(walking.seen);
+  });
   it('trees hide you, above all one right beside you', () => {
     expect(pastTrunks([])).toBe(1);
     expect(pastTrunks([1])).toBeLessThan(pastTrunks([20]));

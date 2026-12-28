@@ -572,6 +572,20 @@ export class Herds {
     }
   }
 
+  // The Shrieking Coil, set off at (x, z) metres: everything within `radius` runs,
+  // whatever it was about, even a bear at its kill or in mid-charge, and what
+  // was hunting you or coming at you leaves you be for a while.
+  rout(x: number, z: number, radius: number) {
+    for (const herd of this.live.values()) {
+      if (!herd.animals.some(a => a.under < 0 && Math.hypot(a.x - x, a.z - z) < radius)) continue;
+      const { hunt, temper } = herd.kind;
+      if (herd.mode === 'maul') continue; // it has you down already
+      if (hunt) { this.scatter(herd, x, z, hunt.scared); continue; }
+      if (temper) { herd.meal = herd.scent = null; herd.fed = 0; herd.spent = Math.max(herd.spent, temper.spent); }
+      this.bolt(herd, x, z);
+    }
+  }
+
   // A pack hunting you loses `cost` of its nerve to something at (x, z): it
   // falls back, or with no nerve left scatters, and leaves you be.
   private unnerve(herd: Herd, cost: number, x: number, z: number) {

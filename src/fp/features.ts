@@ -47,9 +47,13 @@ function summit(terrain: Terrain, x: number, y: number): { x: number; y: number 
   return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
 }
 
-// A lone peak near (x, y), or null.
-export function peakNear(terrain: Terrain, x: number, y: number, id: string): NaturalStop | null {
-  const top = summit(terrain, x, y), s = terrain.sample(top.x, top.y);
+// A lone peak near (x, y), or null. Climbs that end on a summit already in `climbed`
+// give null too, so that looking from many spots judges each summit only once.
+export function peakNear(terrain: Terrain, x: number, y: number, id: string, climbed?: Set<string>): NaturalStop | null {
+  const top = summit(terrain, x, y), key = `${top.x},${top.y}`;
+  if (climbed?.has(key)) return null;
+  climbed?.add(key);
+  const s = terrain.sample(top.x, top.y);
   if (s.wet > -0.3) return null;
   const h = (p: { x: number; y: number }) => terrain.sample(p.x, p.y).height;
   if (ring(top.x, top.y, PEAK_RING, 16).some(p => h(p) > s.height - PEAK_RISE)) return null;
@@ -67,6 +71,7 @@ export function peakNear(terrain: Terrain, x: number, y: number, id: string): Na
 }
 
 function isLakeWater(terrain: Terrain, x: number, y: number): boolean {
+  if (terrain.surelyDry(x, y)) return false;
   const s = terrain.sample(x, y);
   if (s.wet <= 0 || s.waterLevel < 1) return false; // dry, or the sea
   const f = terrain.flow(x, y);

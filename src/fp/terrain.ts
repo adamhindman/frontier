@@ -123,9 +123,8 @@ function heightToElevation(h: number): number {
 
 const continental = (wx: number, wy: number, noise: NoiseFunction2D) => (noise(wx / 900, wy / 900) * 0.55 + 1) / 2;
 
-function valleyFloor(wx: number, wy: number, noise: NoiseFunction2D): number {
-  return Math.max(FLOOR_MIN, SEA_ELEV + (continental(wx, wy, noise) - SEA_ELEV) * riverTuning.floorRise);
-}
+// The valley floor, by the continental swell there.
+const floorOf = (swell: number) => Math.max(FLOOR_MIN, SEA_ELEV + (swell - SEA_ELEV) * riverTuning.floorRise);
 
 export function createTerrain(seed: string) {
   const { elevation, moisture, river } = createNoiseGenerators(seed);
@@ -135,9 +134,13 @@ export function createTerrain(seed: string) {
     // country a little elevation is a lot of height, so they would make cliffs
     // of every ripple: the land's shape comes from the broad octaves, and the
     // ripples are added back as a few metres.
-    const ripples = elevation(wx / 25, wy / 25) * 0.04;
-    const hills = elevation(wx / 80, wy / 80) * 0.06;
-    const land  = sampleElevation(wx, wy, elevation) - ripples;
+    // Each octave is looked up once and the sums done here just as sampleElevation
+    // and valleyFloor do them, to the last bit: most of loading is spent in here.
+    const swell = elevation(wx / 900, wy / 900) * 0.55, region = elevation(wx / 300, wy / 300) * 0.25;
+    const local = elevation(wx / 80, wy / 80), fine = elevation(wx / 25, wy / 25);
+    const ripples = fine * 0.04;
+    const hills = local * 0.06;
+    const land  = (swell + region + local * 0.12 + fine * 0.08 + 1) / 2 - ripples;
     const broad = land - hills; // only the continental and regional octaves
     const moist = sampleMoisture(wx, wy, moisture);
     const riverVal = sampleRiver(wx, wy, river);
@@ -145,7 +148,7 @@ export function createTerrain(seed: string) {
 
     // The valley: strongest on the river line, fading with distance from it and
     // where the river gives out in high ground.
-    const floor = valleyFloor(wx, wy, elevation);
+    const floor = floorOf((swell + 1) / 2);
     // Follows the broad lie of the land: following its hills too would
     // steepen every hillside where a valley closes.
     const reach = reachAt(broad);
@@ -216,6 +219,16 @@ export function createTerrain(seed: string) {
     return { height, waterLevel, wet, elev, moist, lake: Math.max(still, Math.min(lakeWet + LAKE_SHORE, -riverWet)) };
   }
 
+  // Whether a spot is certainly dry, for combing country for water at a third of
+  // the cost of a sample. Where it's false there may be water or not: ask sample().
+  // Off every river's course and lake's basin, only the sea is left, and what's
+  // above it stays so: valleys are cut no lower than FLOOR_MIN, which is further
+  // above the sea than the ripples (0.04 at most) reach down.
+  function surelyDry(wx: number, wy: number): boolean {
+    return sampleLake(wx, wy, river) < 0.78 && sampleRiver(wx, wy, river) > 0.07
+      && sampleElevation(wx, wy, elevation) > SEA_ELEV + 0.01;
+  }
+
   function biomeOf(s: TerrainSample): Biome {
     if (s.elev < 0.28) return 'deep_water';
     if (s.wet > 0) return 'shallow_water';
@@ -258,7 +271,7 @@ export function createTerrain(seed: string) {
     return { x: tx * strength, y: ty * strength, fall };
   }
 
-  return { sample, biomeOf, flow };
+  return { sample, surelyDry, biomeOf, flow };
 }
 
 export type Terrain = ReturnType<typeof createTerrain>;

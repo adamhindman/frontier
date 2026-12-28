@@ -29,6 +29,12 @@ const desert = find((s, b) => b === 'desert' && s.moist < 0.165 && s.wet < -1);
 const forest = find((s, b) => b === 'forest' && s.wet < -3 && s.elev < 0.6);
 
 describe('snow', () => {
+  it('settles after ordinary snow too', () => {
+    const snow = new SnowCover();
+    snow.feel(WINTER, event('snow'));
+    expect(snow.settle(WINTER)).toBe(true);
+  });
+
   it('settles only when you rest in winter after a blizzard', () => {
     const snow = new SnowCover();
     expect(snow.settle(WINTER)).toBe(false); // no blizzard yet

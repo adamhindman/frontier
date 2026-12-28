@@ -93,6 +93,19 @@ describe('terrain', () => {
     }
   });
 
+  it('calls nothing surely dry that’s wet, and most dry land surely dry', () => {
+    let dry = 0, sure = 0;
+    for (const seed of [SEED, 'abc', 'far']) {
+      const land = createTerrain(seed);
+      for (const [x, y] of grid()) {
+        const isDry = land.sample(x, y).wet <= 0, isSure = land.surelyDry(x, y);
+        if (isSure && !isDry) throw new Error(`${seed}: water at ${x}, ${y}`);
+        if (isDry) { dry++; if (isSure) sure++; }
+      }
+    }
+    expect(sure / dry).toBeGreaterThan(0.7);
+  });
+
   it('has no cliffs between near-identical points', () => {
     let worst = 0;
     for (const [x, y] of grid()) {

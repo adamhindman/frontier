@@ -197,8 +197,29 @@ const uniforms = {
   // A river's current, metres per second: on the level, more per unit of fall
   // (metres per tile), the most, and your walking speed. Set by main.ts from current.ts.
   uCurrent: { value: new THREE.Vector4(1, 15, 10, 6) },
+  uLenses:  { value: 0 },                 // 1 while you look through the Night Lenses
+  uWash:    { value: 0 },                 // how far the day's warmth hides what's warm from them
 };
 export const currentUniform = uniforms.uCurrent.value;
+export const lensesUniform = uniforms.uLenses;
+
+// The world through the Night Lenses (artifacts.ts): by how warm things are, not
+// by the light on them. The ground is dim and grey-blue, its colours barely
+// telling; whatever's warm shines. `facing` is how squarely a face is turned to
+// you, `far` how much of it distance hides.
+const THERMAL_GLSL = /* glsl */`
+  uniform float uLenses, uWash;
+  vec3 thermalSky(float up) { return mix(vec3(0.020, 0.030, 0.052), vec3(0.004, 0.006, 0.014), smoothstep(0.0, 0.5, up)); }
+  vec3 thermal(vec3 paint, float facing, float warmth, float far) {
+    float pale = 0.75 + 0.5 * clamp(dot(paint, vec3(0.3, 0.6, 0.1)), 0.0, 1.0);
+    vec3 ground = mix(vec3(0.010, 0.015, 0.030), vec3(0.050, 0.068, 0.105), facing) * pale;
+    ground = mix(ground, mix(vec3(0.34, 0.17, 0.07), vec3(0.62, 0.38, 0.17), facing) * pale, uWash);
+    vec3 heat = mix(vec3(0.42, 0.07, 0.015), vec3(1.5, 0.95, 0.42), facing * facing);
+    return mix(mix(ground, thermalSky(0.0), far), heat, warmth * (1.0 - 0.6 * far) * (1.0 - 0.6 * uWash));
+  }`;
+// How warm a thing is, 0 to 1, in what addHorizonFog adds: put something else in its place for what's alive, or burning.
+const COLD = 'float warmth = 0.0;';
+export const warmed = (shader: { fragmentShader: string }, warmth: string) => { shader.fragmentShader = shader.fragmentShader.replace(COLD, `float warmth = ${warmth};`); };
 
 // The old roads further off than their own meshes go, painted onto the ground
 // (roadModels.ts draws the map): red how plain the road is, green how stony.
@@ -345,18 +366,44 @@ export function addHorizonFog(shader: { uniforms: object; vertexShader: string; 
       vMist = 1.0;
       if (uMist.x > 0.0) vMist = 0.25 + 1.5 * smoothstep(0.2, 0.8, ${MIST_PATCHES.map((size, i) => `airNoise(vHaze.xz / ${glsl(size)} + uMistPatches[${i}]) * ${i ? 0.35 : 0.65}`).join(' + ')});`);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze; varying float vSunlit, vMist; uniform vec3 uMist;\n${SKY_GLSL}`)
+    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze; varying float vSunlit, vMist; uniform vec3 uMist;\n${SKY_GLSL}\n${THERMAL_GLSL}`)
     .replace('#include <lights_fragment_begin>', () => SUNLIT_CHUNK)
     .replace('#include <tonemapping_fragment>', `
       float fogAmount = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      float farOff = fogAmount;
       if (uMist.x > 0.0) { // the mist between you and here, thinning with height all the way
         float from = max(uMist.y, -0.5), to = max(uMist.y + vHaze.y * uMist.z, -0.5), rise = to - from;
         float among = abs(rise) < 0.01 ? exp(-from) : (exp(-from) - exp(-to)) / rise;
         fogAmount = 1.0 - (1.0 - fogAmount) * exp(-uMist.x * vMist * among * length(vHaze));
       }
       gl_FragColor.rgb = mix(gl_FragColor.rgb, skyAt(normalize(vHaze)), fogAmount);
+      if (uLenses > 0.5) { // which see through mist
+        ${COLD}
+        gl_FragColor.rgb = thermal(diffuseColor.rgb, abs(dot(normal, normalize(vViewPosition))), warmth, farOff);
+      }
       #include <tonemapping_fragment>`)
     .replace('#include <fog_fragment>', '');
+}
+
+/** Puts a plain material through all that, for something `warmth` warm (0 to 1). */
+export function outOfDoors<T extends THREE.Material>(mat: T, warmth = 0): T {
+  mat.onBeforeCompile = shader => { addHorizonFog(shader); if (warmth) warmed(shader, glsl(warmth)); };
+  mat.customProgramCacheKey = () => `plain-${warmth}`;
+  return mat;
+}
+
+/** For what you hold (nearView.ts), which no haze reaches: only how the Night Lenses show it. */
+export function inHand<T extends THREE.Material>(mat: T): T {
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, { uLenses: uniforms.uLenses, uWash: uniforms.uWash });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${THERMAL_GLSL}`)
+      .replace('#include <tonemapping_fragment>', `
+        if (uLenses > 0.5) gl_FragColor.rgb = thermal(diffuseColor.rgb, abs(dot(normal, normalize(vViewPosition))), 0.0, 0.0);
+        #include <tonemapping_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'in hand';
+  return mat;
 }
 
 // How much of the difference between a crown's lit and shaded sides is kept, 0 to 1.
@@ -403,10 +450,17 @@ vLeaf = (1.0 - bark)${leaves ? ' * (uLeaves > 1.5 ? 1.0 - turns : 1.0)' : ''}; /
     }
     if (isLandmark) {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+        .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow, vAlive;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+vGlow = glow;
+#ifdef USE_SKINNING
+vAlive = 0.95; // only people have joints (peopleModels.ts)
+#else
+vAlive = 0.0;
+#endif`);
+      warmed(shader, 'max(vAlive, vGlow)');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uNight;')
+        .replace('#include <common>', '#include <common>\nvarying float vGlow, vAlive; uniform float uNight;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vGlow * mix(0.3, 0.75, uNight);');
     }
     // Trees in models are in leaf or bare by their SEASON (modelBuilder.ts); ordinary ones say which of them are leaves that turn (trees.ts `turns`).
@@ -585,13 +639,121 @@ export function createPlumeMaterial(kind: keyof typeof PLUMES): THREE.Material {
       uniform vec3 uHorizon; uniform float uTint, uThickness; varying vec2 vAt; varying float vAge, vPuff;
       ${NOISE_GLSL}
       ${BILLBOARD_FOG}
+      ${THERMAL_GLSL}
       void main() {
         float lumps = grain(vAt * 2.2 + vPuff * 50.0 + vAge * 2.0);
         float body = smoothstep(1.0, 0.25, length(vAt) + (lumps - 0.5) * 0.9);
         float alpha = body * uThickness * smoothstep(0.0, 0.05, vAge) * pow(1.0 - vAge, 0.8);
         if (alpha < 0.01) discard;
         vec3 c = uHorizon * uTint * (0.55 + 0.3 * vAt.y + lumps * 0.5); // lit from above
-        gl_FragColor = vec4(mix(c, uHorizon, fogged()), alpha);
+        gl_FragColor = vec4(uLenses > 0.5 ? thermal(vec3(0.2), 0.7, pow(1.0 - vAge, 3.0), fogged()) : mix(c, uHorizon, fogged()), alpha); // cooling as it rises
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// A waterfall and the brook that feeds it (waterfallShapes.ts): `run` is how far across it, -1 to 1, how many
+// metres along, and how broken it is by falling, 0 to 1. When snow lies it hangs frozen.
+export function createFallMaterial(): THREE.Material {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uSnow: snowUniform },
+    transparent: true, side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      attribute vec3 run; varying vec3 vRun; varying float vDepth;
+      void main() {
+        vRun = run;
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vDepth = -p.z;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uHorizon, uZenith; uniform float uTime, uSnow; varying vec3 vRun;
+      ${NOISE_GLSL}
+      ${BILLBOARD_FOG}
+      ${THERMAL_GLSL}
+      void main() {
+        float fell = vRun.z, along = vRun.y - uTime * mix(2.2, 6.5, step(0.001, fell)) * (1.0 - uSnow);
+        // Threads of falling water, finer ones among broader, and tongues of it that come down together, breaking up as they go.
+        float broad = grain(vec2(vRun.x * 5.0, along * 0.22)), fine = grain(vec2(vRun.x * 19.0 + 9.0, along * 0.45));
+        float tongues = grain(vec2(vRun.x * 2.2 + 4.0 + 0.3 * broad, along * 0.36 - abs(vRun.x) * 0.5));
+        float white = broad * 0.35 + fine * 0.35 + tongues * 0.3;
+        float edge = smoothstep(1.0, mix(0.82, 0.6, fell), abs(vRun.x) + (fine * 0.5 + broad * 0.5 - 0.42) * mix(0.25, 1.3, fell));
+        float alpha = edge * mix(mix(mix(0.8, 0.3, fell), 1.0, smoothstep(0.36, 0.56, white)), 0.97, uSnow);
+        if (alpha < 0.02) discard;
+        vec3 sky = mix(uHorizon, uZenith, 0.35), deep = mix(vec3(0.045, 0.11, 0.13), sky, 0.18);
+        // Clear and dark in the brook, with a little white on it; bright once it's broken.
+        float foam = smoothstep(mix(0.58, 0.36, smoothstep(0.0, 0.35, fell)), mix(0.78, 0.6, smoothstep(0.0, 0.35, fell)), white);
+        vec3 c = mix(mix(mix(deep, sky * 0.42, fell), mix(sky, vec3(dot(sky, vec3(0.333))), 0.5) * 1.25, foam), sky * vec3(0.8, 0.95, 1.05) * mix(0.75, 1.1, white), uSnow);
+        gl_FragColor = vec4(uLenses > 0.5 ? thermal(vec3(0.2), 0.7, 0.0, fogged()) : mix(c, uHorizon, fogged()), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// The pool it churns up, spreading from where it lands: `run` is metres from there, right and out, and the share of
+// the way to the edge. None once it's frozen.
+export function createChurnMaterial(): THREE.Material {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uSnow: snowUniform },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+    vertexShader: /* glsl */`
+      attribute vec3 run; varying vec3 vRun; varying float vDepth;
+      void main() {
+        vRun = run;
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vDepth = -p.z;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uHorizon, uZenith; uniform float uTime, uSnow; varying vec3 vRun;
+      ${NOISE_GLSL}
+      ${BILLBOARD_FOG}
+      ${THERMAL_GLSL}
+      void main() {
+        // Two layers borne outwards by turns, so that it never smears.
+        vec2 way = vRun.xy / max(length(vRun.xy), 0.01);
+        float a = fract(uTime * 0.45), b = fract(uTime * 0.45 + 0.5);
+        vec2 pa = vRun.xy - way * a * 2.4, pb = vRun.xy - way * b * 2.4 + 31.0;
+        float churn = mix(grain(pb * 1.1) * 0.6 + grain(pb * 3.1) * 0.4, grain(pa * 1.1) * 0.6 + grain(pa * 3.1) * 0.4, 1.0 - abs(2.0 * a - 1.0));
+        float alpha = smoothstep(0.0, 0.16, churn - mix(0.05, 0.62, pow(vRun.z, 0.75))) * smoothstep(1.0, 0.75, vRun.z) * mix(0.95, 0.5, vRun.z) * (1.0 - uSnow);
+        if (alpha < 0.02) discard;
+        vec3 sky = mix(uHorizon, uZenith, 0.35);
+        gl_FragColor = vec4(uLenses > 0.5 ? thermal(vec3(0.2), 0.7, 0.0, fogged()) : mix(sky * mix(0.8, 1.1, churn), uHorizon, fogged()), alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+// The spray where it lands, puffs drifting up from there. None once it's frozen.
+export function createSprayMaterial(): THREE.Material {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, uSnow: snowUniform },
+    transparent: true, depthWrite: false,
+    vertexShader: /* glsl */`
+      attribute float puff; uniform float uTime; varying vec2 vAt; varying float vAge, vPuff, vDepth;
+      void main() {
+        vAge = fract(puff * 7.31 + uTime * 0.16);
+        vPuff = puff;
+        vAt = position.xy;
+        float a = puff * 40.0, out_ = 0.6 + vAge * (2.5 + 3.0 * fract(puff * 3.77));
+        vec4 p = modelViewMatrix * vec4(cos(a) * out_ * 1.4, 0.3 + 4.5 * vAge * (1.4 - vAge) * (0.5 + fract(puff * 5.3)), sin(a) * out_, 1.0);
+        vDepth = -p.z;
+        p.xy += position.xy * mix(0.7, 3.0, vAge);
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uHorizon; uniform float uSnow; varying vec2 vAt; varying float vAge, vPuff;
+      ${NOISE_GLSL}
+      ${BILLBOARD_FOG}
+      ${THERMAL_GLSL}
+      void main() {
+        float body = smoothstep(1.0, 0.1, length(vAt) + (grain(vAt * 2.0 + vPuff * 50.0) - 0.5) * 0.7);
+        float alpha = body * 0.34 * smoothstep(0.0, 0.12, vAge) * (1.0 - vAge) * (1.0 - uSnow);
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(uLenses > 0.5 ? thermal(vec3(0.2), 0.7, 0.0, fogged()) : uHorizon * 1.05, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -815,6 +977,7 @@ export class Environment {
           }
           float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
           ${AIR_NOISE_GLSL}          ${SKY_GLSL}
+          ${THERMAL_GLSL}
           void main() {
             vec3 d = normalize(vDir);
             vec3 c = skyAt(d);
@@ -849,6 +1012,7 @@ export class Environment {
                 + uOuterBow * spectrum((off - ${glsl(OUTER_BOW.violet)}) / ${glsl(OUTER_BOW.red - OUTER_BOW.violet)})
                 + 0.12 * (1.0 - smoothstep(${glsl(BOW.violet - 6)}, ${glsl(BOW.violet + 1)}, off))); // and paler inside it
             }
+            if (uLenses > 0.5) c = thermalSky(d.y); // nothing up there is warm
             gl_FragColor = vec4(c, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -905,6 +1069,7 @@ export class Environment {
     // Things' own shadows are gone by the time the sun gives way to the moon, which stands elsewhere in the sky.
     const shines = isDay ? THREE.MathUtils.smoothstep(dir.y, 0.04, 0.2) : THREE.MathUtils.smoothstep(-altitude, 0, 0.2);
     castUniforms.uCastBy.value.set(CAST.sun * shines, CAST.sky);
+    uniforms.uWash.value = toDay * (1 - gloom * 0.3);
     this.daylight = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.5, 1, toDay), 0.3, toNight) * (1 - gloom * 0.5) + sky.flash * 0.4;
 
     uniforms.uSunColor.value.copy(this.sun.color).multiplyScalar(isDay ? 1 : 0.15);

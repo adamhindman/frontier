@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { outOfDoors } from './environment';
 import type { Canoe } from './expedition';
 import { PULL } from './paddling';
 
@@ -176,10 +177,10 @@ const TRESTLE = new THREE.CylinderGeometry(0.09, 0.09, 1.1, 7).rotateZ(Math.PI /
 
 export class Canoes {
   readonly group = new THREE.Group();
-  private bark   = new THREE.MeshLambertMaterial({ color: '#6b4630' });
-  private inside = new THREE.MeshLambertMaterial({ color: '#b08a5e', side: THREE.BackSide });
-  private raw    = new THREE.MeshLambertMaterial({ color: '#c9ab7f', side: THREE.DoubleSide });
-  private wood   = new THREE.MeshLambertMaterial({ color: '#8a6a45' });
+  private bark   = outOfDoors(new THREE.MeshLambertMaterial({ color: '#6b4630' }));
+  private inside = outOfDoors(new THREE.MeshLambertMaterial({ color: '#b08a5e', side: THREE.BackSide }));
+  private raw    = outOfDoors(new THREE.MeshLambertMaterial({ color: '#c9ab7f', side: THREE.DoubleSide }));
+  private wood   = outOfDoors(new THREE.MeshLambertMaterial({ color: '#8a6a45' }));
   // Keeps the water out of the boat: the hull's floor is below the surface, so
   // the lid, drawn after the hull but invisibly, hides the water behind it.
   private dry    = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });

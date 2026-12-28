@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Inventory, STARTING_GEAR } from './inventory';
-import { Rifle, rifleTuning } from './rifle';
+import { Rifle, ballPath, rifleTuning } from './rifle';
 
 const STEP = 1 / 60;
 const pass = (rifle: Rifle, seconds: number, busy = false) => {
@@ -86,5 +86,39 @@ describe('the rifle', () => {
     pass(rifle, 2);
     expect([rifle.out, rifle.raised]).toEqual([false, 0]);
     expect(rifle.toggle()).toMatch(/no cartridges/);
+  });
+});
+
+describe('the ball', () => {
+  const eye = { x: 5, y: 100, z: -3 };
+  // How far above the line of the sights it is, `far` metres out, fired level.
+  const above = (far: number) => {
+    const legs = ballPath(eye, { x: 0, y: 0, z: -1 }, far), { from, dir, length } = legs[legs.length - 1];
+    return from.y + dir.y * length - eye.y;
+  };
+
+  it('strikes where the sights point at the distance they’re set for, and lower and lower past it', () => {
+    expect(above(rifleTuning.zero)).toBeCloseTo(0, 6);
+    for (let d = 5; d < rifleTuning.zero; d += 5) {
+      expect(above(d)).toBeGreaterThan(0);
+      expect(above(d)).toBeLessThan(0.05);
+    }
+    expect(above(100)).toBeLessThan(-0.1);
+    expect(above(100)).toBeGreaterThan(-0.4);
+    expect(above(200)).toBeLessThan(-1.5);
+  });
+
+  it('flies in one unbroken path, the way it was aimed, whichever way that is', () => {
+    for (const aim of [{ x: 0.6, y: 0, z: 0.8 }, { x: 0.36, y: 0.8, z: -0.48 }, { x: 0, y: -1, z: 0 }]) {
+      const legs = ballPath(eye, aim, 350);
+      expect(legs[0].from).toEqual(eye);
+      expect(legs[0].dir.x * aim.x + legs[0].dir.y * aim.y + legs[0].dir.z * aim.z).toBeGreaterThan(0.9999);
+      legs.slice(1).forEach((leg, i) => {
+        const was = legs[i];
+        expect(Math.hypot(leg.dir.x, leg.dir.y, leg.dir.z)).toBeCloseTo(1, 9);
+        expect(leg.start).toBeCloseTo(was.start + was.length, 9);
+        for (const k of ['x', 'y', 'z'] as const) expect(leg.from[k]).toBeCloseTo(was.from[k] + was.dir[k] * was.length, 9);
+      });
+    }
   });
 });

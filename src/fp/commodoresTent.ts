@@ -50,7 +50,7 @@ export const THINGS_LATER: Record<string, string[]> = {
   desk: ['Letters home, three drafts of the same one. “My dear Honoria, I have found it…”'],
 };
 
-export type GearId = 'journal' | 'compass' | 'spyglass' | 'backpack' | 'ax' | 'rifle' | 'fishing' | 'goods';
+export type GearId = 'journal' | 'compass' | 'spyglass' | 'backpack' | 'ax' | 'rifle' | 'goods';
 export interface Gear { id: GearId; label: string; title: string; lines: string[]; box: Box; keys: string[]; draw(b: Builder, north: number): void } // `north` is which way that is, turned from -z
 
 export const GEAR: Gear[] = [
@@ -110,26 +110,13 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'rifle', label: 'Take the rifle', title: 'Your flintlock rifle', box: [1.9, 0.78, 0, 0.5, 1.5, 0.3], keys: ['Digit1'],
-    lines: ['Press 1 to take it out or put it away. Right-click to aim, then click to fire. It’s slow to load, so make it count.', 'Click what you’ve killed to harvest it for meat and pelts. X crouches, for creeping up on things.'],
+    lines: ['Press 1 to take it out or put it away. Right-click to aim, then click to fire. It’s slow to load, so make it count. Aim high at anything far off.', 'Click what you’ve killed to harvest it for meat and pelts. X crouches, for creeping up on things.'],
     draw(b) { b.posed([1.863, 0.85, 0], [0, 0, 0.28], () => musket(b)); }, // its butt on the rug, leaning on the edge of the table's end
   },
 ];
 
 /** What's on the table for you in the camp at the City, once you've reported (each is in ITEMS, inventory.ts). */
-export const GIFTS: (Gear & { id: 'fishing' | 'goods' })[] = [
-  {
-    id: 'fishing', label: 'Take the fishing line and hooks', title: 'Fishing line and hooks', box: [0.62, TOP + 0.05, 0.1, 0.44, 0.16, 0.4], keys: [],
-    lines: ['By a lake or a slow river, click the water near you to cast. When the cork goes right under, click again to land the fish on the bank, and then click the fish to pick it up. A click before anything bites pulls the line in, as walking off does.', 'They bite best at dawn and dusk, and where you see them rising. A raw fish won’t keep more than a day.'],
-    draw(b) {
-      b.posed([0.55, TOP, 0.1], [0, 0.3, 0], () => {
-        b.box(0, 0, 0, 0.09, 0.022, 0.26, WOOD, false);
-        for (const s of [1, -1]) b.box(s * 0.032, 0, 0.145, 0.026, 0.022, 0.04, WOOD, false).box(s * 0.032, 0, -0.145, 0.026, 0.022, 0.04, WOOD, false);
-        for (let i = 0; i < 11; i++) b.box(0, 0, -0.085 + i * 0.017, 0.102, 0.03, 0.013, i % 2 ? '#d9cfae' : '#c6b98f', false);
-      });
-      b.drum(0.75, TOP, 0.08, 0.034, 0.03, 0.055, '#b98a58', 10);
-      for (let i = 0; i < 6; i++) b.posed([0.75, TOP + 0.05, 0.08], [0, i * 1.05, 0], () => b.limb([[0.018, 0, 0], [0.022, 0.03, 0], [0.036, 0.036, 0], [0.042, 0.024, 0]], [0.0022, 0.0022, 0.0022, 0.001], STEEL, 4));
-    },
-  },
+export const GIFTS: (Gear & { id: 'goods' })[] = [
   {
     id: 'goods', label: 'Take the trade goods', title: 'Trade goods', box: [1.28, TOP + 0.09, 0.15, 0.6, 0.24, 0.5], keys: [],
     lines: ['Beads, mirrors and cloth, for the people of the country. There won’t be any more.', 'Face a chief or a homestead’s elder and press G to give them a piece. Traders will take them too, for whatever else you’re short of.'],

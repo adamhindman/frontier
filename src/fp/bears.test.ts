@@ -143,6 +143,22 @@ describe('grizzlies', () => {
     expect(herd.mode).toBe('flee');
   });
 
+  it('run from the Shrieking Coil even in mid-charge, if they can hear it', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    const { herds, herd, step, you } = bearAt(B.wary);
+    herds.strike = () => { throw new Error('struck'); };
+    herds.startle(you.x, you.z, 300);
+    expect(herd.mode).toBe('charge');
+    step(1);
+    herds.rout(you.x, you.z, 20); // too far off to hear it
+    expect(herd.mode).toBe('charge');
+    herds.rout(you.x, you.z, 400);
+    expect(herd.mode).toBe('flee');
+    const before = distance(herd, you.x, you.z);
+    step(5);
+    expect(distance(herd, you.x, you.z)).toBeGreaterThan(before + 20);
+  });
+
   it('drop only to a ball through the head; through the heart they still have some seconds in them', () => {
     const shot = bearAt(80);
     shot.herds.wound(shot.herd, shot.a, 'head', 0, -1, shot.you.x, shot.you.z);

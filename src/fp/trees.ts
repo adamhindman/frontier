@@ -413,8 +413,9 @@ export class Trees {
 
   // scale is the parent group's scale, undone per instance so trees keep their
   // real-world size whatever the terrain scale is.
-  // isCleared marks ground to keep free of trees.
-  constructor(private terrain: Terrain, private scale: THREE.Vector3, private isCleared: (x: number, y: number) => boolean) {}
+  // isCleared marks ground to keep free of trees, and raised is how many metres
+  // something has raised it by, as a waterfall's headland does.
+  constructor(private terrain: Terrain, private scale: THREE.Vector3, private isCleared: (x: number, y: number) => boolean, private raised: (x: number, y: number) => number = () => 0) {}
 
   update(px: number, py: number, budgetMs: number) {
     const deadline = performance.now() + budgetMs;
@@ -548,7 +549,7 @@ export class Trees {
       trunks.push({ x: wx, y: wy, r: TRUNK[species] * size * (1 + lift * THICKEN), species, size, lift, slope: { x: riseX / (0.3 * METRES_PER_TILE), z: riseY / (0.3 * METRES_PER_TILE) } });
       stands.get(species)!.push({
         shade: shadeAt(wx, wy, c, d), lift,
-        matrix: new THREE.Matrix4().makeTranslation(x, s.height, y).multiply(inverse)
+        matrix: new THREE.Matrix4().makeTranslation(x, s.height + this.raised(wx, wy) / this.scale.y, y).multiply(inverse)
           .multiply(new THREE.Matrix4().makeRotationY(turn))
           .multiply(new THREE.Matrix4().makeScale(size, size * (0.85 + c * 0.3), size)),
       });

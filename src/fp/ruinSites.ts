@@ -6,11 +6,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Tile } from '../ruins';
+import type { ArtifactId } from './artifacts';
+import { drawArtifact } from './artifactShapes';
 import { CityBuilder, DARK, flat, pack, standing } from './cityKit';
 import { createModelMaterial } from './environment';
 import { randomFrom } from './landmarks';
 import { Solids, turn, type Block } from './solids';
-import { SEASON } from './modelBuilder';
+import { Builder, SEASON } from './modelBuilder';
 import { readableSpots } from './readable';
 import { neverSnowed, shelter } from './shelter';
 import type { SpeciesId } from './trees';
@@ -26,7 +28,7 @@ const TREAD_RISE = 0.5, TREAD_DEPTH = 0.6;
 interface Site {
   mesh: THREE.Mesh; centre: THREE.Vector3; radius: number; top: number; // mesh: the plain blocks, which rays are tried against either way
   carvings: THREE.Mesh[];          // the inscriptions. userData.stage: which of them each is, in the order of the directions
-  artifact: THREE.Object3D | null;
+  artifact: THREE.Mesh | null;
   mounds: Mound[]; earth: THREE.Mesh | null;
   paved: Paved[]; entrance: Layout['entrance'];
   draw: () => Generator<void>;     // makes `detail`
@@ -38,7 +40,7 @@ interface Site {
 
 // carvings: how many inscriptions to hide in the site; artifact: the id of
 // one lying there, if any; name: what's cut over its gate.
-export interface SiteSpec { id: string; tile: Tile; carvings?: number; artifact?: string | null; kind?: RuinKind; name?: string }
+export interface SiteSpec { id: string; tile: Tile; carvings?: number; artifact?: ArtifactId | null; kind?: RuinKind; name?: string }
 type Ground = (x: number, z: number) => number; // terrain height at a world position
 // What drawing a site needs to know of the land at a spot: the ground as it's drawn,
 // whether it's desert, where snow never lies, and what trees grow there.
@@ -1633,7 +1635,7 @@ export class RuinSites {
         this.group.add(panel);
         return panel;
       });
-      let lying: THREE.Object3D | null = null;
+      let lying: THREE.Mesh | null = null;
       const place = chosen[carvings];
       if (artifact && place) {
         const nx = place.flat ? 0 : Math.sin(place.facing), nz = place.flat ? 0 : Math.cos(place.facing);
@@ -1691,10 +1693,18 @@ export class RuinSites {
     return meshes.find(s => s.mesh === hit?.object)?.id ?? null;
   }
 
-  // Takes the artifact away, once picked up.
-  removeArtifact(id: string) {
-    const s = this.sites.get(id);
-    if (s?.artifact) { this.group.remove(s.artifact); s.artifact = null; }
+  // What lies there now, once you've picked up what did, or have come by the same thing elsewhere (artifacts.ts).
+  changeArtifact(id: string, artifact: ArtifactId | null) {
+    const s = this.sites.get(id), old = s?.artifact;
+    if (!s || !old || old.userData.artifact === artifact) return;
+    this.group.remove(old);
+    old.geometry.dispose();
+    s.artifact = artifact && artifactModel(artifact);
+    if (!s.artifact) return;
+    s.artifact.position.copy(old.position);
+    s.artifact.rotation.copy(old.rotation);
+    s.artifact.userData = { ruinsId: id, artifact };
+    this.group.add(s.artifact);
   }
 
   // Where each carving is, for tests and the gallery.
@@ -1746,46 +1756,9 @@ function isBehind(spot: Spot, b: Block): boolean {
 }
 
 // An artifact left lying on a low stone, to be picked up.
-function artifactModel(id: string): THREE.Group {
-  const g = new THREE.Group();
-  const lambert = (color: string, emissive = '#000000') => new THREE.MeshLambertMaterial({ color, emissive });
-  const stone = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.55), lambert('#7f7c77'));
-  stone.position.y = 0.25;
-  g.add(stone);
-  const on = new THREE.Group();
-  on.position.y = 0.5;
-  g.add(on);
-  if (id === 'night_boots') {
-    const leather = lambert('#4b3526');
-    for (const side of [-1, 1]) {
-      const boot = new THREE.Group();
-      boot.position.set(side * 0.1, 0, 0);
-      boot.rotation.y = side * 0.15;
-      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.28), lambert('#2d211a'));
-      sole.position.set(0, 0.02, 0.03);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.26), leather);
-      foot.position.set(0, 0.08, 0.03);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.24, 8), leather);
-      shaft.position.set(0, 0.22, -0.06);
-      boot.add(sole, foot, shaft);
-      on.add(boot);
-    }
-  } else {
-    const brass = lambert('#a7843f');
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.04, 10), brass);
-    base.position.y = 0.02;
-    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 10), lambert('#f3d58a', '#5a4410'));
-    glass.position.y = 0.12;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.07, 10), brass);
-    cap.position.y = 0.235;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 14), brass);
-    ring.position.y = 0.3;
-    on.add(base, glass, cap, ring);
-    for (let i = 0; i < 4; i++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), brass);
-      post.position.set(Math.cos(i * Math.PI / 2) * 0.075, 0.12, Math.sin(i * Math.PI / 2) * 0.075);
-      on.add(post);
-    }
-  }
-  return g;
+const artifactMaterial = createModelMaterial(2.2, true);
+function artifactModel(id: ArtifactId): THREE.Mesh {
+  const b = new Builder(`lying ${id}`);
+  b.box(0, 0, 0, 0.7, 0.5, 0.55, '#7f7c77', false).posed([0, 0.5, 0], [0, 0, 0], () => drawArtifact(b, id));
+  return new THREE.Mesh(b.build().geometry, artifactMaterial);
 }

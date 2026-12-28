@@ -121,12 +121,13 @@ describe('relations', () => {
 
   it('come back from a save as they were, without sharing anything with it', () => {
     const r = new Relations();
-    r.changeRegard('lethmari', 0.25); r.learn('lethmari', 0.3); r.takeErrand('village:0,0', 'lethmari', 1);
+    r.changeRegard('lethmari', 0.25); r.learn('lethmari', 0.3); r.takeErrand('village:0,0', 'lethmari', 1); r.soldArtifact.add('village:0,0');
     const save = JSON.parse(JSON.stringify(r.toSave())), back = new Relations(save);
     expect(back.toSave()).toEqual(r.toSave());
+    expect(back.soldArtifact.has('village:0,0')).toBe(true);
     back.finishErrand('village:0,0', 2);
     expect(r.errand('village:0,0')!.done).toBeUndefined();
-    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {}, villages: [] });
+    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {}, villages: [], soldArtifact: [] });
     expect(new Relations({ regard: {}, errands: [] }).fluency('hargan')).toBe(0); // saved before you could learn a tongue
     r.learn('lethmari', 2);
     expect(r.fluency('lethmari')).toBe(1);

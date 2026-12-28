@@ -3,7 +3,7 @@
 // per-bird `wing` (angle up from level, and how folded).
 
 import * as THREE from 'three';
-import { addHorizonFog } from './environment';
+import { addHorizonFog, warmed } from './environment';
 import { BIRD_MODELS, buildBird, type BirdModel } from './birdShapes';
 import type { Flock } from './birds';
 
@@ -31,6 +31,7 @@ function createBirdMaterial(model: BirdModel, shoulder: THREE.Vector3): THREE.Ma
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = shader => {
     addHorizonFog(shader);
+    warmed(shader, '0.9');
     shader.uniforms.uShoulder = { value: shoulder };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${GLSL}`)

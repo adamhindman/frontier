@@ -1,4 +1,4 @@
-// Fishing with the line the Commodore gives you: where fish are, how soon one
+// Fishing with a line bought from a village's trader: where fish are, how soon one
 // bites, and landing it. You click the water to cast. The cork twitches a few
 // times as a fish mouths the hook, then goes under, and only a click while it's
 // under lands the fish. main.ts runs it, expedition.ts keeps the clock (which
@@ -6,14 +6,19 @@
 // landedFish.ts the fish on the bank. Pure rules.
 
 import type { WeatherType } from '../weather';
-import { CURRENT } from './current';
+import { paceOf, WHITE_WATER } from './current';
 import type { TerrainSample } from './terrain';
 
 export const FISH_PACE = 4;     // as when you sit making something
 export const CAST_REACH = 19.5; // metres from your eye
 const DEEP_ENOUGH = 0.4;        // metres of water
-const TOO_FAST = 0.8;           // walking speeds, where white water begins
 const SEA = 0.33;               // elev below which water is the sea's
+
+// How it's done, which you're told on buying your first line.
+export const HOW_TO_FISH = [
+  'By a lake or a slow river, click the water near you to cast. When the cork goes right under, click again to land the fish on the bank, and then click the fish to pick it up. A click before anything bites pulls the line in, as walking off does.',
+  'They bite best at dawn and dusk, and where you see them rising. A raw fish won’t keep more than a day.',
+];
 
 interface Waters { sample(x: number, y: number): TerrainSample; flow(x: number, y: number): { fall: number } }
 
@@ -22,7 +27,7 @@ interface Waters { sample(x: number, y: number): TerrainSample; flow(x: number, 
 export function holdsFish(waters: Waters, x: number, y: number, metresPerTile: number, verticalScale: number): boolean {
   const s = waters.sample(x, y);
   if (s.wet <= 0 || s.elev < SEA || (s.waterLevel - s.height) * verticalScale < DEEP_ENOUGH) return false;
-  return CURRENT.base + CURRENT.perSlope * waters.flow(x, y).fall * verticalScale / metresPerTile <= TOO_FAST;
+  return paceOf(waters.flow(x, y).fall, metresPerTile, verticalScale) <= WHITE_WATER;
 }
 
 // Where you see fish rise, they bite sooner for a while.

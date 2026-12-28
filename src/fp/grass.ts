@@ -161,6 +161,18 @@ const PLANTS = {
     }, 'litter');
     return p.build();
   })(),
+  // Tall spikes of blue and violet.
+  lupine: (() => {
+    const p = tuft(7, 0.3, 0.05, 0.2, 0.5, new THREE.Color('#3f5a2a'), new THREE.Color('#7d9a4c'), 'lupine'), stem = new THREE.Color('#5d7a3c');
+    around(4, (i, a, r) => {
+      const h = 0.5 + r() * 0.22, d = 0.05 + r() * 0.12, x = Math.cos(a) * d, z = Math.sin(a) * d, lean = r() * 0.05;
+      const low = new THREE.Color(['#5a4fb0', '#6d5cc4', '#8a63bd', '#5560b8'][i]), high = low.clone().lerp(new THREE.Color('#cfc4ee'), 0.45);
+      p.blade(x, z, a, h, 0.018, lean, stem, stem);
+      for (const k of [0, Math.PI / 2]) { const w = Math.cos(k) * 0.01, e = Math.sin(k) * 0.01; p.leaf([x - w, h * 0.42, z - e], [x + w, h + 0.03, z + e], 0.085, low, high); }
+    }, 'lupines');
+    return p.build();
+  })(),
+  paintbrush: flowers(6, 0.36, 6, 0.06, '#d9572b', '#e9963d', 'paintbrush'),
   daisy: flowers(5, 0.3, 7, 0.055, '#f1eee2', '#e0ad2c', 'daisy'),
   buttercup: flowers(5, 0.34, 5, 0.045, '#eec52f', '#c98f16', 'buttercup'),
   poppy: flowers(3, 0.44, 4, 0.075, '#c93a24', '#2b1a18', 'poppy'),
@@ -203,7 +215,7 @@ const DRIFTS: Partial<Record<PlantId, { size: number; over: number }>> = {
 // The share of each still standing clear when snow lies, all of it withered.
 const ABOVE_SNOW: Partial<Record<PlantId, number>> = { grass: 0.04, tall: 0.7, reed: 0.8, heather: 0.35, scrub: 1 };
 const STRAW = new THREE.Color(0.3, 0.24, 0.13), WITHERED = new THREE.Color(1.25, 0.95, 0.7); // the ground's colour for TINTED ones, and what turns the others
-const FLOWERS: PlantId[] = ['daisy', 'buttercup', 'poppy', 'bluebell']; // gone once the leaves turn
+const FLOWERS: PlantId[] = ['lupine', 'paintbrush', 'daisy', 'buttercup', 'poppy', 'bluebell']; // gone once the leaves turn
 // Everywhere but the desert, down to the water's edge, though no snow lies just there.
 const withers = (terrain: Terrain, s: TerrainSample) => snowless(terrain, { ...s, wet: -1 }) <= 0.5;
 const TINTED = new Set<PlantId>(['grass', 'tall']); // coloured by the ground they're on
@@ -251,6 +263,7 @@ export class Grass {
   private material = createPlantMaterial();
   snowy = false; // whether snow lies: what's already planted keeps as it was till replanted
   leaves: Leaves = 'green'; // how the trees' leaves are, likewise
+  dressing: (x: number, y: number, radius: number, leaves: Leaves) => ((x: number, y: number, cover: Partial<Record<PlantId, number>>) => void) | null = () => null; // what else changes the plants near a spot in tiles, if anything (wonderModels.ts)
   broadleaves: (x: number, y: number, radius: number) => Broadleaf[] = () => []; // the trees that shed them, near a spot in tiles
 
   // groundColor gives the ground's colour; growth, how much may grow at a spot
@@ -336,6 +349,7 @@ export class Grass {
     const middle = new THREE.Vector3(CELL * m / 2, samples[(N + 1) * (N / 2) + N / 2].height * vs, CELL * m / 2);
     const shed = this.snowy ? 0 : FALLEN_THICK[this.leaves], fades = { green: 0, turned: 1, bare: 2 }[this.leaves] * FADES;
     const shedding = shed ? this.broadleaves(x0 + CELL / 2, y0 + CELL / 2, CELL * 0.71 + LITTER_REACH / m) : [];
+    const dress = this.snowy ? null : this.dressing(x0 + CELL / 2, y0 + CELL / 2, CELL * 0.71, this.leaves);
     let reach = 0;
     const most = MOST * Math.max(0.05, grassTuning.density), tries = Math.round((CELL * m) ** 2 * most);
     for (let n = 0; n < tries; n++) {
@@ -353,6 +367,7 @@ export class Grass {
 
       let left = roll, id: PlantId | null = null;
       const cover = coverAt(this.terrain, s, x, y, way, this.snowy, this.leaves), litter = shedding.length ? litterAt(shedding, x, y, m) : null;
+      dress?.(x, y, cover);
       if (litter?.thick) cover.fallen = shed * litter.thick * (1 + 0.5 * noise(x * 1.3, y * 1.3 + 20)); // drifted into heaps
       // Grass last, so it makes way for the rest where they'd crowd each other out.
       for (const [plant, thick] of (Object.entries(cover) as [PlantId, number][]).reverse()) {

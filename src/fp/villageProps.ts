@@ -2,8 +2,10 @@
 // hunter works. Each is drawn at (x, z), facing +z.
 
 import * as THREE from 'three';
+import type { ArtifactId } from './artifacts';
+import { drawArtifact, SIZE } from './artifactShapes';
 import { beam, jar } from './homeShapes';
-import type { Item } from './inventory';
+import { ITEMS, type Item } from './inventory';
 import { SEASON, type Builder, type Point } from './modelBuilder';
 
 const WOOD = '#6f563c', CART = '#75583d', ROPE = '#d8cba6', HAY = ['#c2aa5e', '#b39a50', '#cdb86e'];
@@ -41,7 +43,27 @@ export const WARES: Ware[] = [
     draw: b => b.limb([[0, 0.08, 0.3], [0, 0.2, 0.3], [0, 0.26, 0.3]], [0.15, 0.14, 0.05], '#7d6047', 10) },
   { item: 'coat', count: 1, called: 'the fur coat', box: [0.55, 0.17, 0.3, 0.55, 0.2, 0.42],
     draw: b => b.box(0.55, 0.08, 0.3, 0.55, 0.12, 0.42, '#8a6a4a', false).box(0.55, 0.2, 0.3, 0.5, 0.06, 0.4, '#a08562', false) },
+  // Line on a winder, and hooks stuck in a cork.
+  { item: 'fishing', count: 1, called: 'the fishing line and hooks', box: [-0.22, 0.13, 0.02, 0.46, 0.1, 0.18],
+    draw: b => {
+      b.posed([-0.29, 0.08, 0.02], [0, Math.PI / 2 + 0.15, 0], () => {
+        b.box(0, 0, 0, 0.09, 0.022, 0.26, WOOD, false);
+        for (const s of [1, -1]) for (const z of [0.145, -0.145]) b.box(s * 0.032, 0, z, 0.026, 0.022, 0.04, WOOD, false);
+        for (let i = 0; i < 11; i++) b.box(0, 0, -0.085 + i * 0.017, 0.102, 0.03, 0.013, i % 2 ? '#d9cfae' : '#c6b98f', false);
+      });
+      b.drum(-0.05, 0.08, 0.02, 0.034, 0.03, 0.055, '#b98a58', 10);
+      for (let i = 0; i < 6; i++) b.posed([-0.05, 0.13, 0.02], [0, i * 1.05, 0], () => b.limb([[0.018, 0, 0], [0.022, 0.03, 0], [0.036, 0.036, 0], [0.042, 0.024, 0]], [0.0022, 0.0022, 0.0022, 0.001], '#aab0b5', 4));
+    } },
 ];
+
+// An artifact, on a dark cloth of its own at the front, where nothing hides it from you.
+export function artifactWare(id: ArtifactId): Ware {
+  const [w, h, d] = SIZE[id], x = 0, y = 0.095, z = 0.6;
+  return {
+    item: id, count: 1, called: `the ${ITEMS[id].name.toLowerCase()}`, box: [x, y + h / 2, z, w + 0.04, h, d],
+    draw: b => { b.box(x, 0.085, z, 0.3, 0.008, 0.21, '#2a2833', false).posed([x, y, z], [0, 0, 0], () => drawArtifact(b, id)); },
+  };
+}
 
 // A pen of woven withies, with a post at each corner given.
 export function pen(b: Builder, corners: [number, number][]) {

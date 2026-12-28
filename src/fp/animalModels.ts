@@ -6,7 +6,7 @@
 // which tips again at the nape; then the whole body rises and rocks.
 
 import * as THREE from 'three';
-import { addHorizonFog, createModelMaterial } from './environment';
+import { addHorizonFog, createModelMaterial, warmed } from './environment';
 import { Builder } from './modelBuilder';
 import { PART, PARTS, buildHoofed, type Rig } from './animalShapes';
 import { POSE_SIZE, pose } from './animalMotion';
@@ -15,7 +15,8 @@ import type { Herd } from './herds';
 const GLSL = /* glsl */ `
   attribute float tag;           // the part it moves with, plus 16 times how it's recoloured
   attribute vec4 pose0, pose1, pose2, pose3;
-  attribute vec3 coat, points, shins; // multipliers for this animal's coat, mane and tail, and lower legs
+  attribute vec4 coat; attribute vec3 points, shins; // multipliers for this animal's coat, mane and tail, and lower legs; coat.a is how warm it is
+  varying float vAlive;
   uniform vec3 uJoints[${PARTS}];
   uniform vec3 uReach;
   uniform float uBend;
@@ -71,9 +72,12 @@ function createAnimalMaterial(kind: string, rig: Rig): THREE.Material {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = posed(transformed);')
       .replace('#include <color_vertex>', `#include <color_vertex>
         int paint = int((tag + 0.5) / 16.0);
-        vColor.rgb *= paint == 3 ? shins : paint == 2 ? points : paint == 1 ? coat : vec3(1.0);`);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
-      '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 2.2;');
+        vColor.rgb *= paint == 3 ? shins : paint == 2 ? points : paint == 1 ? coat.rgb : vec3(1.0);
+        vAlive = coat.a;`);
+    warmed(shader, 'vAlive');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vAlive;')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= 2.2;');
   };
   mat.customProgramCacheKey = () => `animal-${kind}`; // its own program, so its own joints
   return mat;
@@ -101,7 +105,7 @@ export class AnimalMesh extends THREE.InstancedMesh {
       return a;
     };
     const poses = [0, 1, 2, 3].map(i => attribute(`pose${i}`, 4));
-    const coats = [attribute('coat', 3, 1), attribute('points', 3, 1), attribute('shins', 3, 1)];
+    const coats = [attribute('coat', 4, 1), attribute('points', 3, 1), attribute('shins', 3, 1)];
     super(geometry, createAnimalMaterial(kind, model.rig), most);
     this.rig = model.rig;
     this.poses = poses;
@@ -111,10 +115,13 @@ export class AnimalMesh extends THREE.InstancedMesh {
 
   coatAt(i: number, coat: { coat: number[]; points: number[]; shins: number[] }) {
     [coat.coat, coat.points, coat.shins].forEach((tint, k) => {
-      (this.coats[k].array as Float32Array).set(tint, i * 3);
+      (this.coats[k].array as Float32Array).set(tint, i * this.coats[k].itemSize);
       this.coats[k].needsUpdate = true;
     });
   }
+
+  // How warm animal i is, 0 to 1, as the Night Lenses show it: 1 unless you say otherwise. Goes to the card with its coat.
+  warmAt(i: number, warmth: number) { (this.coats[0].array as Float32Array)[i * 4 + 3] = warmth; }
 
   // Stands animal i at (x, y, z), metres, facing `heading` (radians, 0 facing +z).
   // At (x, y, z) facing `heading`, tilted nose-down by `pitch` and left side up by `roll`.
@@ -148,6 +155,7 @@ function burrow(): THREE.BufferGeometry {
 const MOST = 192; // of a kind at once
 const MOST_HOLES = 256;
 const HOLES_SEEN = 90; // metres
+const COLD_AFTER = 0.4; // days a carcass takes to cool
 export class Animals {
   readonly group = new THREE.Group();
   private meshes = new Map<string, AnimalMesh>();
@@ -160,7 +168,8 @@ export class Animals {
     this.group.add(this.holes);
   }
 
-  update(live: Iterable<Pick<Herd, 'holes' | 'animals' | 'fallen'>>, px: number, pz: number, reach: number) {
+  // day is the days traveled, by which the dead have cooled.
+  update(live: Iterable<Pick<Herd, 'holes' | 'animals' | 'fallen'>>, px: number, pz: number, reach: number, day = 0) {
     const counts = new Map<string, number>(), herds = [...live];
     // Placed from where you are, not the world's middle, or far from there they'd tremble (see Joints in peopleModels.ts).
     this.group.position.set(px, 0, pz);
@@ -188,6 +197,7 @@ export class Animals {
       mesh.place(i, a.x - px, a.y, a.z - pz, a.heading, a.pitch, a.roll);
       mesh.poseAt(i, pose(a.rig, a.m, this.pose));
       mesh.coatAt(i, a.coat);
+      mesh.warmAt(i, herd.fallen.includes(a) ? Math.max(0, 1 - (day - a.died) / COLD_AFTER) : 1);
     }
     for (const [kind, mesh] of this.meshes) mesh.count = counts.get(kind) ?? 0;
   }

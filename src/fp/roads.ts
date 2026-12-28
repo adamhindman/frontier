@@ -6,7 +6,7 @@
 
 import { createNoise2D } from 'simplex-noise';
 import { randomFrom } from './landmarks';
-import { METRES_PER_TILE, smoothstep, type Terrain } from './terrain';
+import { METRES_PER_TILE, smoothstep, type Terrain, type TerrainSample } from './terrain';
 
 export interface Spot { x: number; y: number }
 
@@ -66,7 +66,7 @@ const WELL_KEPT = 45;            // tiles from a gate over which the road goes f
 const ARM = 8;                   // tiles out from a crossroads, where its roads should have parted
 const BLOCKED = 30;              // times the cost of going over ground that's in the way
 
-const isSea = (terrain: Terrain, x: number, y: number) => terrain.sample(x, y).elev < 0.28;
+const isSea = (s: TerrainSample) => s.elev < 0.28;
 
 export class Roads {
   // Crossings, by id, where a bridge stands because the directions speak of it.
@@ -305,7 +305,7 @@ export class Roads {
   // Dry, not too steep, below the mountains.
   private isGoodGround(x: number, y: number): boolean {
     const t = this.terrain, s = t.sample(x, y);
-    if (s.wet > -0.02 || isSea(t, x, y) || this.obstacles(x, y, GRID).length) return false;
+    if (s.wet > -0.02 || isSea(s) || this.obstacles(x, y, GRID).length) return false;
     const grade = Math.max(...[[3, 0], [0, 3], [-3, 0], [0, -3]].map(([dx, dy]) =>
       Math.abs(t.sample(x + dx, y + dy).height - s.height) / (3 * METRES_PER_TILE)));
     return grade < STEEP * 1.5 && s.elev < 0.7;
@@ -388,15 +388,19 @@ export function plan(terrain: Terrain, a: Spot, b: Spot, obstacles: (x: number, 
   const w = Math.ceil((Math.max(a.x, b.x) + WINDOW - x0) / GRID) + 1, h = Math.ceil((Math.max(a.y, b.y) + WINDOW - y0) / GRID) + 1;
   const n = w * h, at = (i: number) => ({ x: x0 + (i % w) * GRID, y: y0 + Math.floor(i / w) * GRID });
   // What each cell is: its height, and whether it's river, still water or land.
-  const height = new Float32Array(n), water = new Uint8Array(n); // 0 land, 1 river, 2 lake or sea
-  for (let i = 0; i < n; i++) {
+  // Looked at only as the search comes to it, as it never comes to over half of
+  // them, and looking at the land is nearly all the work.
+  const UNSEEN = 3;
+  const height = new Float32Array(n), water = new Uint8Array(n).fill(UNSEEN); // 0 land, 1 river, 2 lake or sea
+  const look = (i: number) => {
     const { x, y } = at(i), s = terrain.sample(x, y);
     height[i] = s.height;
-    if (s.wet > 0 || isSea(terrain, x, y)) {
+    water[i] = 0;
+    if (s.wet > 0 || isSea(s)) {
       const f = terrain.flow(x, y);
       water[i] = f.x || f.y ? 1 : 2;
     }
-  }
+  };
   // Ground that's in the way, with room for the line to be smoothed.
   const discs = obstacles((a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(w, h) * GRID / 2), blocked = new Uint8Array(n);
   for (const { x, y, r } of discs) {
@@ -412,6 +416,7 @@ export function plan(terrain: Terrain, a: Spot, b: Spot, obstacles: (x: number, 
   const cost = new Float64Array(n).fill(Infinity), came = new Int32Array(n).fill(-1);
   const heap = new Heap();
   cost[start] = 0;
+  look(start);
   heap.push(start, 0);
   while (heap.size) {
     const i = heap.pop();
@@ -422,6 +427,7 @@ export function plan(terrain: Terrain, a: Spot, b: Spot, obstacles: (x: number, 
       const jx = ix + dx, jy = iy + dy;
       if (jx < 0 || jy < 0 || jx >= w || jy >= h) continue;
       const j = jy * w + jx, d = Math.hypot(dx, dy) * GRID;
+      if (water[j] === UNSEEN) look(j);
       const grade = Math.abs(height[j] - height[i]) / (d * METRES_PER_TILE);
       let step = d * (1 + (grade / STEEP) ** 2);
       if (grade > CLIFF) step *= 20;

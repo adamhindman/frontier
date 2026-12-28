@@ -74,6 +74,8 @@ interface Patch {
 export class TerrainMesh {
   readonly group = new THREE.Group();
   viewTiles = 800;
+  /** What colours the ground in a square `size` tiles across from (x, y), besides the land itself, if anything: a meadow's flowers, say. `far`: only by what's already known. */
+  tinting: (x: number, y: number, size: number, far: boolean) => ((x: number, y: number, color: THREE.Color) => void) | null = () => null;
 
   private patches = new Map<string, Patch>();
   private queue: Patch[] = [];
@@ -89,6 +91,7 @@ export class TerrainMesh {
     private far: Pick<Terrain, 'sample'> = terrain,
   ) {}
 
+  get material() { return this.groundMat; }
   get pending() { return this.queue.length; }
   get patchCount() { return this.patches.size; }
 
@@ -163,6 +166,7 @@ export class TerrainMesh {
       samples[j * S + i] = ground.sample(p.x + (i - 1) * cell, p.y + (j - 1) * cell);
     }
 
+    const tint = this.tinting(p.x, p.y, p.size, p.size >= FAR_PATCH);
     const total  = V * V + EDGE.length;
     const pos    = new Float32Array(total * 3);
     const normal = new Float32Array(total * 3);
@@ -186,7 +190,9 @@ export class TerrainMesh {
       const len = Math.hypot(nx, 1, nz);
       normal[o] = nx / len; normal[o + 1] = 1 / len; normal[o + 2] = nz / len;
 
-      this.groundColor(s).toArray(color, o);
+      const shade = this.groundColor(s);
+      if (s.wet <= 0) tint?.(p.x + i * cell, p.y + j * cell, shade);
+      shade.toArray(color, o);
       bare[v] = snowless(this.terrain, s);
 
       near[v] = s.wet > -0.3 ? 1 : 0;
@@ -260,6 +266,11 @@ export class TerrainMesh {
       c.add(this.blend);
     }
     return c.lerp(BANK_COLOR, smoothstep(-0.25, 0, s.wet) * 0.8);
+  }
+
+  // Builds what's already built about a spot afresh, at once, where its colours have changed.
+  recolor(x: number, y: number, radius: number) {
+    for (const p of this.patches.values()) if (p.group && distTo(p, x, y) < radius) { const { visible } = p.group; this.dispose(p); this.build(p); p.group!.visible = visible; }
   }
 
   private dispose(p: Patch) {

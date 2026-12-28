@@ -23,13 +23,11 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
   const usingCanoe = inWater && stats.canoes > 0;
   const carryingCanoe = !inWater && stats.canoes > 0;
 
-  const nightBootsMult = stats.nightBoots > 0 && !isDaylight(stats.daysTraveled) && !usingCanoe ? 1.5 : 1;
   const weak = weakness(stats.hunger); // it tells on your legs, not in a canoe
 
   const speed =
     (usingCanoe ? 1.5 : props.speedMultiplier * (carryingCanoe ? 0.45 : 1) * (1 - WEAKNESS.slower * weak)) *
     weather.moveMult *
-    nightBootsMult *
     opts.slopeMult *
     (opts.deepWading ? DEEP_WADE_SPEED_MULT : 1);
 
@@ -40,7 +38,7 @@ export function getTravel(stats: PlayerStats, biome: Biome, weather: WeatherEffe
     : props.energyDrainPerTile * (carryingCanoe ? 2.75 : 1) * slopeEnergyMult * (1 + WEAKNESS.effort * weak);
   const effectiveBiome: BiomeProperties = { ...props, energyDrainPerTile };
 
-  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome, nightBootsMult };
+  return { inWater, usingCanoe, carryingCanoe, speed, effectiveBiome };
 }
 
 // ── Rest ──────────────────────────────────────────────────────────────────────
@@ -102,7 +100,8 @@ const CAMPFIRE_MIN_BURN_HOURS = 4;
 const CAMPFIRE_DAWN_BURN_BUFFER_HOURS = 2;
 // Scaled by intensity (1=light, 3=heavy). Thunderstorms use the rain curve.
 const CAMPFIRE_RAIN_MULT_BY_INTENSITY     = [1.3, 2.2, 4] as const;
-const CAMPFIRE_BLIZZARD_MULT_BY_INTENSITY = [1.2, 2,   3] as const;
+const CAMPFIRE_SNOW_MULT_BY_INTENSITY     = [1.1, 1.3, 1.6] as const;
+const CAMPFIRE_BLIZZARD_MULT = 4;
 
 export function campfireBurnHours(daysTraveled: number): number {
   return Math.max(CAMPFIRE_MIN_BURN_HOURS, hoursUntilNextDawn(daysTraveled) + CAMPFIRE_DAWN_BURN_BUFFER_HOURS);
@@ -117,7 +116,8 @@ export function campfireBuildDays(biome: Biome, weather: WeatherEvent): number |
 
   const i = weather.intensity - 1;
   const weatherMult =
-    weather.type === 'blizzard' ? CAMPFIRE_BLIZZARD_MULT_BY_INTENSITY[i] :
+    weather.type === 'blizzard' ? CAMPFIRE_BLIZZARD_MULT :
+    weather.type === 'snow' ? CAMPFIRE_SNOW_MULT_BY_INTENSITY[i] :
     weather.type === 'rain' || weather.type === 'thunderstorm' ? CAMPFIRE_RAIN_MULT_BY_INTENSITY[i] : 1;
   return CAMPFIRE_BASE_DAYS * timberMult * weatherMult;
 }

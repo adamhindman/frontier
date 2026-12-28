@@ -5,8 +5,9 @@ import { hungerStage } from '../hunger';
 import { getWarmthLabel, WET_PENALTY_SOAKED } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
+import { ARTIFACT_IDS, ARTIFACTS, type ArtifactId } from './artifacts';
 import type { CanoeOption, Expedition } from './expedition';
-import type { Inventory } from './inventory';
+import { ITEMS, type Inventory } from './inventory';
 import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
@@ -22,6 +23,9 @@ const NAMED = 5; // seconds a condition's icon has its name beside it
 const ICONS = {
   wet: '<path fill-rule="evenodd" d="M8 1.5L1 5.5L3.5 11.5L5.5 10.7V22.5H18.5V10.7L20.5 11.5L23 5.5L16 1.5C15 4 9 4 8 1.5ZM12 7C12 7 8 12.6 8 15.5a4 4 0 0 0 8 0C16 12.6 12 7 12 7Z"/>',
   bowl: '<path d="M1.5 10h21c0 5-2.6 8.3-6.5 9.6V22H8v-2.4C4.1 18.3 1.5 15 1.5 10Z"/><ellipse cx="12" cy="8" rx="10.5" ry="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  // A hand and a foot, with pain shooting from the joint.
+  wrist: '<path d="M7.6 9.5h8.8v4.2c0 1.6-1.4 2.4-1.4 4V23H9v-5.3c0-1.6-1.4-2.4-1.4-4Z"/><path d="M8.7 10V4.6M11 10V2.3M13.2 10V2.3M15.4 10V4.2M8.8 13.6L4.6 9.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M5.8 17.6L2 16.4M6 20.6L2.6 22.2M18.2 17.6L22 16.4M18 20.6L21.4 22.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  ankle: '<path d="M4 1h7.2l-.6 10.6c0 2 1.4 3 3.6 3.8l5 1.7c2 .7 2.8 2 2.8 4.4H3.6c-.9-2.6-.6-4.6.2-6.4.5-1.2.7-2.3.7-3.6Z"/><path d="M14 10.4L16.2 6.6M16.2 12.6L20.4 10.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
 };
 const CANOE_LABELS: Record<CanoeOption, string> = {
   build: 'Build', resume: 'Keep building', carry: 'Carry canoe', set_down: 'Set canoe down', paddling: 'Canoe',
@@ -32,6 +36,8 @@ export interface HudState {
   headingDeg: number;
   milesCounted: number; // since the counter was last reset
   flying: boolean;
+  lenses: boolean; // you have the Night Lenses on
+  gem: { x: number; y: number; glow: number } | null; // while the Landmark Gem's out: where the light is in it, from -1 to 1 (y downward, up being the way you're facing), and how bright
   fps: number;
   paused: boolean;
   surveying: string | null; // while looking through the spyglass: a line to show under the crosshair, if any
@@ -87,22 +93,25 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const camp = button('C', 'build_campfire');
   const survey = button('V', 'survey'), build = button('B', 'build_canoe', 'build_rack', 'build_trap');
-  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['lantern', 'KeyL'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
+  for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
     buttons.push([code, $(id)]);
   }
   $('pause').addEventListener('click', controls.pause);
 
-  // The journal's tabs: directions, quests, places, renown, reputation.
-  for (const tab of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
-    tab.addEventListener('mousedown', e => e.preventDefault());
-    tab.addEventListener('click', () => {
-      for (const t of document.querySelectorAll<HTMLButtonElement>('#journal-tabs button')) {
-        t.classList.toggle('active', t === tab);
-        $(t.dataset.tab!).hidden = t !== tab;
-      }
-    });
+  // The tabs of the journal (directions, quests, places, renown, reputation) and the pack (gear, artifacts).
+  for (const nav of document.querySelectorAll('#hud .tabs')) {
+    const tabs = nav.querySelectorAll('button');
+    for (const tab of tabs) {
+      tab.addEventListener('mousedown', e => e.preventDefault());
+      tab.addEventListener('click', () => {
+        for (const t of tabs) {
+          t.classList.toggle('active', t === tab);
+          $(t.dataset.tab!).hidden = t !== tab;
+        }
+      });
+    }
   }
 
   $('compass-card').innerHTML = compassCard();
@@ -121,7 +130,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   };
   const health = bar('Health'), energy = bar('Energy'), warmth = bar('Warmth');
 
-  // What ails you, as icons that stack from the top. Wet is named as it comes.
+  // What ails you, as icons that stack from the top. Wet and an injury are named as they come.
   // Hunger waits for your stomach: its icon comes, or turns yellow, then red, once the first
   // noise of its stage has ended, and it's named after every noise.
   const hungerLevel = () => ({ fed: 0, hungry: 1, famished: 2, starving: 3, wasting: 3 })[hungerStage(expedition.stats.hunger)];
@@ -147,7 +156,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.dataset.kind = kind;
       const hint = icon === 'bowl' ? '<small>Press E to eat</small>' : kind === 'soaked' ? '<small>Get to a fire, quickly</small>' : '';
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}${hint}</span>`;
-      if (kind === 'soaked' || (kind === 'wet' && !old.has('soaked'))) nameCondition(el); // not as you dry out
+      if (kind === 'injured' || kind === 'soaked' || (kind === 'wet' && !old.has('soaked'))) nameCondition(el); // not as you dry out
       return el;
     }));
   }
@@ -224,15 +233,44 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     $('bearings').replaceChildren(...sketch.notes.map(n => Object.assign(document.createElement('p'), { textContent: n })));
   }
 
+  // Whether an artifact is in use, for those that aren't always: null for the rest, which work by themselves.
+  let lensesOn = false, gemOut = false; // as of the last update
+  function artifactUse(id: ArtifactId): { on: boolean; text: string } | null {
+    const inUse = (on: boolean) => ({ on, text: on ? 'In use' : 'Not in use' });
+    switch (id) {
+      case 'worklight_lantern': return inUse(expedition.stats.worklightOn);
+      case 'night_lenses': return inUse(lensesOn);
+      case 'landmark_gem': return inUse(gemOut);
+      case 'mending_cuff': return inUse(!!expedition.injury);
+      case 'shrieking_coil': {
+        if (expedition.isCoilReady) return { on: true, text: 'Ready' };
+        const hours = Math.ceil((expedition.stats.coilReady - expedition.stats.daysTraveled) * 24);
+        return { on: false, text: `Ready in ${hours} hour${hours === 1 ? '' : 's'}` };
+      }
+      default: return null;
+    }
+  }
+
   let packShows = '';
   function fillPack() {
     // Rebuilt only when something changed.
-    const { contents, worn } = inventory, shows = JSON.stringify([contents, worn]);
+    const { worn } = inventory, contents = inventory.contents.filter(({ item }) => !(item in ARTIFACTS));
+    const artifacts = ARTIFACT_IDS.filter(id => inventory.has(id)).map(id => ({ id, use: artifactUse(id) }));
+    const shows = JSON.stringify([contents, worn, artifacts]);
     if (shows === packShows) return;
     packShows = shows;
+    $('artifacts').replaceChildren(...artifacts.map(({ id, use }) => {
+      const make = (tag: string, textContent: string) => Object.assign(document.createElement(tag), { textContent });
+      const el = document.createElement('div'), name = make('strong', ITEMS[id].name), state = make('em', use?.text ?? ''), { key } = ARTIFACTS[id];
+      if (key) name.append(make('kbd', key));
+      state.classList.toggle('idle', !use?.on);
+      el.append(name, state, make('span', ITEMS[id].note));
+      return el;
+    }));
+    if (!artifacts.length) $('artifacts').textContent = 'You haven’t found any yet.';
     const heading = (text: string) => Object.assign(document.createElement('h2'), { textContent: text });
     const wearing = worn.map(({ name }) => Object.assign(document.createElement('div'), { textContent: name }));
-    $('pack').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...contents.map(({ item, name, count }) => {
+    $('gear').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...contents.map(({ item, name, count }) => {
       const el = document.createElement('div');
       // You only ever have the one rifle, so it goes uncounted.
       el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
@@ -342,7 +380,15 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('target').textContent = s.surveying ?? '';
 
       $('compass-card').setAttribute('transform', `rotate(${-s.headingDeg})`);
+      $('gem').toggleAttribute('hidden', !s.gem); // an SVG has no `hidden` of its own
+      if (s.gem) {
+        const { x, y, glow } = s.gem;
+        $('gem-light').setAttribute('transform', `translate(${(x * 54).toFixed(1)} ${(y * 54).toFixed(1)}) scale(${(0.75 + 0.25 * glow).toFixed(3)})`);
+        $('gem-light').setAttribute('opacity', glow.toFixed(3));
+      }
 
+      lensesOn = s.lenses;
+      gemOut = !!s.gem;
       if (now - updatedAt < 150) return;
       const passed = (now - updatedAt) / 1000;
       updatedAt = now;
@@ -360,6 +406,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         if (hungerShown === 1) conditions.push(['hungry', 'bowl', 'Hungry']);
         if (hungerShown === 2) conditions.push(['famished', 'bowl', 'Very hungry']);
         if (hungerShown === 3) conditions.push(['starving', 'bowl', 'Starving']);
+        const { injury } = expedition;
+        if (injury) conditions.push([injury.splinted ? 'splinted' : 'injured', injury.kind, `Injured ${injury.kind}`]);
         showConditions(conditions);
         const hunger = $('conditions').querySelector('.hungry, .famished, .starving');
         if (heard && hunger) nameCondition(hunger);
@@ -375,8 +423,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const other = option === 'build' && (inventory.has('trap') || !expedition.rackRefusal(s.x, s.y) || !expedition.trapRefusal(s.x, s.y, 0));
       build(resuming ? 'Keep building' : CANOE_LABELS[option], grounded ?? (!resuming && other ? null : cant));
       for (const [code, el] of buttons) el.hidden = s.lacks(code);
-      $('lantern').hidden = stats.worklightLantern <= 0;
-      $('lantern').classList.toggle('active', stats.worklightOn);
+      $('hud').style.setProperty('--under-menu', `${$('menu').offsetHeight + 10}px`); // the panels open below it, on one row or two
       if (!$('journal').hidden) fillJournal();
       if (!$('map-panel').hidden) fillMap();
       $('journal-button').classList.toggle('active', !$('journal').hidden);

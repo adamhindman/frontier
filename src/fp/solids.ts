@@ -17,8 +17,12 @@ export interface Block {
   top?: 'ridge' | 'point'; // drawn narrowing to a ridge along its width, like a gabled roof, or to a point
 }
 
+/** Ground of its own, such as a mesa: how high it is at a spot in world metres, or null beyond it. You walk up it where it isn't too steep. */
+export interface Hill { x: number; z: number; radius: number; top: (x: number, z: number) => number | null }
+
 interface Spot { x: number; y: number; z: number }
-interface Entry { blocks: Block[]; footholds: Block[]; x: number; z: number; radius: number }
+interface Entry { blocks: Block[]; footholds: Block[]; hill?: Hill; x: number; z: number; radius: number }
+const ROUND = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)] as const);
 
 // Local offset to world, matching THREE's rotateY.
 export const turn = (x: number, z: number, rot: number) =>
@@ -40,9 +44,9 @@ export class Solids {
 
   // Where what you stand on isn't what you see (stepping stones), `footholds`
   // are the stones you see: climbing up puts you on one of those.
-  add(id: string, x: number, z: number, blocks: Block[], footholds: Block[] = []) {
-    const radius = Math.max(0, ...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d)));
-    this.entries.set(id, { blocks, footholds, x, z, radius });
+  add(id: string, x: number, z: number, blocks: Block[], footholds: Block[] = [], hill?: Hill) {
+    const radius = Math.max(0, hill ? Math.hypot(hill.x - x, hill.z - z) + hill.radius : 0, ...blocks.map(b => Math.hypot(b.x - x, b.z - z) + Math.max(b.w, b.d)));
+    this.entries.set(id, { blocks, footholds, hill, x, z, radius });
     this.onAdd(x, z, radius);
   }
   remove(id: string) { this.entries.delete(id); }
@@ -55,6 +59,8 @@ export class Solids {
     for (const e of this.entries.values()) {
       if (!isNear(e, x, z)) continue;
       for (const b of e.blocks) if (b.y1 <= feet + STEP_UP && (best === null || b.y1 > best) && over(b, x, z, 0)) best = b.y1;
+      const top = e.hill?.top(x, z) ?? null;
+      if (top !== null && top <= feet + STEP_UP && (best === null || top > best)) best = top;
     }
     return best;
   }
@@ -64,6 +70,9 @@ export class Solids {
     for (const e of this.entries.values()) {
       if (!isNear(e, x, z)) continue;
       for (const b of e.blocks) if (b.y1 > feet + STEP_UP && b.y0 < feet + HEADROOM && over(b, x, z, body)) return true;
+      if (!e.hill) continue;
+      const high = (px: number, pz: number) => (e.hill!.top(px, pz) ?? -Infinity) > feet + STEP_UP;
+      if (high(x, z) || (body && ROUND.some(([c, s]) => high(x + c * body, z + s * body)))) return true;
     }
     return false;
   }
@@ -130,6 +139,10 @@ export class Solids {
         }
         if (into < out && into > 0) nearest = into;
       }
+      if (e.hill) for (let d = 0.5; d < nearest; d += 0.5) {
+        const top = e.hill.top(from.x + dir.x * d, from.z + dir.z * d);
+        if (top !== null && from.y + dir.y * d < top) { nearest = d; break; }
+      }
     }
     return nearest < far ? nearest : null;
   }
@@ -139,6 +152,7 @@ export class Solids {
     for (const e of this.entries.values()) {
       if (!isNear(e, x, z)) continue;
       for (const b of e.blocks) if (b.y1 > ground && b.y0 < ground + 0.6 && over(b, x, z, 0.08)) return true;
+      if ((e.hill?.top(x, z) ?? -Infinity) > ground + 0.05) return true; // not if that's the ground meant, as on a waterfall's headland
     }
     return false;
   }

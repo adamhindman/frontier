@@ -332,14 +332,14 @@ const DRESS: Record<PeopleId, (b: Builder, look: Look) => void> = {
         for (const [i, c] of glass.slice(0, 3).entries()) b.rock(s * 0.114, 1.597 - i * 0.026, 0.01, 0.011, 0.013, 0.011, c, 0, 0);
       }
     } else {
-      // A low round crown and a wide brim, dipping front and back. A short beard.
+      // A low round crown and a wide brim, dipping front and back. A short beard, once grown.
       b.limb([[0, 1.71, -0.01], [0, 1.79, -0.01], [0, 1.825, -0.01]], [0.122, 0.112, 0.07], straw, 14);
       b.loft([0.11, 0.2, 0.29].map((r, i) => Array.from({ length: 25 }, (_, k): Point => {
         const a = k / 24 * Math.PI * 2;
         return [Math.cos(a) * r, 1.722 - i * 0.004 - Math.abs(Math.sin(a)) * i * 0.016, -0.01 + Math.sin(a) * r];
       })), straw, 0.12);
       b.limb([[0, 1.724, -0.01], [0, 1.75, -0.01]], [0.126, 0.122], band, 14, 0, { cap: 0 });
-      b.rock(0, 1.555, 0.07, 0.066, 0.05, 0.055, look.hair, 0.08, 1);
+      if (!look.child) b.rock(0, 1.555, 0.07, 0.066, 0.05, 0.055, look.hair, 0.08, 1);
     }
   },
 
@@ -379,7 +379,7 @@ const DRESS: Record<PeopleId, (b: Builder, look: Look) => void> = {
       b.rock(Math.cos(a) * 0.117, 1.737, -0.012 + Math.sin(a) * 0.122, 0.036, 0.034, 0.034, fur, 0.25, 0);
     }
     if (look.woman) plait(b, [[0.05, 1.6, -0.08], [0.115, 1.5, 0.02], [0.12, 1.36, 0.135], [0.11, 1.12, 0.14]], 0.033, look.hair, WOOD);
-    else {
+    else if (!look.child) {
       b.rock(0, 1.515, 0.085, 0.094, 0.125, 0.065, look.hair, 0.16, 2);
       b.rock(0, 1.59, 0.112, 0.07, 0.024, 0.035, look.hair, 0.15, 1);
     }

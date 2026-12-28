@@ -4,7 +4,7 @@ import { buildHumbleHome } from './humbleHomes';
 import { randomFrom } from './landmarks';
 import { ACTS, JOINT, poseOf, sink } from './peopleMotion';
 import { buildPerson } from './peopleShapes';
-import { NATION_IDS, lookFor } from './peoples';
+import { NATION_IDS, lookFor, type Look } from './peoples';
 
 const people = NATION_IDS.flatMap(nation => [false, true].map(woman => ({ name: `${nation} ${woman ? 'woman' : 'man'}`, geometry: buildPerson(lookFor(nation, woman, randomFrom(nation))) })));
 
@@ -29,6 +29,21 @@ describe('people', () => {
       }
       expect(worst, name).toBeLessThan(1e-5);
       expect(joint, name).toBeLessThan(Object.keys(JOINT).length);
+    }
+  });
+
+  it('grow no beards as children', () => {
+    // Points the colour of their hair, about the mouth and chin.
+    const beard = (look: Look) => {
+      const geometry = buildPerson({ ...look, hair: '#00ff00' }), at = geometry.getAttribute('position'), hex = geometry.getAttribute('color');
+      let n = 0;
+      for (let i = 0; i < at.count; i++) if (hex.getY(i) > 0.4 && hex.getX(i) < 0.1 && hex.getZ(i) < 0.1 && at.getY(i) < 1.6 && at.getZ(i) > 0.08) n++;
+      return n;
+    };
+    for (const nation of NATION_IDS) {
+      const looks = Array.from({ length: 9 }, (_, i): Look => ({ ...lookFor(nation, false, randomFrom(nation)), style: (i + 0.5) / 9 }));
+      expect(Math.max(...looks.map(beard)), `${nation} men`).toBeGreaterThan(0);
+      for (const look of looks) expect(beard({ ...look, child: true }), `a ${nation} boy`).toBe(0);
     }
   });
 

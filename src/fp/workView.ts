@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { Method } from './crafting';
+import { inHand } from './environment';
 import { Builder, type Point } from './modelBuilder';
 import { bringNear } from './nearView';
 
@@ -15,7 +16,7 @@ interface Bench {
   update(dt: number, progress: number): boolean;
 }
 
-const material = () => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+const material = () => inHand(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }));
 const UP = new THREE.Vector3(0, 1, 0);
 
 // ── Sewing ──
@@ -72,7 +73,7 @@ class Sewing implements Bench {
   private phase = 0;
 
   constructor() {
-    const sinew = new THREE.MeshLambertMaterial({ color: '#2e2118', fog: false });
+    const sinew = inHand(new THREE.MeshLambertMaterial({ color: '#2e2118', fog: false }));
     this.stitches = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0011, 0.0011, 1, 5), sinew, SEAM.stitches);
     for (let k = 0; k < SEAM.stitches; k++) {
       // Each slants over the edge.
@@ -80,7 +81,7 @@ class Sewing implements Bench {
       this.stitches.setMatrixAt(k, new THREE.Matrix4().compose(at.setY(at.y + 0.0045), new THREE.Quaternion().setFromUnitVectors(UP, slant.clone().normalize()), new THREE.Vector3(1, slant.length() * 1.7, 1)));
     }
     // Its point at the origin, running up +y to the eye.
-    this.needle = new THREE.Mesh(new THREE.CylinderGeometry(0.0021, 0.0004, 0.062, 7).translate(0, 0.031, 0), new THREE.MeshLambertMaterial({ color: '#e9dfc4', emissive: '#2b2820', fog: false }));
+    this.needle = new THREE.Mesh(new THREE.CylinderGeometry(0.0021, 0.0004, 0.062, 7).translate(0, 0.031, 0), inHand(new THREE.MeshLambertMaterial({ color: '#e9dfc4', emissive: '#2b2820', fog: false })));
     this.thread = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 1, 5).translate(0, 0.5, 0), sinew);
     this.group.add(new THREE.Mesh(buildFurs(), material()), this.stitches, this.needle, this.thread);
   }

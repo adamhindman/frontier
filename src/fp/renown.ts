@@ -2,10 +2,11 @@
 // spyglass, for part of what it's worth, and discovered when you come up to it
 // and touch it, for the rest, and named then. No DOM or Three.js.
 
-export type FindKind = 'landmark' | 'peak' | 'lake' | 'ruins' | 'capital';
+export type FindKind = 'landmark' | 'wonder' | 'peak' | 'lake' | 'ruins' | 'capital';
 
 export const WORTH: Record<FindKind, { sighted: number; discovered: number }> = {
   landmark: { sighted: 1, discovered: 3 },
+  wonder:   { sighted: 2, discovered: 6 }, // the rare sights of wonders.ts
   peak:     { sighted: 1, discovered: 4 },
   lake:     { sighted: 1, discovered: 3 },
   ruins:    { sighted: 3, discovered: 10 },

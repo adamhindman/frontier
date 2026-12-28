@@ -1,4 +1,4 @@
-// Snow lying on the ground in winter. It settles once a blizzard has reached
+// Snow lying on the ground in winter. It settles once any snow has fallen on
 // you that winter, and melts once spring has begun, but only ever while you
 // rest with your eyes shut, so you never see it change. The lakes freeze and
 // thaw with it. main.ts puts it into the ground, trees and grass (`showSnow`).
@@ -9,7 +9,7 @@ import { smoothstep, type Terrain, type TerrainSample } from './terrain';
 export interface SnowSave { fallen: boolean; lying: boolean }
 
 export class SnowCover {
-  fallen: boolean; // whether a blizzard has reached you this winter
+  fallen: boolean; // whether any has fallen on you this winter
   lying: boolean;
 
   constructor(save?: SnowSave) {
@@ -22,7 +22,7 @@ export class SnowCover {
   // The weather where you are, as time goes by.
   feel(daysTraveled: number, weather: WeatherEvent) {
     if (!isWinter(daysTraveled)) this.fallen = false;
-    else if (weather.type === 'blizzard') this.fallen = true;
+    else if (weather.type === 'snow' || weather.type === 'blizzard') this.fallen = true;
   }
 
   // While your eyes are shut: lets the snow settle or melt, and says whether it did.

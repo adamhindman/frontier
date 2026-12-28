@@ -20,8 +20,8 @@ export class NaturalFinds {
   private lakes = new Map<string, NaturalStop | null>(); // by LAKE_CELL square
   private offRoute: NaturalStop[] = [];                   // peaks found that the directions don't use
 
-  // known: the peaks and lakes the directions use.
-  constructor(private terrain: Terrain, private known: () => NaturalStop[]) {}
+  // known: the peaks and lakes the directions use, or at least any near (x, y).
+  constructor(private terrain: Terrain, private known: (x: number, y: number) => NaturalStop[]) {}
 
   // Whether peakAt() has the answer for (x, y) already, and won't have to work it out.
   knowsPeak(x: number, y: number): boolean { return this.peaks.has(peakKey(x, y)); }
@@ -31,7 +31,7 @@ export class NaturalFinds {
     const key = peakKey(x, y);
     let peak = this.peaks.get(key);
     if (peak === undefined) {
-      const here = this.known().find(p => p.natural === 'peak' && Math.hypot(p.x - x, p.y - y) < ON_TOP);
+      const here = this.known(x, y).find(p => p.natural === 'peak' && Math.hypot(p.x - x, p.y - y) < ON_TOP);
       if (here) { this.peaks.set(key, here); return here; }
       // Up the mountain in long strides first, over the bumps on its flanks.
       const h = (px: number, py: number) => this.terrain.sample(px, py).height;
@@ -51,7 +51,7 @@ export class NaturalFinds {
       // One the directions use counts however high it is, even where the climb
       // ends on a shoulder of it. Others only if they're snow-capped, really
       // tall, and nothing stands on them.
-      peak = this.known().find(near) ?? (!found ? null : this.offRoute.find(near)
+      peak = this.known(top.x, top.y).find(near) ?? (!found ? null : this.offRoute.find(near)
         ?? (this.terrain.biomeOf(this.terrain.sample(found.x, found.y)) === 'snow' ? { ...found, id: `peak:${found.x},${found.y}`, marker: undefined } : null));
       if (peak?.id.startsWith('peak:') && !this.offRoute.includes(peak)) this.offRoute.push(peak);
       this.peaks.set(key, peak);
@@ -72,6 +72,6 @@ export class NaturalFinds {
   }
 
   private same(found: NaturalStop, own: NaturalStop): NaturalStop {
-    return this.known().find(k => k.natural === found.natural && Math.hypot(k.x - found.x, k.y - found.y) < SAME) ?? own;
+    return this.known(found.x, found.y).find(k => k.natural === found.natural && Math.hypot(k.x - found.x, k.y - found.y) < SAME) ?? own;
   }
 }

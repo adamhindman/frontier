@@ -22,14 +22,24 @@ export const ITEMS = {
   trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },
   bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all.' },
   coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.', worn: true },
-  // Caught with the line (fishing.ts).
+  // The line is from traders (trade.ts), and fish are caught with it (fishing.ts).
+  fishing: { name: 'Fishing line and hooks', note: 'Waxed line on a wooden winder, and a few steel hooks stuck in a cork.' },
   fish: { name: 'Raw fish', note: 'Trout. Half a meal each, once they’re cooked or smoked, and they won’t keep more than a day.' },
   cookedFish: { name: 'Cooked fish', note: 'Done over a campfire. They keep a couple of days.' },
   smokedFish: { name: 'Smoked fish', note: 'Brown, oily and good to eat as they are. They keep for weeks.' },
   // From the Commodore, once you've reported at the City. The medal is only a keepsake.
   medal: { name: 'Medal', note: 'Gilt, on a crimson ribbon. The Commodore pinned it on you himself.' },
-  fishing: { name: 'Fishing line and hooks', note: 'Waxed line on a wooden winder, and a few steel hooks stuck in a cork.' },
   goods: { name: 'Trade goods', note: 'Beads, mirrors and cloth, for the people of the country. Traders take them, and chiefs and elders prize them.' },
+  // The ancients' (artifacts.ts): found in ruins, or bought from traders. Which you own is kept in the stats, too.
+  // Their notes leave out the keys, which the pack's Artifacts tab shows beside them.
+  worklight_lantern: { name: 'Worklight Lantern', note: 'Dark red glass that lights itself, to survey and work by at night.' },
+  night_lenses: { name: 'Night Lenses', note: 'They show you what’s warm, in the dark.' },
+  mending_cuff: { name: 'Mending Cuff', note: 'It closes round a hurt ankle or wrist by itself, which mends in half the time.' },
+  shrieking_coil: { name: 'Shrieking Coil', note: 'You hear only a hum, but every animal near you runs from it. It works once a day.' },
+  balance_wheel: { name: 'Balance Wheel', note: 'It keeps you upright on steep ground, and whirs higher as your footing goes.' },
+  landmark_gem: { name: 'Landmark Gem', note: 'The light in it moves towards the nearest landmark that would earn you renown.' },
+  water_striders: { name: 'Water Striders', note: 'Clamped under your boots. They hold you up on any water but rapids for a few seconds, if you run.' },
+  hunters_veil: { name: 'Hunter’s Veil', note: 'Animals must be twice as near to see you, as long as you move slowly.' },
 } as const;
 export type Item = keyof typeof ITEMS;
 // Clothes: you wear one of each you have, and carry any others.

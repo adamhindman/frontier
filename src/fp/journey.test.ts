@@ -7,11 +7,11 @@ import { bearingOf, milesBetween } from '../ruins';
 // Planning the routes takes seconds, and they come only of the seed, the start
 // and the goals, so journeys alike in those share them. That they're planned
 // the same each time is for route.test.ts.
-const planned = new Map<string, Journey['routes']>();
+const planned = new Map<string, Journey['routes'][number]>();
 class SharedJourney extends Journey {
-  get routes() {
-    const key = JSON.stringify([this['seed'], this.start, this.goals]);
-    if (!planned.has(key)) planned.set(key, super.routes);
+  protected planLeg(leg: number) {
+    const key = JSON.stringify([this['seed'], this.start, this.goals, leg]);
+    if (!planned.has(key)) planned.set(key, super.planLeg(leg));
     return planned.get(key)!;
   }
 }
@@ -76,7 +76,7 @@ describe('Journey', () => {
       if (artifact) expect(journey.takeArtifact(p.id)).toBe(artifact);
       expect(journey.artifactIn(p.id)).toBeNull();
     }
-    expect(stats.nightBoots + stats.worklightLantern).toBe(2);
+    expect(stats.worklightLantern).toBe(stats.artifacts.includes('worklight_lantern') ? 1 : 0);
     expect(journey.capitalUnlocked).toBe(true);
 
     const { tileX, tileY } = journey.capital;
@@ -251,10 +251,16 @@ describe('Journey', () => {
     expect(create('expedition-1', JSON.parse(JSON.stringify(old))).journey.foundAt('ruins_0')).toBe(journey.carvings('ruins_0'));
   });
 
-  it('leaves each working artifact in one of the ruins', () => {
-    const { journey } = create();
-    const held = [0, 1, 2, 3].map(i => journey.artifactIn(`ruins_${i}`)?.id).filter(Boolean);
-    expect(held.sort()).toEqual(['night_boots', 'worklight_lantern']);
+  it('never leaves the same artifact in two ruins, nor one you own, and keeps emptied ruins empty', () => {
+    const { journey, stats } = create();
+    const ids = [0, 1, 2, 3, 4, 5, 6].map(i => `ruins_${i}`), lying = () => ids.map(id => journey.artifactIn(id)).filter(a => a !== null);
+    expect(new Set(lying()).size).toBe(lying().length);
+    const at = ids.find(id => journey.artifactIn(id));
+    if (!at) return;
+    const taken = journey.takeArtifact(at)!;
+    expect(stats.artifacts).toContain(taken);
+    expect(lying()).not.toContain(taken);
+    expect(create('expedition-1', JSON.parse(JSON.stringify(journey.toSave()))).journey.artifactIn(at)).toBeNull();
   });
 
   it('keeps names, knowledge and quests through a save', () => {

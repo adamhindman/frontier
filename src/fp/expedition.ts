@@ -13,6 +13,7 @@ import {
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
 import { createWeatherSystem, dayOfYear, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
+import { COIL_RECHARGE, CUFF_MENDS, isArtifact } from './artifacts';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
 import { PROJECTS, type ProjectId, type Workshop } from './crafting';
 import { FISH_PACE, type Landed } from './fishing';
@@ -175,6 +176,8 @@ export class Expedition {
   rabbitsFeed: ((x: number, y: number) => boolean) | null = null;
   // Whether you stand on stonework here, such as a ford, dry above any water.
   dryFooting: ((x: number, y: number) => boolean) | null = null;
+  // Whether the Water Striders are holding you up (striders.ts), when it's all open going.
+  skimming: (() => boolean) | null = null;
 
   // How much warmer your clothes make the air feel, in °F, and your bedding too
   // if you're asleep in camp. Set by the game, which has your pack.
@@ -199,6 +202,9 @@ export class Expedition {
       if (key in saved) (fresh as unknown as Record<string, unknown>)[key] = saved[key];
     }
     this.stats = { ...fresh, activeAction: null };
+    // The Night Lenses were once boots, and the Landmark Gem a needle, then a lodestone. Anything else unknown is from older still.
+    const renamed: Record<string, string> = { night_boots: 'night_lenses', homing_needle: 'landmark_gem', aurenni_lodestone: 'landmark_gem' };
+    this.stats.artifacts = [...new Set(this.stats.artifacts.map(id => renamed[id] ?? id))].filter(isArtifact);
     this.stomach = new Stomach(this.stats.hunger);
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
     this.ashes = (save?.ashes ?? []).slice(-MOST_ASHES);
@@ -256,9 +262,10 @@ export class Expedition {
 
   conditions(x: number, y: number) {
     let sample = this.ground(x, y);
+    const open = this.isIce(x, y) || (sample.wet > 0 && !!this.skimming?.()); // open going, whatever the shore's like
     // On stones over water, you go as on the land around.
     if (sample.wet > 0 && this.dryFooting?.(x, y)) sample = { ...sample, wet: -0.01, elev: Math.max(sample.elev, 0.28) };
-    const biome = this.isIce(x, y) ? 'plains' : this.terrain.biomeOf(sample); // open going, whatever the shore's like
+    const biome = open ? 'plains' : this.terrain.biomeOf(sample);
     const tempF = computeAmbientTemp(biome, sample.elev, this.stats.daysTraveled % 1) + seasonTemp(this.stats.daysTraveled);
     const event = this.weatherOverride ?? this.weatherSystem.getCurrentEvent(this.stats.daysTraveled);
     const weather = resolveWeatherForTemp(event, tempF);
@@ -571,8 +578,16 @@ export class Expedition {
   }
 
   private mend(days: number) {
-    if (this.injury && (this.injury.left -= days) <= 0) this.injury = null;
+    if (this.injury && (this.injury.left -= days * (this.stats.artifacts.includes('mending_cuff') ? CUFF_MENDS : 1)) <= 0) this.injury = null;
   }
+
+  // Sets off the Shrieking Coil. Whether it went: it takes a day to gather itself again.
+  soundCoil(): boolean {
+    if (!this.stats.artifacts.includes('shrieking_coil') || !this.isCoilReady) return false;
+    this.stats.coilReady = this.stats.daysTraveled + COIL_RECHARGE;
+    return true;
+  }
+  get isCoilReady() { return this.stats.daysTraveled >= this.stats.coilReady; }
 
   // A wolf bit you. Unlike a bear's mauling, enough of these will kill you.
   bitten() {

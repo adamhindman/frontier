@@ -24,6 +24,7 @@ export interface Bearing {
   lamp: boolean;
   weather: WeatherEvent;
   water: number;    // 0 to 1: how loud rivers and surf are here
+  veiled?: boolean; // you've the Hunter's Veil
 }
 
 export const CROUCH = {
@@ -36,6 +37,9 @@ export const CROUCH = {
 // Standing still, and what moving adds at a full walk (or crouched, a full creep).
 const SEEN = { upright: 1.3, walking: 0.7, running: 0.9, crouched: 0.45, creeping: 0.45 };
 const HEARD = { walking: 0.8, running: 1.8, creeping: 0.3 };
+// The Hunter's Veil (artifacts.ts), a mesh that takes on the colours behind it a moment late: how much of you shows
+// through it while you go no faster than `slow`, as a share of a walk. By `fast` it can't keep up. It muffles nothing.
+const VEIL = { shows: 0.5, slow: 0.45, fast: 0.9 };
 const LAMPLIT = 2.4; // seen by your lantern on a dark night, however you hold yourself
 const TREAD: Record<Ground, number> = {
   grass: 0.85, sand: 0.7, mud: 0.9, snow: 1.1, ice: 1.1, rock: 1.1, stone: 1.2, leaves: 1.3, shallows: 1.4, wading: 1.4,
@@ -49,11 +53,12 @@ export function presence(b: Bearing): Presence {
   const walking = Math.min(1, b.speed / b.walk), creeping = Math.min(1, b.speed / (b.walk * CROUCH.pace));
   const upright = SEEN.upright + SEEN.walking * walking + (b.running ? SEEN.running : 0);
   const crouched = (SEEN.crouched + SEEN.creeping * creeping) * (1 - 0.5 * b.cover);
-  const haze = { blizzard: 0.2, fog: 0.2, rain: 0.1, thunderstorm: 0.1, overcast: 0, clear: 0 }[type] * intensity;
-  const seen = mix(upright, crouched, b.low) * (1 - 0.5 * b.dark) * (1 - haze);
+  const haze = { blizzard: 0.2, snow: 0.08, fog: 0.2, rain: 0.1, thunderstorm: 0.1, overcast: 0, clear: 0 }[type] * intensity;
+  const veil = b.veiled ? mix(VEIL.shows, 1, Math.max(0, Math.min(1, (b.speed / b.walk - VEIL.slow) / (VEIL.fast - VEIL.slow)))) : 1;
+  const seen = mix(upright, crouched, b.low) * (1 - 0.5 * b.dark) * (1 - haze) * veil;
 
   const step = mix(b.running ? HEARD.running : HEARD.walking * walking, HEARD.creeping * creeping, b.low);
-  const din = Math.max(b.water, { blizzard: 0.3, rain: 0.2, thunderstorm: 0.3, fog: 0, overcast: 0, clear: 0 }[type] * intensity);
+  const din = Math.max(b.water, { blizzard: 0.3, snow: 0.1, rain: 0.2, thunderstorm: 0.3, fog: 0, overcast: 0, clear: 0 }[type] * intensity);
   return {
     seen: b.lamp ? Math.max(seen, LAMPLIT * b.dark * (1 - haze)) : seen,
     heard: step * TREAD[b.ground] * (1 - 0.6 * Math.min(1, din)),

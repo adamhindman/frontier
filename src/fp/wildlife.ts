@@ -38,7 +38,7 @@ export interface Around {
 const FIREFLY_SEASONS = ['Late Spring', 'Early Summer', 'Mid Summer', 'Late Summer', 'Early Fall'];
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const wet = (w: WeatherType) => w === 'rain' || w === 'thunderstorm' || w === 'blizzard';
+const wet = (w: WeatherType) => w === 'rain' || w === 'thunderstorm' || w === 'snow' || w === 'blizzard';
 
 export class Wildlife {
   readonly group = new THREE.Group();

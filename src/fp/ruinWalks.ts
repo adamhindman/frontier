@@ -85,7 +85,7 @@ export function walkAll(kind: RuinKind, seed: string, name: keyof typeof grounds
 export function testCarvings(kind: RuinKind) {
   it.each(['a', 'b', 'c', 'd', 'e', 'f'])('hides carvings in open places you can stand before, spread out (seed %s)', seed => {
     const solids = new Solids(), sites = new RuinSites(seed, solids);
-    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, carvings: 5, artifact: 'night_boots', kind }], 6, () => 10);
+    sites.sync([{ id: 'ruins_0', tile: { tileX: 0, tileY: 0 }, carvings: 5, artifact: 'night_lenses', kind }], 6, () => 10);
     const panels = sites.carvingsOf('ruins_0');
     expect(panels.map(p => p.userData.stage)).toEqual([0, 1, 2, 3, 4]);
     for (const p of panels) {

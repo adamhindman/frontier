@@ -42,6 +42,18 @@ function run(e: Expedition, at: { x: number; y: number }, seconds: number, until
 }
 
 describe('Expedition', () => {
+  it('lets you run at full speed on the Water Striders, over the sea and in swamps', () => {
+    const sea = find((s, b) => b === 'shallow_water' && s.elev < 0.36), deep = find((_, b) => b === 'deep_water');
+    const swamp = find(s => s.wet > 0.1 && s.elev > 0.43 && s.elev < 0.47 && s.moist > 0.73);
+    const e = create(), full = e.travel(plains.x, plains.y, 0, true).speed;
+    for (const at of [sea, deep, swamp]) {
+      expect(e.travel(at.x, at.y, 0, true).running).toBe(false);
+      e.dryFooting = e.skimming = () => true;
+      expect(e.travel(at.x, at.y, 0, true)).toMatchObject({ running: true, speed: full });
+      e.dryFooting = e.skimming = null;
+    }
+  });
+
   it('runs a game day in SECONDS_PER_DAY', () => {
     const e = create(10);
     const start = e.stats.daysTraveled;
@@ -367,6 +379,33 @@ describe('Expedition', () => {
       expect(e.injury).not.toBeNull();
       run(e, plains, SECONDS_PER_DAY * 0.2, wellKept);
       expect(e.injury).toBeNull();
+    });
+
+    it('mends in half the time with the Mending Cuff', () => {
+      const e = create();
+      e.stats.artifacts.push('mending_cuff');
+      e.knockOut(false);
+      const wellKept = () => { Object.assign(e.stats, { health: 100, energy: 100, warmth: 100, hunger: 0 }); return false; };
+      run(e, plains, SECONDS_PER_DAY * 0.9, wellKept);
+      expect(e.injury).not.toBeNull();
+      run(e, plains, SECONDS_PER_DAY * 0.2, wellKept);
+      expect(e.injury).toBeNull();
+    });
+
+    it('turns the Night Boots of older saves into the Night Lenses', () => {
+      const save = JSON.parse(JSON.stringify(create().toSave()));
+      save.stats.artifacts = ['night_boots', 'worklight_lantern', 'night_lenses'];
+      expect(new Expedition(terrain, save).stats.artifacts).toEqual(['night_lenses', 'worklight_lantern']);
+    });
+
+    it('sets off the Shrieking Coil once a day, if you have it', () => {
+      const e = create();
+      expect(e.soundCoil()).toBe(false);
+      e.stats.artifacts.push('shrieking_coil');
+      expect(e.soundCoil()).toBe(true);
+      expect(e.soundCoil()).toBe(false);
+      e.stats.daysTraveled += 1.01;
+      expect(e.soundCoil()).toBe(true);
     });
   });
 

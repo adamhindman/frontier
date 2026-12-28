@@ -21,6 +21,8 @@ interface Puff {
 }
 
 const SMOKE: Puff['tint'] = [0.8, 0.81, 0.83];
+// What a miss throws up: how many puffs, the metres off at which it starts to grow and the most it grows by, and its dust's colours.
+const PLUME = { puffs: 18, grows: 40, most: 5, pale: [0.78, 0.7, 0.57], dark: [0.27, 0.22, 0.17] };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Gunsmoke {
@@ -87,11 +89,12 @@ export class Gunsmoke {
     const out = (speed: number, spread: number) => dir.clone().multiplyScalar(speed)
       .add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(spread));
     // A jet that piles up a few metres ahead, the furthest first, and a bank left hanging at the muzzle.
+    // It thins before a plume() does, so that you can see where you hit.
     const COUNT = 60;
     for (let i = COUNT; i > 0; i--) {
       const k = i / COUNT, grey = rand(0.62, 1);
       this.add({
-        at: muzzle.clone(), v: out(1.5 + 15 * k, 1.1 + 2.4 * k), life: rand(5, 10), from: 0.08, to: rand(0.4, 0.95) + 0.5 * k, swell: rand(1.4, 3),
+        at: muzzle.clone(), v: out(1.5 + 15 * k, 1.1 + 2.4 * k), life: rand(2, 4.2), from: 0.08, to: rand(0.4, 0.95) + 0.5 * k, swell: rand(1.4, 3),
         alpha: rand(0.45, 0.8), drag: rand(2.4, 3.6), tint: [0.88 * grey, 0.89 * grey, 0.91 * grey],
       });
     }
@@ -106,6 +109,26 @@ export class Gunsmoke {
     for (let i = 0; i < 12; i++) {
       const v = dir.clone().multiplyScalar(-rand(0.2, 1.2)).add(new THREE.Vector3(rand(-1, 1), rand(0.6, 3.4), rand(-1, 1))).multiplyScalar(size);
       this.add({ at: at.clone(), v, life: rand(0.5, 1.3), from: 0.05 * size, to: rand(0.2, 0.5) * size, swell: 4, alpha: 0.5, drag: 2.5, weight: 3 * size, tint });
+    }
+  }
+
+  // Where a ball misses: a plume that shows you where, so that you learn how
+  // the rifle throws. tint is what's flung up, and far how many metres off you
+  // are: it's bigger further off, or you'd never see it. Dust hangs, and drifts
+  // off with the wind; water leaps and falls back, leaving a little mist.
+  plume(at: THREE.Vector3, dir: THREE.Vector3, tint: Puff['tint'], far: number, water = false) {
+    const size = Math.min(PLUME.most, Math.max(1, far / PLUME.grows)), lum = tint[0] * 0.3 + tint[1] * 0.59 + tint[2] * 0.11;
+    this.kickUp(at, dir, tint, Math.sqrt(size));
+    // Its dust is paler than dark ground, and darker than pale, to stand out from it.
+    const towards = lum < 0.45 ? PLUME.pale : PLUME.dark;
+    const dust = water ? tint : tint.map((c, i) => c + (towards[i] - c) * 0.65) as Puff['tint'];
+    for (let i = 0; i < PLUME.puffs; i++) {
+      const k = i / PLUME.puffs, spread = rand(0.2, 0.8), falls = water && i % 3 > 0; // the last flies highest
+      const v = new THREE.Vector3(rand(-spread, spread), 1 + (falls ? 7 : 3.6) * k, rand(-spread, spread)).addScaledVector(dir, -rand(0, 0.6)).multiplyScalar(size);
+      this.add({
+        at: at.clone(), v, life: falls ? rand(0.9, 1.6) : rand(4.5, 7), from: 0.1 * size, to: rand(0.35, 0.65) * (falls ? 0.7 : 1) * size,
+        swell: 2.5, alpha: 0.65, drag: falls ? 1.5 : 2.8, weight: falls ? 7 * size : 0.2, tint: dust,
+      });
     }
   }
 

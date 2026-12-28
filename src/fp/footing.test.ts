@@ -62,6 +62,19 @@ describe('keeping your feet', () => {
     expect(descend(59, creep).heard).toEqual([]);
   });
 
+  it('is surer with the Balance Wheel: safe to 48°, and slower to go over that, with fewer tumbles', () => {
+    const balanced = true;
+    expect(descend(47, { ...run, balanced }).heard).toEqual([]);
+    expect(descend(47, run).heard).toContain('skid');
+    expect(descend(47, { balanced, seconds: 1 }).f.whir).toBeGreaterThan(0); // you hear it at work
+    expect(descend(20, { balanced, seconds: 1 }).f.whir).toBe(0);
+    expect(descend(47, { seconds: 1 }).f.whir).toBe(0);
+    expect(descend(55, { balanced }).went).toBeGreaterThan(descend(55).went * 2);
+    const luck = tumbleChance(slope(55), 1) * 0.75; // enough for a tumble without it
+    expect(descend(55, { luck, length: 40 }).heard).toContain('tumble');
+    expect(descend(55, { luck, length: 40, balanced }).heard).not.toContain('tumble');
+  });
+
   it('goes the sooner the faster you go and the steeper it is, with warning first', () => {
     const running = descend(45, run),walking = descend(58), careful = descend(65, creep);
     expect(running.heard.slice(0, 3)).toEqual(['pebbles', 'scrape', 'skid']);

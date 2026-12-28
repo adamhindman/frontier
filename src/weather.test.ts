@@ -44,8 +44,9 @@ describe('seasonTemp', () => {
     expect(at(22, 12)).toBeCloseTo(10);
     expect(at(22, 24)).toBeGreaterThan(16);
     expect(at(37, 12)).toBeCloseTo(-8);
-    expect(at(52, 12)).toBeCloseTo(-40);
-    expect(at(52, 24)).toBeLessThan(-35);
+    expect(at(52, 12)).toBeCloseTo(-41);
+    expect(at(52, 24)).toBeLessThan(-45);
+    for (let day = 47; day < 58; day++) expect(at(day, 12), `day ${day}`).toBeLessThan(-36); // not just at its middle
   });
 
   it('starts mild, in a first spring that no winter came before', () => {
@@ -76,10 +77,11 @@ describe('weatherLabel', () => {
     expect(weatherLabel(ev('thunderstorm', 3))).toBe('Heavy Storm');
   });
 
-  it('labels blizzard by intensity', () => {
-    expect(weatherLabel(ev('blizzard', 1))).toBe('Light Blizzard');
-    expect(weatherLabel(ev('blizzard', 2))).toBe('Blizzard');
-    expect(weatherLabel(ev('blizzard', 3))).toBe('Heavy Blizzard');
+  it('labels snow by intensity, and only one kind of blizzard', () => {
+    expect(weatherLabel(ev('snow', 1))).toBe('Light Snow');
+    expect(weatherLabel(ev('snow', 2))).toBe('Snow');
+    expect(weatherLabel(ev('snow', 3))).toBe('Heavy Snow');
+    expect(weatherLabel(ev('blizzard', 3))).toBe('Blizzard');
   });
 
   it('labels fog as Dense Fog only at intensity 3', () => {
@@ -95,16 +97,16 @@ describe('getWeatherEffects', () => {
     expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0 });
   });
 
-  it('blizzard effects scale exactly with intensity', () => {
-    expect(getWeatherEffects(ev('blizzard', 1))).toEqual({
-      moveMult: 0.70, warmthDrainMult: 1.80,
-    });
-    expect(getWeatherEffects(ev('blizzard', 2))).toEqual({
-      moveMult: 0.50, warmthDrainMult: 2.50,
-    });
-    expect(getWeatherEffects(ev('blizzard', 3))).toEqual({
-      moveMult: 0.30, warmthDrainMult: 3.50,
-    });
+  it('snow never slows you and chills less than rain, but a blizzard is worse than anything', () => {
+    for (const i of [1, 2, 3] as const) {
+      const snow = getWeatherEffects(ev('snow', i));
+      expect(snow.moveMult).toBe(1);
+      expect(snow.warmthDrainMult).toBeGreaterThan(1);
+      expect(snow.warmthDrainMult).toBeLessThan(getWeatherEffects(ev('rain', i)).warmthDrainMult);
+    }
+    const blizzard = getWeatherEffects(ev('blizzard', 3));
+    expect(blizzard).toEqual({ moveMult: 0.25, warmthDrainMult: 5 });
+    expect(blizzard.warmthDrainMult).toBeGreaterThan(getWeatherEffects(ev('thunderstorm', 3)).warmthDrainMult);
   });
 
   it('thunderstorms chill more than rain at matching intensity', () => {
@@ -120,26 +122,25 @@ describe('resolveWeatherForTemp', () => {
     expect(resolveWeatherForTemp(e, 10)).toBe(e);
   });
 
-  it('converts blizzard to rain at exactly 35F and above, keeps blizzard just below', () => {
-    const e = ev('blizzard', 2);
-    expect(resolveWeatherForTemp(e, 34.9).type).toBe('blizzard');
-    expect(resolveWeatherForTemp(e, 35).type).toBe('rain');
-    expect(resolveWeatherForTemp(e, 35).intensity).toBe(2);
+  it('converts snow and blizzards to rain at exactly 35F and above, keeps them just below', () => {
+    for (const e of [ev('snow', 2), ev('blizzard', 3)]) {
+      expect(resolveWeatherForTemp(e, 34.9)).toBe(e);
+      expect(resolveWeatherForTemp(e, 35).type).toBe('rain');
+      expect(resolveWeatherForTemp(e, 35).intensity).toBe(e.intensity);
+    }
   });
 
   it('converts thunderstorm to blizzard below 35F and to rain between 35 and 40F', () => {
     const e = ev('thunderstorm', 2);
-    expect(resolveWeatherForTemp(e, 34.9).type).toBe('blizzard');
+    expect(resolveWeatherForTemp(e, 34.9)).toMatchObject({ type: 'blizzard', intensity: 3 });
     expect(resolveWeatherForTemp(e, 35).type).toBe('rain');
     expect(resolveWeatherForTemp(e, 39.9).type).toBe('rain');
     expect(resolveWeatherForTemp(e, 40).type).toBe('thunderstorm');
   });
 
-  it('converts rain to light blizzard below 32F, clamping intensity to 1', () => {
+  it('converts rain to snow as heavy below 32F', () => {
     const e = ev('rain', 3);
-    const resolved = resolveWeatherForTemp(e, 31.9);
-    expect(resolved.type).toBe('blizzard');
-    expect(resolved.intensity).toBe(1);
+    expect(resolveWeatherForTemp(e, 31.9)).toMatchObject({ type: 'snow', intensity: 3 });
     expect(resolveWeatherForTemp(e, 32).type).toBe('rain');
   });
 
@@ -172,6 +173,22 @@ describe('createWeatherSystem', () => {
     for (let i = 1; i < forecast.length; i++) {
       expect(forecast[i].startDays).toBeGreaterThanOrEqual(forecast[i - 1].startDays);
     }
+  });
+
+  it('snows in winter in all three kinds, and about one spell in three is a blizzard', () => {
+    const spells = new Set<WeatherEvent>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const sys = createWeatherSystem(seed * 7919);
+      for (let h = 45 * 24; h < 60 * 24; h++) spells.add(sys.getCurrentEvent(h / 24));
+    }
+    const snow = [...spells].filter(e => e.type === 'snow'), blizzards = [...spells].filter(e => e.type === 'blizzard');
+    expect(blizzards.length / (snow.length + blizzards.length)).toBeGreaterThan(0.27);
+    expect(blizzards.length / (snow.length + blizzards.length)).toBeLessThan(0.4);
+    for (const e of blizzards) expect(e.intensity).toBe(3);
+    const count = (i: number) => snow.filter(e => e.intensity === i).length;
+    expect(count(1)).toBeGreaterThan(count(2));
+    expect(count(2)).toBeGreaterThan(count(3));
+    expect(count(3)).toBeGreaterThan(0);
   });
 
   it('is mostly fair, with fog rare and soon gone', () => {

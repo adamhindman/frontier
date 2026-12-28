@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Debug links</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; background: #14181c; color: #e8e4da; font: 13px/1.45 ui-monospace, Menlo, monospace; }
+      header { position: sticky; top: 0; z-index: 1; padding: 12px 16px; background: #1c2226; border-bottom: 1px solid #3a4247; }
+      #bar { display: flex; gap: 8px; align-items: flex-start; }
+      #link { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 4px 0; color: #f0c674; font-size: 15px; }
+      #warning { margin: 6px 0 0; color: #ff9a7a; }
+      #form { columns: 330px; column-gap: 16px; padding: 16px; }
+      fieldset { break-inside: avoid; margin: 0 0 16px; padding: 6px 12px 10px; border: 1px solid #3a4247; border-radius: 4px; }
+      legend { padding: 0 6px; font-weight: bold; }
+      .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; padding: 4px 0; }
+      .row small { grid-column: 1 / -1; }
+      .row.set > .name, .row:has(> :checked) > .name { color: #f0c674; }
+      code { margin-left: 8px; color: #8d979d; font: inherit; font-size: 11px; }
+      small { color: #a3acb1; font-size: 12px; }
+      input, select, button { font: inherit; background: #262c31; color: #e8e4da; border: 1px solid #3a4247; border-radius: 4px; padding: 3px 8px; }
+      input[type=number], input[type=text], select { box-sizing: border-box; width: 150px; }
+      [data-key=near] select { width: 230px; }
+      input[type=number] { width: 90px; }
+      input:invalid { border-color: #ff9a7a; }
+      input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #f0c674; }
+      ::placeholder { color: #8d979d; }
+      button { cursor: pointer; }
+      :focus-visible { outline: 2px solid #f0c674; outline-offset: 1px; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div id="bar">
+        <a id="link" target="_blank"></a>
+        <button id="copy" type="button">Copy</button>
+        <button id="reset" type="button">Reset</button>
+      </div>
+      <p id="warning" hidden>This link will save over your game. Tick “Leave my save alone” to prevent that.</p>
+    </header>
+    <form id="form"></form>
+    <script type="module" src="/src/fp/debugPage.ts"></script>
+  </body>
+</html>

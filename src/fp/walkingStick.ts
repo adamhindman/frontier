@@ -4,6 +4,7 @@
 // (footing.ts), and you lean on it more with a bad ankle or on steep ground.
 
 import * as THREE from 'three';
+import { inHand as held } from './environment';
 
 const STICK_LENGTH = 1.7; // a hiking staff, nearly your height
 const HAND = new THREE.Vector3(0.34, -0.42, -0.42); // from the eye: right, down, ahead
@@ -30,7 +31,7 @@ export class WalkingStick {
   private side: number | null = null; // 1 in your right hand to -1 in your left, passing between them
 
   constructor() {
-    const wood = new THREE.MeshLambertMaterial({ color: '#a07a52', emissive: '#2a1f14' }); // a little of its own light, so it reads against the sun
+    const wood = held(new THREE.MeshLambertMaterial({ color: '#a07a52', emissive: '#2a1f14' })); // a little of its own light, so it reads against the sun
     this.stick = new THREE.Mesh(stickGeometry(), wood);
     this.group.add(this.stick);
   }

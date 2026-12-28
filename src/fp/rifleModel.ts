@@ -5,6 +5,7 @@
 // It's nearer than the world's camera can draw: see nearView.ts.
 
 import * as THREE from 'three';
+import { inHand } from './environment';
 import { Builder, type Point } from './modelBuilder';
 import { bringNear } from './nearView';
 import type { Rifle } from './rifle';
@@ -111,7 +112,7 @@ export class RifleView {
   constructor() {
     const { wood, metal } = buildRifle();
     const material = (shininess: number, specular: string) =>
-      new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, shininess, specular, fog: false });
+      inHand(new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, shininess, specular, fog: false }));
     this.model.add(new THREE.Mesh(wood, material(12, '#1c1712')), new THREE.Mesh(metal, material(45, '#8a8a8a')));
     this.lamp.position.set(-0.3, 0.35, -0.2);
     this.group.add(this.model, this.lamp);

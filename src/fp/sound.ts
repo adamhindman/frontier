@@ -67,6 +67,7 @@ export class Sound {
   private master!: GainNode;
   private noise!: AudioBuffer;
   private beds = new Map<string, { gain: GainNode; filter: BiquadFilterNode }>();
+  private machines = new Map<string, { gain: GainNode; tones: { osc: OscillatorNode; ratio: number }[] }>(); // see run()
   private nextBird = 0;
   private nextCricket = 0;
   private nextCrackle = 0;
@@ -378,6 +379,54 @@ export class Sound {
     this.burst(t, 0.35, 'bandpass', 1400, 0.14, { Q: 0.8, attack: 0.08, sweepTo: 800, pan: rand(-0.3, 0.3) });
     this.burst(t + 0.3, 0.25, 'bandpass', 1900, 0.1, { Q: 0.8, attack: 0.05, sweepTo: 1100, pan: rand(-0.3, 0.3) });
     this.burst(t + 0.62, 0.09, 'bandpass', 480, 0.22, { Q: 3, attack: 0.01 });
+  }
+
+  // The Shrieking Coil going off, as far as you can hear it: a hum that swells
+  // and sinks, beating against itself, with a tick as it catches.
+  coil() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, length = 2.6;
+    this.burst(t, 0.02, 'bandpass', 3000, 0.45, { Q: 3, attack: 0.001 });
+    for (const [hz, loud] of [[87, 0.4], [89.5, 0.4], [174, 0.24], [263, 0.14]]) { // the higher ones are all that small speakers play
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(hz * 0.8, t);
+      osc.frequency.exponentialRampToValueAtTime(hz, t + 0.5);
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(loud, t + 0.45);
+      gain.gain.setTargetAtTime(0, t + 1.3, 0.35);
+      osc.connect(gain).connect(this.master);
+      osc.start(t); osc.stop(t + length);
+    }
+  }
+
+  // The ancients' machines that run on while you use them, `level` 0 to 1, given every frame. wheel: the Balance
+  // Wheel's whir, climbing as it works harder. plates: the Water Striders buzzing on the water.
+  run(what: 'wheel' | 'plates', level: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    let machine = this.machines.get(what);
+    if (!machine) {
+      if (level <= 0) return;
+      const gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+      gain.gain.value = 0;
+      filter.type = 'lowpass'; filter.frequency.value = what === 'wheel' ? 1400 : 900;
+      const tones = (what === 'wheel' ? [1, 2.01, 3.02] : [1, 1.03]).map(ratio => {
+        const osc = ctx.createOscillator();
+        osc.type = what === 'wheel' ? 'triangle' : 'sawtooth';
+        osc.frequency.value = (what === 'wheel' ? 110 : 125) * ratio;
+        osc.connect(filter);
+        osc.start();
+        return { osc, ratio };
+      });
+      filter.connect(gain).connect(this.master);
+      this.machines.set(what, machine = { gain, tones });
+    }
+    const t = ctx.currentTime, loud = what === 'wheel' ? 0.012 + 0.05 * level : 0.05 * level;
+    machine.gain.gain.setTargetAtTime(level > 0 ? loud : 0, t, 0.08);
+    const hz = what === 'wheel' ? 110 * 4 ** level : 100 + 25 * level;
+    if (level > 0) for (const { osc, ratio } of machine.tones) osc.frequency.setTargetAtTime(hz * ratio, t, 0.12);
   }
 
   // The map's instruments (mapView.ts). take: one picked up from the case;

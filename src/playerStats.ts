@@ -23,10 +23,10 @@ export interface PlayerStats {
   daysTraveled: number;
   daysTraveledSinceRest: number; // resets when a rest completes
   activeAction: ActiveAction | null;
-  nightBoots: number;     // 1 when owned; +50% travel speed at night
-  artifacts: string[];   // ids of ruin artifacts found (see artifacts.ts); one per ruin, no duplicates
+  artifacts: string[];   // ids of the artifacts you have, found or bought (see fp/artifacts.ts); no duplicates
   worklightLantern: number; // 1 when owned; lets you survey at night
   worklightOn: boolean;     // the lantern is lit
+  coilReady: number;        // days traveled when the Shrieking Coil can next be set off
   wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard, 100 from water in winter)
   wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
   hunger: number;           // hours since you were full (see hunger.ts)
@@ -77,10 +77,10 @@ export function createStats(): PlayerStats {
     daysTraveled: 9 / 24,
     daysTraveledSinceRest: 0,
     activeAction: null,
-    nightBoots: 0,
     artifacts: [],
     worklightLantern: 0,
     worklightOn: false,
+    coilReady: 0,
     wetPenalty: 0,
     wetHoursExposure: 0,
     hunger: 0,
@@ -104,11 +104,13 @@ export function fireWarmth(feltF: number): number {
 }
 
 // --- Wet condition ---
-// Gained by walking 2+ hours in heavy rain (intensity 3) or a thunderstorm, or
-// by standing in water outside a canoe. Subtracts from perceived
-// ambient temperature (not the air itself — you just feel colder).
+// Gained by walking 2+ hours in heavy rain or snow (intensity 3), a
+// thunderstorm or a blizzard, or by standing in water outside a canoe.
+// Subtracts from perceived ambient temperature (not the air itself — you just
+// feel colder).
 const WET_WALK_EXPOSURE_HOURS = 2;
 const WET_PENALTY_DEFAULT  = 10; // °F, wet from rain
+const WET_PENALTY_SNOW     = 5;  // °F, damp from heavy snow
 export const WET_PENALTY_SOAKED  = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
 // Winter water, over your boots, is another matter: it goes through any clothes,
 // furs too, and a couple of seconds in it leaves you freezing. You've a few
@@ -163,14 +165,16 @@ export function updateStats(
     // walking, or from standing in water unprotected; makes the world feel
     // colder than it is (see effectiveAmbientTempF below) until it dries off.
     {
-      const isHeavyRainOrStorm =
-        !!resolvedWeather &&
-        ((resolvedWeather.type === 'rain' && resolvedWeather.intensity === 3) ||
-          resolvedWeather.type === 'thunderstorm');
-      if (isMoving && isHeavyRainOrStorm) {
+      // How wet walking in this gets you.
+      const falling = resolvedWeather?.type, isHeavy = resolvedWeather?.intensity === 3;
+      const soaking =
+        falling === 'blizzard' ? WET_PENALTY_BLIZZARD :
+        falling === 'thunderstorm' || (falling === 'rain' && isHeavy) ? WET_PENALTY_DEFAULT :
+        falling === 'snow' && isHeavy ? WET_PENALTY_SNOW : 0;
+      if (isMoving && soaking) {
         stats.wetHoursExposure += gameDays * 24;
         if (stats.wetHoursExposure >= WET_WALK_EXPOSURE_HOURS) {
-          stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_DEFAULT);
+          stats.wetPenalty = Math.max(stats.wetPenalty, soaking);
         }
       } else {
         stats.wetHoursExposure = 0;
@@ -181,8 +185,7 @@ export function updateStats(
       if (unprotectedInWater === 'icy') stats.warmth = Math.max(0, stats.warmth - gameDays * 24 * ICY_WATER_DRAIN_PER_HOUR);
       if (stats.wetPenalty > 0) {
         const isBlizzard = resolvedWeather?.type === 'blizzard';
-        const isRaining =
-          !!resolvedWeather && (resolvedWeather.type === 'rain' || resolvedWeather.type === 'thunderstorm');
+        const isRaining = falling === 'rain' || falling === 'thunderstorm' || falling === 'snow';
         if (warming === 'campfire' || warming === 'shelter') {
           // Fire/shelter dries you out regardless of what's happening outside.
           const hours = gameDays * 24;
@@ -193,7 +196,7 @@ export function updateStats(
           // Can't dry off in a blizzard — and it re-soaks you, as wet as from a swim.
           stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_BLIZZARD);
         } else if (isRaining) {
-          // Can't dry off in the rain either — frozen at the current penalty.
+          // Can't dry off in the rain or snow either — frozen at the current penalty.
         } else {
           stats.wetPenalty = Math.max(0, stats.wetPenalty - gameDays * 24 * WET_DRY_DECAY_PER_HOUR_F);
         }

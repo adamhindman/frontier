@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GOODS, Inventory, type Item } from './inventory';
 import { MARKUP, WORTH, asking, offer, payment, priceTag, refusal, traded, type Part } from './trade';
+import { WARES } from './villageProps';
 
 const pack = (counts: Partial<Record<Item, number>>) => (item: Item) => counts[item] ?? 0;
 const worth = (give: Part[]) => give.reduce((sum, { item, count }) => sum + WORTH[item]! * count, 0);
@@ -93,6 +94,11 @@ describe('what the trader does', () => {
     expect(priceTag('a smoked haunch', 'smoked', 3, pack({ pelts: 30 }), MARKUP)).toBe('Smoked haunch (three pieces of smoked meat)\nCosts six pelts');
     expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 2 }), MARKUP)).toBe('Fur coat\nCosts thirty-eight pelts, or their worth: more than you have');
     expect(priceTag('the fur coat', 'coat', 1, pack({ pelts: 30 }), null)).toBe('Fur coat');
+    expect(priceTag('the fishing line and hooks', 'fishing', 1, pack({ pelts: 30 }), MARKUP)).toBe('Fishing line and hooks\nCosts eight pelts');
+  });
+
+  it('puts a price on everything they lay out', () => {
+    for (const { item } of WARES) expect(WORTH[item], item).toBeGreaterThan(0);
   });
 
   it('shakes their head when you’ve not enough', () => {

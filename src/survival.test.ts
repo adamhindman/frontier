@@ -40,7 +40,7 @@ describe('getTravel', () => {
   });
 
   it('slows in blizzards and when deep wading', () => {
-    expect(getTravel(light(), 'plains', getWeatherEffects(weather('blizzard', 3)), { slopeMult: 1 }).speed).toBeCloseTo(0.3);
+    expect(getTravel(light(), 'plains', getWeatherEffects(weather('blizzard', 3)), { slopeMult: 1 }).speed).toBeCloseTo(0.25);
     expect(getTravel(light(), 'shallow_water', calm, { slopeMult: 1, deepWading: true }).speed)
       .toBeCloseTo(BIOMES.shallow_water.speedMultiplier * 0.2);
   });

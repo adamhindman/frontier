@@ -3,13 +3,16 @@
 // their tongue; you click it again to take it. What things are worth is
 // counted in pelts, which nobody ever says. No DOM or Three.js.
 
+import { ARTIFACT_IDS, ARTIFACTS } from './artifacts';
 import { ITEMS, type Item } from './inventory';
 import type { NationId } from './peoples';
 import { saying } from './tongues';
 
-// What each thing is worth, in pelts. Clothes are worth what they take to make (crafting.ts).
-export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, smoked: 0.5, fish: 0.12, cookedFish: 0.2, smokedFish: 0.25, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10, goods: 3 };
+// What each thing is worth, in pelts. Clothes are worth what they take to make (crafting.ts), and
+// artifacts are given theirs below, from what a trader asks for them (artifacts.ts).
+export const WORTH: Partial<Record<Item, number>> = { pelts: 1, meat: 0.25, cooked: 0.4, smoked: 0.5, fish: 0.12, cookedFish: 0.2, smokedFish: 0.25, cartridges: 0.1, hat: 2, boots: 3, trousers: 5, bedroll: 8, coat: 10, fishing: 2, goods: 3 };
 export const MARKUP = 3.75;   // what a trader asks of a stranger, over what a thing is worth (reputation.ts `markup()`)
+for (const id of ARTIFACT_IDS) WORTH[id] = ARTIFACTS[id].price / MARKUP;
 // What they'll take, in the order they'd rather have it. Never your rifle, your cartridges or your
 // medal. Trade goods come last, only to make up what you're short, as you can't get more.
 const TAKES: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'hat', 'boots', 'trousers', 'bedroll', 'coat', 'goods'];

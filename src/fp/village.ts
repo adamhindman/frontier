@@ -24,7 +24,8 @@ import { HAIRS, isHead, lookFor, type Look, type NationId, type PeopleId, type P
 import type { Item } from './inventory';
 import { neverSnowed, shelter, type Roof } from './shelter';
 import { Smoke } from './smoke';
-import { WARES, type Ware } from './villageProps';
+import type { ArtifactId } from './artifacts';
+import { artifactWare, WARES, type Ware } from './villageProps';
 import { Solids, turn } from './solids';
 
 export const TURF = '#6f8a45';
@@ -114,6 +115,8 @@ export abstract class Village<N extends PeopleId = NationId> {
   static laying: Lay | null = null;
   static deferring = false;
   protected readonly lay = Village.laying;
+  static selling: ArtifactId | null = null; // set while one is built whose trader has an artifact, and kept likewise
+  private artifact = Village.selling;
   private readonly deferred = Village.deferring;
   private todo: Iterator<unknown>[] = [];
   readonly group = new THREE.Group();
@@ -562,10 +565,11 @@ export abstract class Village<N extends PeopleId = NationId> {
   // ── Barter ──────────────────────────────────────────────────────────────────
 
   // Lays out what the trader has on a blanket drawn in spot `s` at (x, z) in
-  // it, at height y: most of WARES, which lots differing from village to village.
+  // it, at height y: most of WARES, which lots differing from village to village, and an artifact if they have one.
   protected spread(s: { x: number; z: number; facing: number; mirror?: boolean }, [x, z]: [number, number] = [0, 0], y?: number) {
     const flip = s.mirror ? -1 : 1, [ox, oz] = turn(x * flip, z, s.facing), at = { x: s.x + ox, z: s.z + oz };
     const rand = randomFrom(`${this.nation} wares${this.seed}`), lots = WARES.filter(() => rand() < 0.8);
+    if (this.artifact) lots.push(artifactWare(this.artifact));
     const mesh = createModelObject(this.wares(lots), this.material) as THREE.Mesh;
     mesh.position.set(at.x, y ?? this.groundAt(at.x, at.z), at.z);
     mesh.rotation.y = s.facing;
@@ -626,6 +630,12 @@ export abstract class Village<N extends PeopleId = NationId> {
     mesh.geometry.dispose();
     mesh.geometry = this.wares(lots).geometry;
     return true;
+  }
+
+  // You've come by an artifact, so its trader hasn't one like it, even if they're yet to be laid out.
+  withdraw(id: ArtifactId) {
+    if (this.artifact === id) this.artifact = null;
+    this.sell(id);
   }
 
   // They stop what they're doing and attend to you, for a while or until you go.

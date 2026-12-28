@@ -124,6 +124,18 @@ describe('wolves', () => {
     expect(again).toBe(false);
   });
 
+  it('scatter at once from the Shrieking Coil, and leave you be', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.05);
+    const p = packNear(150);
+    p.stalked();
+    p.step(60);
+    p.herds.rout(p.px, p.pz, 400);
+    expect(p.herd.mode).toBe('flee');
+    let again = false;
+    p.step(H.scared - 5, () => (again ||= p.herd.mode === 'stalk'));
+    expect(again).toBe(false);
+  });
+
   it('scatter if you shoot one of them, and hunt you no more once their leader is dead', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.05);
     const p = packNear(150);

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Builder } from './modelBuilder';
 import { spotOn } from './campSite';
+import { outOfDoors } from './environment';
 import { buildFurBedroll } from './furBedroll';
 import type { Camp } from './expedition';
 
@@ -89,7 +90,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 export class CampModel {
   readonly group = new THREE.Group();
-  private material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private material = outOfDoors(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   private bed = new THREE.Mesh(BEDROLL, this.material);
   private pack = new THREE.Mesh(PACK, this.material);
   private seat = new THREE.Mesh(SEATS.log, this.material);

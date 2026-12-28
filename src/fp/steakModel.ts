@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BURN_DAYS, COOK_DAYS, STEAKS } from './cooking';
+import { outOfDoors } from './environment';
 
 // In metres from the middle of the fire, with the stone towards +x.
 const STONE = { out: 0.69, top: 0.17, depth: 0.4, width: 0.76 };
@@ -91,7 +92,7 @@ export class SteakModel {
   constructor(place: number, fish = false) {
     this.looks = fish ? FISH_LOOKS : LOOKS;
     this.mats = (fish ? [BODY, FINS, EYE] : [LEAN, FAT, BONE]).map(g => {
-      const mat = new THREE.MeshLambertMaterial();
+      const mat = outOfDoors(new THREE.MeshLambertMaterial(), 0.8);
       this.group.add(new THREE.Mesh(g, mat));
       return mat;
     });

@@ -4,6 +4,7 @@
 // farther off, and is how you know there's someone there.
 
 import * as THREE from 'three';
+import type { ArtifactId } from './artifacts';
 import { AurenniVillage } from './aurenniVillage';
 import { BrennoiVillage } from './brennoiVillage';
 import { createModelMaterial, createPlumeMaterial } from './environment';
@@ -51,7 +52,16 @@ export class SettlementModels {
   private eye = new THREE.Vector3();
   probe: { lap(name: string): void } = { lap() {} }; // perfProbe.ts, to time its parts
 
+  // The artifact a village's trader has, if any (artifacts.ts), asked as it's built.
+  artifactFor: (site: Site) => ArtifactId | null = () => null;
+
   constructor(private settlements: Settlements, private solids: Solids, private land: Land) {}
+
+  // Takes an artifact you now have off every trader's blanket.
+  withdraw(id: ArtifactId) {
+    for (const { village } of this.shown.values()) village.withdraw(id);
+    this.building?.village.withdraw(id);
+  }
 
   // Builds what's near (x, y), in tiles, one at a time, lets go of what's far, and moves everyone on. eye is where you are, in metres, if you're on foot.
   update(x: number, y: number, m: number, dt: number, time: number, daylight: number, eye: THREE.Vector3 | null, clock: Clock) {
@@ -203,7 +213,8 @@ export class SettlementModels {
         warm: land.warm(site.x * m, site.y * m),
       };
       Village.deferring = true;
-      try { this.building = { site, village: this.make(site), frame }; } finally { Village.laying = null; Village.deferring = false; }
+      Village.selling = site.size === 'village' ? this.artifactFor(site) : null;
+      try { this.building = { site, village: this.make(site), frame }; } finally { Village.laying = Village.selling = null; Village.deferring = false; }
     }
     if (this.building!.village.work(budgetMs)) this.show(this.building!);
   }
