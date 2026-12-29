@@ -53,7 +53,7 @@ describe('findCampSpot', () => {
     for (let a = 0; a < 6.28; a += 0.7) {
       const tree = { x: FIRE.x + Math.cos(a) * 3.4, z: FIRE.z + Math.sin(a) * 3.4 };
       const away = (x: number, z: number) => Math.hypot(x - tree.x, z - tree.z);
-      const wooded: CampGround = { ...flat, isClear: (x, z) => away(x, z) > 0.4, cover: (x, z) => away(x, z) < 2 ? 0.5 : 0 };
+      const wooded: CampGround = { ...flat, isClear: (x, z) => away(x, z) > 0.4, cover: (x, z) => away(x, z) < 2 ? 0.8 : 0 };
       for (const hasFire of [true, false]) {
         const s = findCampSpot(FIRE, you(a + 1.6), hasFire, wooded)!;
         expect(away(s.x, s.z)).toBeLessThan(2);

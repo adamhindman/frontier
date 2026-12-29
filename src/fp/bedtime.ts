@@ -1,7 +1,7 @@
 // When the people of a village or homestead turn in and get up (no Three.js).
 // Each has their own hours: children first, then most of the grown, a few
-// stragglers about midnight, and the chief or elder last, since they offer
-// guests a bed. One or two in a village sit up all night.
+// stragglers about midnight, and the chief or elder at 11, late enough for
+// anyone who comes to see them. One or two in a village sit up all night.
 
 export interface Hours { bed: number; rise: number } // hours of the day; bed may be past 24
 

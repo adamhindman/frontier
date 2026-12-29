@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { BiomeProperties } from './biomes';
 import { getWarmthLabel, createStats, updateStats, wetAfter, SECONDS_PER_DAY } from './playerStats';
+import { BARE_SHEDS, SHELTERS } from './fp/trees';
 import type { WeatherEvent } from './weather';
 
 // Minimal biome for use in updateStats tests
@@ -188,6 +189,18 @@ describe('wetAfter', () => {
   it('never dries you in rain, however light, nor makes you wetter than that rain can', () => {
     expect(wetAfter(30, 5, { weather: light, airF: 60 })).toBe(30);
     expect(wetAfter(0, 50, { weather: light, airF: 60 })).toBe(10);
+  });
+
+  it('keeps you dry right under a tree, or dries you slowly there, except in a blizzard', () => {
+    const under = { weather: heavy, cover: SHELTERS, airF: 50 };
+    expect(wetAfter(0, 6, under)).toBe(0);
+    expect(wetAfter(30, 3, under)).toBe(wetAfter(30, 3, { airF: 50 }));
+    expect(wetAfter(30, 3, under)).toBeLessThan(30);
+    expect(wetAfter(30, 3, under)).toBeGreaterThan(wetAfter(30, 3, { ...under, byFire: true }));
+    expect(wetAfter(0, 2, { ...under, weather: { ...heavy, type: 'blizzard' } })).toBeGreaterThan(0);
+    // Between the trees you only get wet more slowly, and bare boughs are no shelter.
+    expect(wetAfter(0, 1, { ...under, cover: 0.5 })).toBe(10);
+    expect(wetAfter(0, 1, { ...under, cover: SHELTERS * BARE_SHEDS })).toBeGreaterThan(15);
   });
 
   it('dries you sooner by a fire the more of the rain is kept off', () => {

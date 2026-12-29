@@ -38,6 +38,10 @@
 // at the edge of its light, howling (`circling`), till they tire of it or it
 // goes out. Shots, a hit, or staring down the leader drive them off; kill the leader and the pack scatters for good.
 //
+// A pack that raids a village (errands.ts, `raids`) lies up in one place by day,
+// and by night goes to what it has killed outside the village, till something
+// scares it off for the night, or its leader's dead (`fell`).
+//
 // Bears and wolves follow their noses (`forage`) to carcasses, the bones and
 // blood of what you've harvested, and meat on racks and in traps.
 //
@@ -175,6 +179,12 @@ export const HERDS: Record<string, HerdKind> = {
 // other things on their minds than you: they notice you later, and run later.
 export const inRut = (daysTraveled: number) => Math.floor(dayOfYear(daysTraveled) / DAYS_PER_SEASON) === 2;
 export const RUTTING: HerdKind = { ...HERDS.deer, wary: HERDS.deer.wary * 0.75, flight: HERDS.deer.flight * 0.7, patience: HERDS.deer.patience * 1.7 };
+
+// A pack that raids a village has lost its fear of people. It's as bold as can
+// be whatever the season, comes for you once you're in reach at night, and at
+// any hour if it notices you or you shoot, instead of running; it closes in
+// and rushes you faster, and takes more shots or staring to break.
+export const RAIDERS: HerdKind = { ...HERDS.wolf, hunt: { ...HERDS.wolf.hunt!, think: 8, chance: 1, creep: 0.9, between: [3, 6], bolder: 1, stare: 30, scared: 90, patience: 300 } };
 
 // Where a ball strikes an animal (animalHits.ts), and what it does there: the
 // damage at once, then what it loses each second from bleeding, until it
@@ -421,7 +431,17 @@ export interface Herd {
   // off by itself, the pack it left, which minds if it dies.
   think: number; hold: number; ring: number; nerve: number; rusher: Animal | null; lunge: number; rushed: number; circling: boolean; warmed: number; broken: boolean;
   dead: number; left: Herd | null;
+  // And that raids a village: what it comes back to at night, which night it was last scared off it (nightOf), and the village.
+  bait: Animal | null; scaredOn: number; village: Round | null;
 }
+
+// A pack that raids a village: its plan, whose home is where it lies up, the
+// carcass it comes to at night, and the village's own ground, where you're safe from it.
+export interface RaidingPack { plan: HerdPlan; bait: Animal; village: Round }
+interface Round { x: number; z: number; r: number } // metres
+const amongPeople = ({ village: v }: Herd, x: number, z: number) => !!v && Math.hypot(x - v.x, z - v.z) < v.r;
+const LAIRED = 20; // metres from where it lies up that it's as good as home
+const nightOf = (day: number) => Math.floor(day + 0.5); // a number for each night, the same from noon to noon
 
 // What a bear can smell besides carcasses: meat you're carrying, say. Metres.
 export interface Scent { x: number; z: number; reach: number }
@@ -484,6 +504,9 @@ export class Herds {
   raided: ((l: Larder, by: Raider) => void) | null = null;
   // The time, in days, if the herds are told: the dead lie for CARCASS_DAYS of it.
   day = 0;
+  // Packs that raid the villages near you, which are in no cell of the grid; and an animal that has just died.
+  raids: () => RaidingPack[] = () => [];
+  fell: ((herd: Herd, a: Animal) => void) | null = null;
   // How bold packs are about hunting you, 0 to 1 (packBoldness). At 0, as
   // here unless told otherwise, they never do. (For testing, more than 1
   // makes them likelier to begin, but no bolder once they have.)
@@ -560,6 +583,11 @@ export class Herds {
         else this.empty.add(key);
       }
     }
+    for (const { plan, bait, village } of this.raids()) {
+      if (Math.hypot(plan.x * m - px, plan.y * m - pz) > LIVE) continue;
+      near.add(plan.id);
+      if (!this.live.has(plan.id)) this.live.set(plan.id, { ...this.wake(plan, m, vs), kind: RAIDERS, bait, village });
+    }
     for (const [key, herd] of this.live) {
       // Not while it's still about, however far from home it has run.
       const far = Math.hypot(herd.x - px, herd.z - pz) > (herd.kind.warren ? WARREN_LIVE : LIVE);
@@ -571,11 +599,16 @@ export class Herds {
 
   // A shot, heard from (x, z) metres: every herd within `radius` bolts from it.
   // A bear, unless it's already coming, may come at it instead; a pack
-  // hunting you falls back, unless it has lost its nerve.
+  // hunting you falls back, unless it has lost its nerve, and one that raids a
+  // village comes for whoever fired.
   startle(x: number, z: number, radius: number) {
     for (const herd of this.live.values()) {
       if (!herd.animals.some(a => a.under < 0 && Math.hypot(a.x - x, a.z - z) < radius)) continue;
       const b = herd.kind.temper;
+      if (herd.kind === RAIDERS && herd.mode !== 'stalk') {
+        const near = Math.min(...herd.animals.map(a => Math.hypot(a.x - x, a.z - z)));
+        if (this.mayHunt(herd, near, x, z)) this.hunt(herd, near, x, z);
+      }
       if (herd.mode === 'stalk') this.unnerve(herd, herd.kind.hunt!.shot, x, z);
       else if (!b) this.bolt(herd, x, z);
       else if (herd.mode === 'charge' || herd.mode === 'maul') continue;
@@ -668,6 +701,7 @@ export class Herds {
     if (herd.mode === 'flee') return;
     herd.mode = 'flee';
     herd.since = 0;
+    herd.scaredOn = nightOf(this.day);
     if (herd.kind.warren) for (const a of herd.animals) if (a.under < 0) this.chooseHole(herd, a, x, z);
   }
 
@@ -693,7 +727,7 @@ export class Herds {
       herd.animals = herd.animals.filter(o => o !== a);
       Object.assign(a, { slot: [0, 0], lag: 0, rank: 0 });
       const alone: Herd = { ...herd, x: a.x, z: a.z, homeX: a.x, homeZ: a.z, mode: 'calm', near: Infinity, closing: 0, animals: [a], fallen: [], nextHowl: Infinity, holes: [],
-        scent: null, meal: null, rusher: null, broken: true, spent: Infinity, left: herd }; // (a wolf alone hunts nobody)
+        scent: null, meal: null, rusher: null, broken: true, spent: Infinity, left: herd, bait: null }; // (a wolf alone hunts nobody)
       this.live.set(`${herd.plan.id}${STRAY}${this.strays++}`, alone);
       this.bolt(alone, x, z);
     }
@@ -718,6 +752,8 @@ export class Herds {
       else pack.spent = Math.max(pack.spent, spent);
     }
     if (!herd.animals.length) { herd.mode = 'calm'; herd.howling = -1; }
+    if (a.kind === 'alpha') pack.bait = null; // without it, the rest don't come back
+    this.fell?.(herd, a);
   }
 
   // Takes away one of the dead, harvested. False if it isn't there any more.
@@ -818,7 +854,7 @@ export class Herds {
       near: Infinity, closing: 0, still: 0, suffer: kind.wary, suspicion: 0, lost: 0, animals, fallen: [],
       offset, howling: -1, nextHowl: rand() * (kind.pack?.howlEvery ?? 0), holes,
       spent: 0, bluff: 0, stand: 0, chased: false, scent: null, meal: null, fed: 0, nose: rand() * 2,
-      think: (kind.hunt?.think ?? 0) * 0.5, hold: 0, ring: 0, nerve: 1, rusher: null, lunge: 0, rushed: 0, circling: false, warmed: 0, broken: false, dead: 0, left: null,
+      think: (kind.hunt?.think ?? 0) * 0.5, hold: 0, ring: 0, nerve: 1, rusher: null, lunge: 0, rushed: 0, circling: false, warmed: 0, broken: false, dead: 0, left: null, bait: null, scaredOn: -1, village: null,
     };
   }
 
@@ -873,7 +909,8 @@ export class Herds {
         return;
       }
     } else if (herd.mode === 'calm') {
-      if (k.hunt) this.forage(herd, dt);
+      if (herd.bait) herd.scent = isNight(this.hour) && herd.scaredOn !== nightOf(this.day) ? { x: herd.bait.x, z: herd.bait.z, food: herd.bait } : null;
+      else if (k.hunt) this.forage(herd, dt);
       herd.suspicion = Math.max(0, herd.suspicion - dt / (k.settle * 1.5));
       if (above.length && (felt < Math.min(herd.suffer, k.wary) || near < k.flight * LEAST)) {
         become('wary');
@@ -888,6 +925,7 @@ export class Herds {
         become('flee');
         herd.ran = 0;
         herd.suspicion = SHAKEN;
+        if (!amongPeople(herd, px, pz)) herd.scaredOn = nightOf(this.day); // seeing you in the village isn't enough to end a raid
         if (warren) for (const a of above) this.chooseHole(herd, a, px, pz);
       }
       else if (herd.still > k.settle && herd.since > k.settle && near > flight * 1.2) { herd.suffer = felt * 0.85; become('calm'); }
@@ -909,7 +947,9 @@ export class Herds {
     }
 
     // A pack at ease at night howls now and then, all stopping for it.
-    const pack = k.pack, awake = !pack || packAwake(this.hour, herd.offset);
+    // (One that raids a village goes straight home once it's scared off, and lies up till the next night.)
+    const strayed = Math.hypot(herd.homeX - herd.x, herd.homeZ - herd.z);
+    const pack = k.pack, awake = !pack || (herd.bait ? strayed > LAIRED : packAwake(this.hour, herd.offset));
     if (pack) {
       if (herd.howling >= 0) { herd.howling += dt; if (herd.howling > HOWL || herd.mode !== 'calm') herd.howling = -1; }
       else if (herd.mode === 'calm' && !herd.scent && isNight(this.hour) && (herd.nextHowl -= dt) < 0) {
@@ -948,8 +988,7 @@ export class Herds {
     } else if (herd.mode === 'calm' && awake && herd.howling < 0) {
       // Wandering, and back towards home if it has strayed far.
       herd.drift += Math.sin(herd.since * 0.05 + herd.x * 0.01) * (pack ? 0.25 : 0.1) * dt;
-      const hx = herd.homeX - herd.x, hz = herd.homeZ - herd.z, strayed = Math.hypot(hx, hz);
-      if (strayed > (pack?.range ?? 150)) herd.drift = Math.atan2(hx, hz);
+      if (herd.bait || strayed > (pack?.range ?? 150)) herd.drift = Math.atan2(herd.homeX - herd.x, herd.homeZ - herd.z);
       dir = [Math.sin(herd.drift), Math.cos(herd.drift)];
       // A bear forages on slowly. It or a moose ambles off from you, done with you.
       const done = !!k.temper && herd.spent > 0 && herd.since < 60;
@@ -987,6 +1026,26 @@ export class Herds {
     for (const a of herd.animals) this.stepAnimal(herd, a, dt, px, pz, m, vs, speed, climber);
   }
 
+  private boldnessOf(herd: Herd) { return herd.kind === RAIDERS ? 1 : this.boldness(); }
+
+  // Whether a pack `near` metres off could begin to hunt you, at (px, pz).
+  private mayHunt(herd: Herd, near: number, px: number, pz: number): boolean {
+    return this.boldnessOf(herd) > 0 && !herd.broken && herd.spent <= 0 && herd.mode !== 'flee' && near <= herd.kind.hunt!.from && !amongPeople(herd, px, pz);
+  }
+
+  private hunt(herd: Herd, near: number, px: number, pz: number) {
+    const h = herd.kind.hunt!;
+    herd.mode = 'stalk';
+    herd.since = 0;
+    herd.howling = -1;
+    herd.hold = Math.max(h.near + 20, Math.min(h.far, near));
+    herd.ring = Math.atan2(herd.x - px, herd.z - pz);
+    herd.nerve = 1 + Math.min(1, this.boldnessOf(herd)) * h.bolder;
+    herd.rusher = null;
+    herd.warmed = 0;
+    herd.lunge = h.between[0] + Math.random() * (h.between[1] - h.between[0]);
+  }
+
   // A pack hunting you, or thinking of it (HerdKind.hunt). True while it's
   // stalking you, when it moves its wolves itself.
   private stalk(herd: Herd, near: number, dt: number, px: number, pz: number, m: number, vs: number): boolean {
@@ -995,20 +1054,22 @@ export class Herds {
     const byFire = this.fires().some(f => Math.hypot(f.x - px, f.z - pz) < h.fire);
     if (herd.mode !== 'stalk') {
       herd.circling = false;
-      if ((herd.think -= dt) > 0) return false;
+      // One that raids a village comes at you as soon as it notices you, even by day.
+      const roused = k === RAIDERS && herd.mode === 'wary';
+      if ((herd.think -= dt) > 0 && !roused) return false;
       herd.think = h.think * (0.5 + Math.random());
-      const bold = this.boldness();
-      if (bold <= 0 || herd.broken || herd.spent > 0 || herd.mode === 'flee' || near > h.from || !packAwake(this.hour, herd.offset)) return false;
-      if (Math.random() >= bold * h.chance) return false;
-      herd.mode = 'stalk';
+      if (!roused && !(k === RAIDERS ? isNight(this.hour) : packAwake(this.hour, herd.offset))) return false;
+      if (!this.mayHunt(herd, near, px, pz) || (!roused && Math.random() >= this.boldnessOf(herd) * h.chance)) return false;
+      this.hunt(herd, near, px, pz);
+    }
+
+    // They won't follow you in among the people of a village.
+    if (amongPeople(herd, px, pz)) {
+      herd.mode = 'calm';
       herd.since = 0;
       herd.howling = -1;
-      herd.hold = Math.max(h.near + 20, Math.min(h.far, near));
-      herd.ring = Math.atan2(herd.x - px, herd.z - pz);
-      herd.nerve = 1 + Math.min(1, bold) * h.bolder;
       herd.rusher = null;
-      herd.warmed = 0;
-      herd.lunge = h.between[0] + Math.random() * (h.between[1] - h.between[0]);
+      return false;
     }
 
     // One they left wounded has died meanwhile.

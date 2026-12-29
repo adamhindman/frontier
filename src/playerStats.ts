@@ -11,7 +11,6 @@ export interface ActiveAction {
   durationDays: number; // how long it takes in game days
   progressDays: number; // how much has elapsed (mutated by updateStats)
   energyMultiplier?: number; // multiplier on energy gain/drain for this action (default 1)
-  sheltered?: boolean; // resting as a guest in a village: under a roof, by a hearth, in their bedding
 }
 
 export interface PlayerStats {
@@ -106,8 +105,8 @@ export function fireWarmth(feltF: number): number {
 // wets you little by little, whatever you're doing, up to as wet as that
 // weather gets you; cover, from trees or a roof, keeps some or all of it off.
 // Water does it at once, unless you're in a canoe. You dry slowly in the open
-// once nothing's falling on you, sooner in warm air, and in a few hours by a
-// fire, where you never get any wetter.
+// once nothing's falling on you, or right under a tree while it rains, sooner
+// in warm air, and in a few hours by a fire, where you never get any wetter.
 export const WET_FROM = 8;     // °F: from here you're wet enough to be told
 export const SOAKED_FROM = 20; // and from here, soaked
 export const WET_PENALTY_SOAKED = 30; // as wet as water or heavy rain gets you: the main cost of crossing a river on foot
@@ -133,10 +132,13 @@ function airDries(airF: number): number {
   return atCold + (atWarm - atCold) * Math.min(1, Math.max(0, (airF - coldF) / (warmF - coldF)));
 }
 
+const KEEPS_DRY = 0.75; // with this much of the rain kept off, as right under a tree, what drips through no longer wets you
+
 // How wet you are after so many hours of this, having been `wet`. cover is how
-// much of what's falling is kept off you, from 0 to 1.
+// much of what's falling is kept off you, from 0 to 1. A blizzard blows in
+// under anything but a roof.
 export function wetAfter(wet: number, hours: number, { weather, cover = 0, byFire = false, airF }: { weather?: WeatherEvent; cover?: number; byFire?: boolean; airF: number }): number {
-  const falling = weather && cover < 0.99 ? wetting(weather) : null;
+  const falling = weather && cover < (weather.type === 'blizzard' ? 0.99 : KEEPS_DRY) ? wetting(weather) : null;
   if (byFire) {
     const icy = Math.min(hours, Math.max(0, wet - WET_PENALTY_SOAKED) / FIRE_DRIES.icy);
     const rate = falling ? FIRE_DRIES.inRain + (FIRE_DRIES.dry - FIRE_DRIES.inRain) * cover : FIRE_DRIES.dry;

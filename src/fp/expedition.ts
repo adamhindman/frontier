@@ -70,7 +70,6 @@ export const WOLF_BITE = 12; // health one wolf's bite takes
 // Knocked out by a tumble down a slope (footing.ts says what it takes off your health, which can kill you).
 const FALLEN = { warmth: { loss: 15, least: 50 }, hours: 1 };
 const LIMPING = { slower: 0.15, onSlopes: 0.2, run: 0.5 }; // shares of your pace a bad ankle takes, and of a run's extra pace it takes in a splint
-const SHELTER_HEAT = 40; // °F a roof and your hosts' bedding are worth, as well as their hearth, to a guest asleep in a village
 const lose = (value: number, { loss, least }: { loss: number; least: number }) => Math.max(Math.min(value, least), value - loss);
 
 // Your pace wading or swimming, as a share of walking on open ground:
@@ -349,13 +348,12 @@ export class Expedition {
     return !!this.camp?.made && Math.hypot(this.camp.x - x, this.camp.y - y) <= CAMP_RADIUS;
   }
 
-  // `sheltered` if you're a guest in a village, where you can sleep however cold it is, and wherever you stand.
-  startRest(x: number, y: number, sheltered = false): string | null {
-    const refusal = sheltered ? null : this.restRefusal(x, y);
+  startRest(x: number, y: number): string | null {
+    const refusal = this.restRefusal(x, y);
     if (refusal) return refusal;
     // In the evening or at night, sleep until morning. By day, take a two-hour break.
     const night = isBedtime(this.stats.daysTraveled);
-    this.begin(x, y, { ...createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, sheltered || this.isInCamp(x, y) ? 'bedroll' : 'ground'), ...(sheltered ? { sheltered } : {}) });
+    this.begin(x, y, createRestAction(night ? restUntilDawnDays(this.stats.daysTraveled) : 2 / 24, this.isInCamp(x, y) ? 'bedroll' : 'ground'));
     return null;
   }
 
@@ -996,7 +994,7 @@ export class Expedition {
     if (this.camp?.made && Math.hypot(this.camp.x - x, this.camp.y - y) > CAMP_LEFT) this.camp = null;
     for (const f of this.fires) if (Math.hypot(f.x - x, f.y - y) > STONE_LEFT) this.clearStone(f);
 
-    if (stats.activeAction?.id === 'rest' && !stats.activeAction.sheltered && this.tooColdToSleep(x, y)) {
+    if (stats.activeAction?.id === 'rest' && this.tooColdToSleep(x, y)) {
       this.cancelAction();
       messages.push(this.isByFire(x, y) ? `You wake up freezing. ${FIRE_NOT_ENOUGH}` : 'Too cold to sleep. You wake up freezing.');
     }
@@ -1031,11 +1029,10 @@ export class Expedition {
       : before?.id === 'build_trap' ? dt * TRAP_WORK_DAYS * RULES_SECONDS_PER_DAY / TRAP_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * (before?.id === 'craft' ? CRAFT_PACE : before?.id === 'fish' ? FISH_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
-    const sheltered = before?.id === 'rest' && !!before.sheltered;
-    const cover = sheltered ? 1 : this.rainCover?.() ?? 0;
-    const felt = here.tempF - rainChill(here.weather, cover) + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y), stats.wetPenalty) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
+    const cover = this.rainCover?.() ?? 0;
+    const felt = here.tempF - rainChill(here.weather, cover) + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y), stats.wetPenalty) ?? 0);
     updateStats(
-      stats, ruleDelta, tilesMoved, biome, felt, here.byFire || sheltered ? 'campfire' : false, here.effects, false, here.weather,
+      stats, ruleDelta, tilesMoved, biome, felt, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe && (isWinter(stats.daysTraveled) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
       { cover, airF: here.tempF },
     );
@@ -1053,7 +1050,7 @@ export class Expedition {
     const noise = this.stomach.update(stats.hunger, days, dt, stats.activeAction?.id === 'rest');
     if (noise) this.onStomach?.(noise);
     this.burn(days);
-    if (before?.id === 'rest' && (sheltered || this.isInCamp(x, y))) this.mend(days * (MENDS_ABED - 1));
+    if (before?.id === 'rest' && this.isInCamp(x, y)) this.mend(days * (MENDS_ABED - 1));
     this.leaveToRaiders(days, x, y, before?.id === 'rest');
     if (before?.id === 'rest' && !stats.activeAction) this.woke = stats.daysTraveled;
     const eyesShut = before?.id === 'rest' ? before.progressDays > DOZED_OFF : stats.daysTraveled - this.woke < WAKING;

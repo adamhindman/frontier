@@ -1,6 +1,6 @@
 // How a nation's regard for you (relations.ts) is won and lost, and what it
 // changes: what its traders ask, whether a chief will deal with you, and
-// whether you're welcome to eat and sleep among them. There's no meter: it
+// whether you're welcome to eat among them. There's no meter: it
 // shows in prices, and in how you're treated. No DOM or Three.js.
 
 import { MILES_PER_TILE } from '../playerStats';
@@ -38,7 +38,7 @@ export const gift = (spare: (item: Item) => number): Part[] | null => spare('goo
 
 // Whether you're a guest in a village or homestead: you've given its chief or elder a gift, and its people don't distrust you (`standing`).
 export const isGuest = (gifted: boolean, regard: number) => gifted && regard >= GUESTS - 1e-9;
-const GUESTS = -0.1; // the least regard at which you're taken in: 'A stranger'
+const GUESTS = -0.1; // the least regard at which you're a guest: 'A stranger'
 
 // ── Standing ─────────────────────────────────────────────────────────────────
 
@@ -48,9 +48,9 @@ export const STANDINGS = [
   { name: 'Trusted', least: 0.35, means: 'They’re glad to see you, and their traders ask a little less of you.' },
   { name: 'Welcome', least: 0.1, means: 'They’re friendly enough.' },
   { name: 'A stranger', least: -0.1, means: 'They don’t know what to make of you yet.' },
-  { name: 'Distrusted', least: SHUNNED, means: 'They’re wary of you, their traders ask more of you, and nobody will take you in.' },
-  { name: 'Shunned', least: -0.7, means: 'Their traders won’t deal with you, and nobody will take you in.' },
-  { name: 'Hated', least: -Infinity, means: 'Their traders won’t deal with you, and nobody will take you in.' },
+  { name: 'Distrusted', least: SHUNNED, means: 'They’re wary of you, their traders ask more of you, and nobody will feed you.' },
+  { name: 'Shunned', least: -0.7, means: 'Their traders won’t deal with you, and nobody will feed you.' },
+  { name: 'Hated', least: -Infinity, means: 'Their traders won’t deal with you, and nobody will feed you.' },
 ] as const;
 export type Standing = typeof STANDINGS[number]['name'];
 
@@ -117,16 +117,6 @@ export function fed(host: Someone, rand: () => number): Done {
     `${He} calls to someone, and soon you’re handed a bowl of porridge with fat in it, which you eat standing: “${said}”`,
   ], rand);
   return { lines: [line] };
-}
-
-// At nightfall the chief (or a homestead's elder) offers you a place to sleep.
-export function bedOffered(chief: Someone, rand: () => number): Done {
-  const { He, his } = pronouns(chief), said = says(chief, ['Night is coming. Sleep here with us tonight.', 'Stay. It is cold out there in the dark.', 'You will sleep here tonight, friend.'], rand);
-  const line = pick([
-    `${He} glances at the darkening sky, lays ${his} cheek on ${his} folded hands, and points at you: “${said}”`,
-    `${He} mimes pulling a blanket up to ${his} chin, then sweeps a hand about the place: “${said}”`,
-  ], rand);
-  return { lines: [line, `Click ${pronouns(chief).him} again to stay the night.`] };
 }
 
 // ── The way to a village ─────────────────────────────────────────────────────

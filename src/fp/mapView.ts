@@ -1,7 +1,7 @@
 // Draws the sketch map in the journal: the country you've seen, near your
 // path and around wherever you surveyed, inked on parchment; your path, an x
-// wherever you surveyed, the places you know, your finds, and the villages
-// you've seen or been to. North is up.
+// wherever you surveyed, the places you know, your finds, the villages you've
+// seen or been to, and about where you've bundles to take. North is up.
 // Drag to pan, scroll to zoom.
 //
 // Three instruments, taken from the icons in its corner (#map-tools), or with C,
@@ -91,7 +91,8 @@ export class SketchMap {
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
     private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => [],
-    private villages: () => KnownVillage[] = () => [], private ahead: () => string | null = () => null) {
+    private villages: () => KnownVillage[] = () => [], private ahead: () => string | null = () => null,
+    private bundles: () => { x: number; y: number; name: string }[] = () => []) {
     this.ctx = canvas.getContext('2d')!;
     let drag: { x: number; y: number } | null = null, press: { x: number; y: number; moved: number } | null = null;
     canvas.addEventListener('pointerdown', e => {
@@ -242,9 +243,9 @@ export class SketchMap {
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     const places = this.places(), marks = this.marks(), finds = this.finds().filter(f => !marks.some(m => m.id === f.id));
-    const here = this.here(), villages = this.villages(), ahead = this.ahead();
+    const here = this.here(), villages = this.villages(), ahead = this.ahead(), bundles = this.bundles();
     const key = JSON.stringify([view, width, height, this.sketch.version, ahead, places.map(p => [p.id, p.name, p.known, p.color]), marks,
-      finds.map(f => [f.id, f.name]), villages.map(v => [v.id, v.visited]), here && [Math.round(here.x * 4), Math.round(here.y * 4)],
+      finds.map(f => [f.id, f.name]), villages.map(v => [v.id, v.visited]), bundles, here && [Math.round(here.x * 4), Math.round(here.y * 4)],
       this.instrument?.kind === 'string' ? this.instrument.points : null]);
     if (key === this.drawn) return;
     this.drawn = key;
@@ -387,6 +388,24 @@ export class SketchMap {
       }
       ctx.globalAlpha = 1;
       if (visited) this.label(`${NATIONS[v.nation].name} village`, sx + 4, sy, 'italic 14px Alegreya, Georgia, serif');
+    }
+
+    // Where you've bundles to take (errands.ts), only about where you were told: a little parcel, tied with cord, and whose it is.
+    for (const b of bundles) {
+      const [sx, sy] = toScreen(b.x, b.y);
+      if (sx < -100 || sy < -20 || sx > width + 100 || sy > height + 20) continue;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = INK;
+      ctx.fillStyle = PAPER;
+      ctx.beginPath();
+      ctx.rect(sx - 5.5, sy - 4, 11, 8);
+      ctx.fill();
+      ctx.moveTo(sx, sy - 4); ctx.lineTo(sx, sy + 4);
+      ctx.moveTo(sx - 5.5, sy); ctx.lineTo(sx + 5.5, sy);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      this.label(b.name, sx, sy, HAND);
     }
 
     // You: a dot in the colour of your path, ringed in ink.

@@ -30,8 +30,8 @@ export function word(nation: NationId, rand: () => number, syllables = 1 + Math.
   return w;
 }
 
-// How much of a tongue each new person you hear teaches you. A village has
-// 22–35 people, a homestead 4–9.
+// How much of a tongue each person you hear teaches you, once a day. A village has
+// 22–35 people, a homestead 4–9, so a few days in a village makes you fluent.
 export const LEARNED_FROM_EACH = 0.01;
 
 // The tongue's word for an English one, always the same: as many syllables as the English has, up to three.

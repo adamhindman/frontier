@@ -3,7 +3,7 @@ import { randomFrom } from './landmarks';
 import { NATION_IDS } from './peoples';
 import { Relations } from './relations';
 import { greeting, titleOf } from './talk';
-import { SOUNDS, difficulty, speak, word, wordFor } from './tongues';
+import { LEARNED_FROM_EACH, SOUNDS, difficulty, speak, word, wordFor } from './tongues';
 
 describe('each tongue', () => {
   it('is made only of its own sounds, and sounds unlike the others', () => {
@@ -110,24 +110,54 @@ describe('relations', () => {
     expect(r.regard('brennoi')).toBe(0);
   });
 
-  it('give one errand a village, done once', () => {
+  const from = { id: 'village:1,2', nation: 'brennoi', x: 10, y: 20 } as const, meat = { kind: 'meat', count: 8 } as const;
+  const carry = { kind: 'carry', to: { id: 'homestead:3,4', nation: 'hargan', size: 'homestead', x: 200, y: 20 } } as const;
+
+  it('give one errand from each chief and hunter, done once', () => {
+    const r = new Relations(), errand = r.takeErrand(from, 'hunter', meat, 3)!;
+    expect(errand).toMatchObject({ site: 'village:1,2', nation: 'brennoi', by: 'hunter', given: 3 });
+    expect(r.takeErrand(from, 'hunter', meat, 4)).toBeNull();
+    expect(r.takeErrand(from, 'chief', carry, 4)).not.toBeNull();
+    expect(r.finishErrand(errand, 6)).toBe(true);
+    expect(r.finishErrand(errand, 7)).toBe(false);
+    expect(errand.done).toBe(6);
+  });
+
+  it('count a bundle delivered, or a chief’s errand done, as a gift there, but not a hunter’s', () => {
     const r = new Relations();
-    expect(r.takeErrand('village:1,2', 'brennoi', 3)).not.toBeNull();
-    expect(r.takeErrand('village:1,2', 'brennoi', 4)).toBeNull();
-    expect(r.finishErrand('village:1,2', 6)).toBe(true);
-    expect(r.finishErrand('village:1,2', 7)).toBe(false);
-    expect(r.finishErrand('village:9,9', 7)).toBe(false);
+    r.finishErrand(r.takeErrand(from, 'hunter', meat, 3)!, 4);
+    expect(r.hasServed('village:1,2')).toBe(false);
+    const errand = r.takeErrand(from, 'chief', carry, 4)!;
+    expect(r.bundleFor('homestead:3,4')).toBe(errand);
+    expect(r.hasServed('homestead:3,4')).toBe(false);
+    r.finishErrand(errand, 5);
+    expect(r.bundleFor('homestead:3,4')).toBeUndefined();
+    expect(r.hasServed('homestead:3,4')).toBe(true);
+    expect(r.hasServed('village:1,2')).toBe(true);
+  });
+
+  it('let each person teach you a little of their tongue, once a day', () => {
+    const r = new Relations();
+    expect(r.hear('hargan', 'village:1,2 0', 3)).toBe(true);
+    expect(r.hear('hargan', 'village:1,2 0', 3)).toBe(false);
+    expect(r.hear('hargan', 'village:1,2 1', 3)).toBe(true);
+    expect(r.fluency('hargan')).toBeCloseTo(2 * LEARNED_FROM_EACH);
+    const back = new Relations(JSON.parse(JSON.stringify(r.toSave()))); // loading a game doesn't make them teach you again
+    expect(back.hear('hargan', 'village:1,2 1', 3)).toBe(false);
+    expect(back.hear('hargan', 'village:1,2 1', 4)).toBe(true);
+    expect(back.fluency('hargan')).toBeCloseTo(3 * LEARNED_FROM_EACH);
   });
 
   it('come back from a save as they were, without sharing anything with it', () => {
     const r = new Relations();
-    r.changeRegard('lethmari', 0.25); r.learn('lethmari', 0.3); r.takeErrand('village:0,0', 'lethmari', 1); r.soldArtifact.add('village:0,0');
+    r.changeRegard('lethmari', 0.25); r.learn('lethmari', 0.3); r.takeErrand(from, 'chief', carry, 1); r.soldArtifact.add('village:0,0'); r.honouredBy.add('lethmari');
     const save = JSON.parse(JSON.stringify(r.toSave())), back = new Relations(save);
     expect(back.toSave()).toEqual(r.toSave());
     expect(back.soldArtifact.has('village:0,0')).toBe(true);
-    back.finishErrand('village:0,0', 2);
-    expect(r.errand('village:0,0')!.done).toBeUndefined();
-    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {}, villages: [], soldArtifact: [] });
+    expect(back.honouredBy.has('lethmari')).toBe(true);
+    back.finishErrand(back.errand('village:1,2', 'chief')!, 2);
+    expect(r.errand('village:1,2', 'chief')!.done).toBeUndefined();
+    expect(new Relations(undefined).toSave()).toEqual({ regard: {}, fluency: {}, errands: [], gifts: {}, villages: [], soldArtifact: [], honouredBy: [], heard: { day: -1, who: [] } });
     expect(new Relations({ regard: {}, errands: [] }).fluency('hargan')).toBe(0); // saved before you could learn a tongue
     r.learn('lethmari', 2);
     expect(r.fluency('lethmari')).toBe(1);

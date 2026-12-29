@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './inventory';
 import { Relations } from './relations';
-import { ELDER_GIFT, GIFT_REGARD, GIFT_WORTH, MILES_PER_DAY, OFFENCE, SHUNNED, aloof, bedOffered, daysOff, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival, tellsTheWay, theWay } from './reputation';
+import { ELDER_GIFT, GIFT_REGARD, GIFT_WORTH, MILES_PER_DAY, OFFENCE, SHUNNED, aloof, daysOff, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, arrival, tellsTheWay, theWay } from './reputation';
 import { MILES_PER_TILE } from '../playerStats';
 import { randomFrom } from './landmarks';
 import { MARKUP, WORTH, asking, payment } from './trade';
@@ -81,7 +81,7 @@ describe('a gift to a chief', () => {
     expect(isGuest(true, 0)).toBe(true);
     expect(isGuest(true, -0.05)).toBe(true);
     expect(isGuest(true, -0.2)).toBe(false);
-    for (let r = -1; r <= 1; r += 0.05) expect(isGuest(true, r)).toBe(!standing(r).means.includes('nobody will take you in'));
+    for (let r = -1; r <= 1; r += 0.05) expect(isGuest(true, r)).toBe(!standing(r).means.includes('nobody will feed you'));
   });
 
   it('is remembered by village, and saved', () => {
@@ -114,7 +114,7 @@ describe('standing', () => {
   it('is told on arrival: how you’re received, then where you stand', () => {
     const [received, stands] = arrival('Hargan', -0.2, rand);
     expect(received.length).toBeGreaterThan(10);
-    expect(stands).toBe('Your standing with the Hargan: Distrusted. They’re wary of you, their traders ask more of you, and nobody will take you in.');
+    expect(stands).toBe('Your standing with the Hargan: Distrusted. They’re wary of you, their traders ask more of you, and nobody will feed you.');
   });
 });
 
@@ -146,9 +146,8 @@ describe('what people do', () => {
     expect(presented({ ...chief, woman: false }, [{ item: 'pelts', count: 2 }], 0, true, rand)).toEqual({ lines: ['You hold out two pelts. He has them taken from you without a word or a look.'] });
   });
 
-  it('says who feeds you, offers a bed, shuns, cries out and shrinks', () => {
+  it('says who feeds you, shuns, cries out and shrinks', () => {
     expect(fed(chief, rand).lines[0]).toMatch(/^She /);
-    expect(bedOffered(chief, rand).lines[1]).toBe('Click her again to stay the night.');
     expect(shunning({ ...chief, woman: false }, rand).lines[0]).toMatch(/^He spreads his hands over the goods/);
     expect(struck(chief)).toEqual(['She cries out and falls, clutching her side. Everywhere, people stop and stare at you.']);
     expect(missed(chief, rand).lines[0]).toMatch(/^The ball cracks past\. She ducks/);

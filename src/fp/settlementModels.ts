@@ -168,11 +168,11 @@ export class SettlementModels {
     return best;
   }
 
-  // For testing: where to stand to speak to the nearest shown chief or elder, `away` metres in front of them, and the way to them.
-  headStand(x: number, z: number, away = 1.8): { x: number; z: number; towards: [number, number] } | null {
+  // For testing: where to stand to speak to the nearest shown chief or elder (or hunter), `away` metres in front of them, and the way to them.
+  headStand(x: number, z: number, hunter = false, away = 1.8): { x: number; z: number; towards: [number, number] } | null {
     let best: { x: number; z: number; towards: [number, number] } | null = null, bestD = Infinity;
     for (const { village, frame } of this.shown.values()) {
-      const chief = village.head;
+      const chief = hunter ? village.people.find(v => v.person.who.role === 'hunter') : village.head;
       if (!chief) continue;
       const p = chief.person.position, r = chief.person.rotation.y;
       const [sx, sz] = worldOf(frame, p.x + Math.sin(r) * away, p.z + Math.cos(r) * away), [tx, tz] = worldOf(frame, p.x, p.z);

@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Biome } from '../biomes';
+import { coatFor } from './animalShapes';
 import { HERDS, Herds, herdIn, packBoldness, type Animal, type HerdTerrain } from './herds';
 
 const flat = (biome: Biome): HerdTerrain => ({
@@ -46,6 +47,17 @@ function packNear(away: number, bold = 1) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('wolves', () => {
+  it('are grey or tawny, but for a leader who is white or black, one as often as the other', () => {
+    const picks = Array.from({ length: 100 }, (_, i) => i / 100), names = (kind: string) => picks.map(p => coatFor(kind, p, 0.5).name);
+    expect(new Set(names('wolf'))).toEqual(new Set(['grey', 'tawny']));
+    expect(names('alpha').filter(n => n === 'white')).toHaveLength(50);
+    expect(names('alpha').filter(n => n === 'black')).toHaveLength(50);
+    // The leader is far lighter or darker than any other wolf, however each is shaded.
+    const light = (kind: string) => picks.flatMap(p => [0, 1].map(shade => coatFor(kind, p, shade).coat[1]));
+    const others = light('wolf');
+    for (const l of light('alpha')) expect(l > Math.max(...others) * 1.5 || l < Math.min(...others) / 1.5).toBe(true);
+  });
+
   it('are led by a bigger wolf', () => {
     const { herd } = packNear(150);
     const [leader, ...rest] = herd.animals;
@@ -278,6 +290,117 @@ describe('wolves', () => {
     p.herds.fires = () => [{ x: p.doe.x + 3, z: p.doe.z }];
     p.step(10);
     expect(p.herd.scent).toBeNull();
+  });
+
+  // A pack that raids a village (errands.ts), lying up 400 m from its kill, and the hour. You're 700 m off till you move.
+  const raiding = () => {
+    const herds = new Herds(flat('snow'), 'test'), at = { hour: 12, day: 10, x: 400, z: 700 };
+    herds.shuns = () => true; // no others
+    herds.boldness = () => 0;
+    const bait = herds.layDead('goat', 400, 0, 0, M, 1), members = [0, 1, 2, 3].map(i => ({ kind: i ? 'wolf' : 'alpha', dx: i * 2, dy: 0, coat: 0.2, shade: 0.5 }));
+    herds.raids = () => [{ plan: { id: 'raid:v', kind: 'wolf', x: 0, y: 0, members }, bait, village: { x: 500, z: 0, r: 50 } }];
+    const step = (seconds: number, until = () => false) => {
+      for (let t = 0; t < seconds && !until(); t += 0.05) { herds.day = at.day + at.hour / 24; herds.update(0.05, at.x, at.z, M, 1, at.hour); }
+    };
+    step(0.1);
+    const herd = herds.live.get('raid:v')!;
+    return { herds, herd, at, bait, step, fromBait: () => Math.hypot(herd.x - bait.x, herd.z - bait.z), fromHome: () => Math.hypot(herd.x - herd.homeX, herd.z - herd.homeZ) };
+  };
+
+  it('that raid a village lie up by day, come to their kill at night without eating it up, and go home by morning', () => {
+    const p = raiding();
+    p.step(120);
+    expect(p.fromHome()).toBeLessThan(30);
+    p.at.hour = 22;
+    p.step(600, () => p.fromBait() < 10);
+    expect(p.fromBait()).toBeLessThan(10);
+    p.step(400);
+    expect(p.fromBait()).toBeLessThan(10);
+    p.at.hour = 7; p.at.day = 11;
+    p.step(900, () => p.fromHome() < 20);
+    expect(p.fromHome()).toBeLessThan(20);
+  });
+
+  it('that raid a village keep off for the night if they’re scared away, and are back the next', () => {
+    const p = raiding();
+    p.at.hour = 21;
+    p.step(600, () => p.fromBait() < 10);
+    p.herds.rout(p.bait.x, p.bait.z, 200);
+    p.step(1);
+    p.step(300, () => p.herd.mode === 'calm');
+    p.step(600);
+    expect(p.herd.scent).toBeNull();
+    expect(p.fromBait()).toBeGreaterThan(200);
+    p.at.day = 11;
+    p.step(900, () => p.fromBait() < 10);
+    expect(p.fromBait()).toBeLessThan(10);
+  });
+
+  it('that raid a village hunt you at night, whatever the season, as soon as you’re in reach', () => {
+    const p = raiding();
+    let bites = 0;
+    p.herds.bite = () => { bites++; return true; };
+    p.at.hour = 22;
+    p.step(600, () => p.fromBait() < 10);
+    Object.assign(p.at, { x: 400, z: 200 });
+    p.step(20, () => p.herd.mode === 'stalk');
+    expect(p.herd.mode).toBe('stalk');
+    p.step(150, () => bites > 0);
+    expect(bites).toBeGreaterThan(0);
+  });
+
+  it('that raid a village come at you by day if they notice you, instead of running, but not from far off', () => {
+    const p = raiding();
+    Object.assign(p.at, { x: 0, z: 120 });
+    p.step(120);
+    expect(p.herd.mode).toBe('calm');
+    Object.assign(p.at, { x: 0, z: 25 });
+    const seen = new Set<string>();
+    p.step(10, () => (seen.add(p.herd.mode), p.herd.mode === 'stalk'));
+    expect(p.herd.mode).toBe('stalk');
+    expect(seen).not.toContain('flee');
+  });
+
+  it('that raid a village come at whoever shoots at them, and take more shots to break than others', () => {
+    const p = raiding(), shots = (step: () => void, herd: { mode: string }, fire: () => void) => { let n = 0; while (herd.mode === 'stalk' || !n) { fire(); n++; step(); } return n; };
+    Object.assign(p.at, { x: 0, z: 100 });
+    p.step(1);
+    const raiders = shots(() => p.step(0.1), p.herd, () => p.herds.startle(p.at.x, p.at.z, 400));
+    const q = packNear(100);
+    q.stalked();
+    expect(raiders).toBeGreaterThan(shots(() => q.step(0.1), q.herd, () => q.herds.startle(q.px, q.pz, 400)));
+  });
+
+  it('that raid a village leave you be inside it, and break off if you get back there', () => {
+    const p = raiding();
+    p.at.hour = 22;
+    p.step(600, () => p.fromBait() < 10);
+    Object.assign(p.at, { x: 500, z: 30 });
+    p.step(60, () => p.herd.mode === 'stalk');
+    expect(p.herd.mode).not.toBe('stalk');
+    Object.assign(p.at, { x: 500, z: 120 });
+    p.step(20, () => p.herd.mode === 'stalk');
+    expect(p.herd.mode).toBe('stalk');
+    p.step(30);
+    Object.assign(p.at, { x: 500, z: 30 });
+    p.step(1);
+    expect(p.herd.mode).not.toBe('stalk');
+    // They're soon back at their kill, the same night.
+    p.step(60);
+    p.step(600, () => p.fromBait() < 10);
+    expect(p.fromBait()).toBeLessThan(10);
+  });
+
+  it('that raid a village never come back once their leader is dead', () => {
+    const p = raiding(), fell: string[] = [];
+    p.herds.fell = (herd, a) => fell.push(`${herd.plan.id} ${a.kind}`);
+    p.at.hour = 21;
+    p.step(600, () => p.fromBait() < 10);
+    p.herds.wound(p.herd, p.herd.animals[0], 'head', 0, -1, p.bait.x, p.bait.z + 50);
+    expect(fell).toEqual(['raid:v alpha']);
+    p.at.day = 11;
+    p.step(5);
+    expect(p.herd.bait).toBeNull();
   });
 
   it('come in at once if you run', () => {

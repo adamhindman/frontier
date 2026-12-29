@@ -30,6 +30,8 @@ export const ITEMS = {
   // From the Commodore, once you've reported at the City. The medal is only a keepsake.
   medal: { name: 'Medal', note: 'Gilt, on a crimson ribbon. The Commodore pinned it on you himself.' },
   goods: { name: 'Trade goods', note: 'Beads, mirrors and cloth, for the people of the country. Traders take them, and chiefs and elders prize them.' },
+  // From a chief, to take to somebody (errands.ts). Your journal says to whom.
+  bundle: { name: 'Bundle', note: 'Wrapped in hide and tied with cord, to be handed over as it is. Your journal says who it’s for.' },
   // The ancients' (artifacts.ts): found in ruins, or bought from traders. Which you own is kept in the stats, too.
   // Their notes leave out the keys, which the pack's Artifacts tab shows beside them.
   worklight_lantern: { name: 'Worklight Lantern', note: 'Dark red glass that lights itself, to survey and work by at night.' },

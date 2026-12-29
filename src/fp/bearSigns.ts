@@ -32,7 +32,7 @@ function print(b: Builder, x: number, z: number, heading: number, at: At) {
 }
 
 // And a wolf's: smaller and narrower, with four toes.
-function pawPrint(b: Builder, x: number, z: number, heading: number, at: At) {
+export function pawPrint(b: Builder, x: number, z: number, heading: number, at: At) {
   const fx = Math.sin(heading), fz = Math.cos(heading);
   const spot = (along: number, across: number, r: number, hex: string) => b.blob(...at(x + fx * along + fz * across, z + fz * along - fx * across, 0.02), r, 0.012, hex);
   spot(0, 0, 0.042, '#1f1610');

@@ -6,6 +6,7 @@ import { insulation, PATCH_HOURS, PROJECTS, WEARS_OUT, Workshop, type ProjectId 
 import { HARVEST } from './harvest';
 import { Inventory, type Item } from './inventory';
 import { createTerrain } from './terrain';
+import { SHELTERS } from './trees';
 import type { WeatherEvent, WeatherType } from '../weather';
 
 const terrain = createTerrain('expedition-1');
@@ -292,19 +293,6 @@ describe('Expedition', () => {
     expect(e.startRest(plains.x, plains.y)).toMatch(/Too cold/);
   });
 
-  it('lets a guest in a village sleep through a winter night without a fire, and wake warm', () => {
-    const e = create();
-    e.stats.daysTraveled = 52 + 22 / 24; // the depth of winter, at night
-    e.stats.warmth = 15;
-    expect(e.startRest(plains.x, plains.y)).toMatch(/Too cold/);
-    expect(e.startRest(plains.x, plains.y, true)).toBeNull();
-    const messages = run(e, plains, 60, () => !e.action);
-    expect(messages.join(' ')).not.toMatch(/freezing/);
-    expect(e.action).toBeNull();
-    expect(e.hour).toBeCloseTo(6, 0);
-    expect(e.stats.warmth).toBeGreaterThan(50);
-  });
-
   it('soaks you in a river', () => {
     const e = create();
     run(e, river, 10);
@@ -378,8 +366,10 @@ describe('Expedition', () => {
       expect(out(1.5, { type: 'thunderstorm' }).wetPenalty).toBeCloseTo(30, 0);
     });
 
-    it('wets you more slowly under trees, and not at all under a roof, where you dry', () => {
+    it('wets you more slowly among trees, and not at all right under one or a roof, where you dry', () => {
       expect(out(1, { cover: 0.5 }).wetPenalty).toBeCloseTo(10, 0);
+      expect(out(6, { cover: SHELTERS })).toMatchObject({ wetPenalty: 0 });
+      expect(out(2, { cover: SHELTERS, wet: 30 }).wetPenalty).toBeLessThan(25);
       expect(out(6, { cover: 1 })).toMatchObject({ wetPenalty: 0 });
       expect(out(2, { cover: 1, wet: 30 }).wetPenalty).toBeLessThan(25);
       expect(out(2, { wet: 30 }).wetPenalty).toBe(30);
@@ -405,16 +395,12 @@ describe('Expedition', () => {
       expect(out(11, { hour: 9, type: 'thunderstorm' }).health).toBeGreaterThan(0);
     });
 
-    it('soaks you as you sleep out in it, but not as a guest', () => {
-      const asleep = (guest: boolean) => {
-        const e = create(20);
-        e.weatherOverride = { ...event('rain'), intensity: 3 };
-        expect(e.startRest(plains.x, plains.y, guest)).toBeNull();
-        run(e, plains, 60, () => !e.action);
-        return e.stats.wetPenalty;
-      };
-      expect(asleep(false)).toBeGreaterThan(20);
-      expect(asleep(true)).toBe(0);
+    it('soaks you as you sleep out in it', () => {
+      const e = create(20);
+      e.weatherOverride = { ...event('rain'), intensity: 3 };
+      expect(e.startRest(plains.x, plains.y)).toBeNull();
+      run(e, plains, 60, () => !e.action);
+      expect(e.stats.wetPenalty).toBeGreaterThan(20);
     });
 
     it('loads a save from when it took two hours’ walking', () => {

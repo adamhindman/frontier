@@ -441,7 +441,7 @@ export const HOOFED: Record<string, { name: string; build: Hoofed; scale?: numbe
     },
   } },
 };
-// The wolf that leads a pack: a wolf, but bigger, so it can be picked out.
+// The wolf that leads a pack: a wolf, but bigger, and white or black (LEADER_COATS), so it can be picked out.
 HOOFED.alpha = { name: 'Grey wolf, pack leader', build: HOOFED.wolf.build, scale: 1.18 };
 const WOLVES = new Set(['wolf', 'alpha']);
 
@@ -461,12 +461,14 @@ export const HORSE_COATS: Coat[] = [
   { name: 'dun', coat: '#b08a5c', points: '#2a211b', legs: 'points', weight: 2 },
   { name: 'palomino', coat: '#c9a35e', points: '#eadfc2', legs: 'coat', weight: 1 },
 ];
-// Wolves are mostly grey, some tawny, a few black or nearly white.
+// Wolves are mostly grey, some tawny. Only a pack's leader is white or black, one as often as the other.
 export const WOLF_COATS: Coat[] = [
   { name: 'grey', coat: '#7d7466', points: '#6a6155', legs: 'coat', weight: 5 },
   { name: 'tawny', coat: '#8a7155', points: '#6f5a44', legs: 'coat', weight: 2 },
-  { name: 'black', coat: '#36322f', points: '#2a2725', legs: 'points', weight: 1.5 },
-  { name: 'pale', coat: '#c8c2b6', points: '#b5aea2', legs: 'coat', weight: 1 },
+];
+export const LEADER_COATS: Coat[] = [
+  { name: 'black', coat: '#26221f', points: '#1c1917', legs: 'points', weight: 1 },
+  { name: 'white', coat: '#dcd7cc', points: '#ccc6ba', legs: 'coat', weight: 1 },
 ];
 
 // Grizzlies run from pale blond to nearly black, always darker in the legs.
@@ -485,7 +487,7 @@ export function coatFor(kind: string, pick: number, shade: number): { coat: Tint
   const rgb = (hex: string) => [1, 3, 5].map(i => ((parseInt(hex.slice(i, i + 2), 16) / 255 + 0.055) / 1.055) ** 2.4) as [number, number, number];
   const ratio = (to: string, from: string) => rgb(to).map((v, i) => v / Math.max(0.002, rgb(from)[i])) as [number, number, number];
   const build = HOOFED[kind].build, light = 0.88 + shade * 0.24;
-  const coats = kind === 'horse' ? HORSE_COATS : WOLVES.has(kind) ? WOLF_COATS : kind === 'grizzly' ? BEAR_COATS : null;
+  const coats = kind === 'horse' ? HORSE_COATS : kind === 'alpha' ? LEADER_COATS : kind === 'wolf' ? WOLF_COATS : kind === 'grizzly' ? BEAR_COATS : null;
   if (coats) {
     const total = coats.reduce((s, c) => s + c.weight, 0);
     let at = pick * total, coat = coats[0];

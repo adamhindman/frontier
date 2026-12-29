@@ -57,6 +57,7 @@ export interface HudControls {
   act(code: string): void; // same codes as the keyboard
   pause(): void;
   edit(pinId: string): void;
+  errands(): { title: string; detail: string; isDone: boolean }[]; // those to list under the quests (errands.ts)
 }
 
 // A compass card: N, E, S, W and ticks, drawn around (0, 0).
@@ -111,6 +112,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
           t.classList.toggle('active', t === tab);
           $(t.dataset.tab!).hidden = t !== tab;
         }
+        nav.parentElement!.scrollTop = 0; // each is read from its top
       });
     }
   }
@@ -170,8 +172,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   let journalShows = '';
   function fillJournal() {
     // Rebuilt only when something changed, or opened directions would snap shut.
-    const directions = journey.directions;
-    const contents = JSON.stringify([directions, journey.places, journey.activeQuests, journey.questLog, renown.finds, relations.toSave()]);
+    const directions = journey.directions, errands = controls.errands();
+    const contents = JSON.stringify([directions, journey.places, journey.activeQuests, journey.questLog, errands, renown.finds, relations.toSave()]);
     if (contents === journalShows) return;
     journalShows = contents;
     $('directions').replaceChildren(...directions.map(l => {
@@ -194,8 +196,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       el.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: detail }));
       return el;
     };
-    $('quests').replaceChildren(...journey.questLog.map(q => {
-      const el = line(q.title, '');
+    $('quests').replaceChildren(...[...journey.questLog.map(q => ({ ...q, detail: '' })), ...errands].map(q => {
+      const el = line(q.title, q.isDone ? '' : q.detail);
       el.classList.toggle('struck', q.isDone);
       return el;
     }));
@@ -472,6 +474,12 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     // Whether something that needs the cursor is up.
     isPanelOpen: () => PANELS.some(p => !$(p).hidden),
     toggleJournal() { togglePanel('journal'); },
+    isJournalOpen: () => !$('journal').hidden,
+    // Opens the journal's next tab, or its first after the last.
+    nextJournalTab() {
+      const tabs = [...$('journal').querySelectorAll<HTMLButtonElement>('.tabs button')];
+      tabs[(tabs.findIndex(t => t.classList.contains('active')) + 1) % tabs.length].click();
+    },
     togglePack() { if (togglePanel('pack')) fillPack(); },
     toggleMap() {
       if (!togglePanel('map-panel')) return;

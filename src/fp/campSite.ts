@@ -19,7 +19,7 @@ export interface SeatSpot { x: number; z: number; facing: number } // facing: yo
 export const BED = { length: 2, width: 0.75 };
 const FROM_FIRE = [1.9, 2.4, 3];  // from the fire's middle to the bed's
 const STEEPEST = 1.1;             // most the ground may rise and fall under the bed: about 50° lying across a slope, so nearly anywhere you can stand
-const COVER = 1.4;                // metres of rise that lying wholly out of the rain is worth: under a tree, half that, which outweighs where the bed lies round the fire
+const COVER = 0.9;                // metres of rise that lying wholly out of the rain is worth: right under a tree, most of that, which outweighs where the bed lies round the fire
 const YOUR_ROOM = 0.5;           // kept clear round where you stand
 const AROUND = 16;
 

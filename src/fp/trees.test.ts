@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createTerrain } from './terrain';
 import { Vector3 } from 'three';
-import { densityAt, speciesAt, Trees } from './trees';
+import { densityAt, SHELTERS, speciesAt, Trees } from './trees';
 
 // Every third tile of a patch of one world, with what would grow there.
 function survey() {
@@ -83,7 +83,7 @@ test('trunks block the way in woods, and nowhere in open country', () => {
   expect(blockedShare(find('desert'))).toBe(0);
 });
 
-test('woods keep up to half the rain off, broadleaves next to none once they’re bare, and open country little', () => {
+test('woods keep up to half the rain off, or most of it right under a tree, broadleaves next to none once they’re bare, and open country little', () => {
   const terrain = createTerrain('expedition-1'), trees = new Trees(terrain, new Vector3(6, 1, 6), () => false);
   // Over a few hundred metres of a biome, where the trees are mostly of one sort.
   const mean = (biome: 'forest' | 'plains', conifers: boolean | null = null) => {
@@ -95,16 +95,24 @@ test('woods keep up to half the rain off, broadleaves next to none once they’r
       trees.update(x, y, Infinity);
       const covers = spots.map(p => trees.rainCover(p.x, p.y));
       expect(Math.min(...covers)).toBeGreaterThanOrEqual(0);
-      expect(Math.max(...covers)).toBeLessThanOrEqual(0.5);
+      for (const c of covers) if (c !== SHELTERS) expect(c).toBeLessThanOrEqual(0.5);
+      under = covers.filter(c => c === SHELTERS).length / covers.length;
+      // Up against the trunk of any tree in leaf is shelter.
+      if (!isBare) for (const t of trees.broadleavesNear(x, y, 20)) expect(trees.rainCover(t.x + 0.6 / 6, t.y)).toBe(SHELTERS);
       return covers.reduce((t, c) => t + c, 0) / covers.length;
     }
     throw new Error(biome);
   };
-  const leafy = mean('forest', false), pines = mean('forest', true);
+  let under = 0, isBare = false;
+  const leafy = mean('forest', false);
+  expect(under).toBeGreaterThan(0.2); // but it's not everywhere, even in thick woods
+  expect(under).toBeLessThan(0.8);
+  const pines = mean('forest', true);
+  expect(under).toBeLessThan(0.5);
   expect(leafy).toBeGreaterThan(0.2);
   expect(pines).toBeGreaterThan(0.15);
   expect(mean('plains')).toBeLessThan(0.1);
-  trees.setBare(true);
+  trees.setBare(isBare = true);
   expect(mean('forest', false)).toBeLessThan(leafy / 2);
   expect(mean('forest', true)).toBeGreaterThan(pines / 2);
 });

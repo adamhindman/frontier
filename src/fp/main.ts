@@ -16,7 +16,9 @@
 // brennoi) starts `away` (30) metres outside the nearest one, facing it.
 // near=trader (or trader:hargan and so on) does the same, then, once the
 // village is built, stands you before its trader's blanket; near=chief before
-// its chief, and near=elder before the nearest homestead's elder. regard=0.5
+// its chief, near=hunter before its hunter, and near=elder before the nearest
+// homestead's elder. errand=wolves or carry has every chief send you on that
+// errand, and errand=meat or fish every hunter (errands.ts). regard=0.5
 // sets how every nation regards you, from -1 to 1, and fluency=0.5 how much of
 // every tongue you know, from 0 to 1.
 // day=16 starts that many days in (16 is early summer, for fireflies; 52 the
@@ -90,12 +92,12 @@ import { PITCH_REACH, PitchGround, TETHER, findPitch } from './cityCamp';
 import { City } from './city';
 import { CityGround, WALL, cityFacing, growthAt, into, isPaved } from './cityPlan';
 import { TerrainMesh } from './terrainMesh';
-import { SHEDS, Trees, speciesAt, type SpeciesId } from './trees';
+import { SHELTERS, Trees, speciesAt, type SpeciesId } from './trees';
 import { Grass, coverAt } from './grass';
 import { CROUCH, coverFrom, pastTrunks, presence, type Presence } from './stealth';
 import { BERRIES_ON_SPRIG, CAPS_IN_PATCH, Debris, debrisAt, debrisTuning, isBerries, type FruitingBush, type Patch } from './debris';
 import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, leavesUniform, lensesUniform, lightFrom, mist, rainbow, setTwilight, snowUniform } from './environment';
-import { ARTIFACTS, isArtifact, own, traderHas, type ArtifactId } from './artifacts';
+import { ARTIFACTS, ARTIFACT_IDS, isArtifact, own, traderHas, type ArtifactId } from './artifacts';
 import { mistAt } from './mist';
 import { isDouble, rainbowAt } from './rainbow';
 import { PALETTE_IDS, twilightAt } from './twilight';
@@ -140,10 +142,10 @@ import { Relations } from './relations';
 import { Renown, withRenown, type Sighting } from './renown';
 import { greeting, titleOf } from './talk';
 import { listed, offer, payment, priceTag, refusal, some, traded, type Part } from './trade';
-import { EARSHOT as VILLAGE_EARSHOT, KNOWN_DAYS, MILES_PER_DAY, NEAR_MISS, OFFENCE, SHUNNED, aloof, arrival, bedOffered, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, struck, tellsTheWay, theWay } from './reputation';
-import { isBedtime } from '../survival';
+import { EARSHOT as VILLAGE_EARSHOT, KNOWN_DAYS, MILES_PER_DAY, NEAR_MISS, OFFENCE, SHUNNED, aloof, arrival, fed, gift, giftRegard, isGuest, markup, missed, presented, shrinks, shunning, standing, struck, tellsTheWay, theWay } from './reputation';
+import { CARRIED, OTHERS, aboutWhere, accepted, asked as askedFor, brought, bundleTo, delivered, entry, handedOver, honoured, isListed, isRaided, raidOn, raidedBy, reminded, rewardFor, thankedForWolves, wanted, type Errand, type Giver, type Raid, type Task } from './errands';
+import { WolfRaids } from './wolfRaids';
 import type { Village, Villager } from './village';
-import { LEARNED_FROM_EACH } from './tongues';
 import { NATIONS, NATION_IDS, isHead, type NationId } from './peoples';
 import { LandmarkModels } from './landmarkModels';
 import { WonderModels, dressing, roarAt, tinting } from './wonderModels';
@@ -537,11 +539,17 @@ expedition.insulation = (sleepingInCamp, wet) => insulation(item => inventory.ha
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
-  () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'), () => relations.villages, () => journey.ahead?.id ?? null);
+  () => renown.finds.filter(f => f.kind !== 'ruins' && f.kind !== 'capital'), () => relations.villages, () => journey.ahead?.id ?? null,
+  () => relations.errands.flatMap(e => e.done === undefined && e.task.kind === 'carry' ? [{ ...aboutWhere(e, e.task.to), name: `${NATIONS[e.task.to.nation].name} ${e.task.to.size}` }] : []));
 const hud = createHud(expedition, journey, {
   act: code => { if (player.fly && !['KeyQ', 'KeyM', 'KeyN', 'KeyT', 'KeyI'].includes(code)) hud.say('Land first (F).'); else act(code); },
   pause: () => setPaused(true),
   edit: id => editPin(id),
+  // Those still to do first, then what's done, the latest first.
+  errands: () => {
+    const listed = relations.errands.filter(e => isListed(e, player)), done = listed.filter(e => e.done !== undefined).sort((a, b) => b.done! - a.done!);
+    return [...listed.filter(e => e.done === undefined), ...done].map(e => ({ ...entry(e), isDone: e.done !== undefined }));
+  },
 }, sketch, sketchMap, renown, inventory, workshop, relations);
 
 // Notes in the journal of roughly where the nearest places you know lie,
@@ -785,10 +793,10 @@ if (params.has('slope')) {
   }
 }
 if (/^(ankle|wrist)$/.test(params.get('injury') ?? '')) expedition.injury = { kind: params.get('injury') as Injury['kind'], left: MENDS, splinted: false };
-let toStand = /^(trader|chief|elder)(:|$)/.exec(params.get('near') ?? '')?.[1] as 'trader' | 'chief' | 'elder' | undefined;
-if (/^(village|homestead|trader|chief|elder)(:|$)/.test(params.get('near') ?? '')) {
+let toStand = /^(trader|chief|hunter|elder)(:|$)/.exec(params.get('near') ?? '')?.[1] as 'trader' | 'chief' | 'hunter' | 'elder' | undefined;
+if (/^(village|homestead|trader|chief|hunter|elder)(:|$)/.test(params.get('near') ?? '')) {
   // The nearest village or homestead (of a nation, if named), `away` metres out from it the way its way in faces, facing it.
-  const [named, nation] = params.get('near')!.split(':') as ['village' | 'homestead' | 'trader' | 'chief' | 'elder', string | undefined];
+  const [named, nation] = params.get('near')!.split(':') as ['village' | 'homestead' | 'trader' | 'chief' | 'hunter' | 'elder', string | undefined];
   const size = named === 'homestead' || named === 'elder' ? 'homestead' : 'village';
   for (let radius = 400; radius < (size === 'village' ? 4000 : 1200); radius *= 1.6) {
     const found = settlements!.near(player.x, player.y, radius, [size]).filter(s => !nation || s.nation === nation)
@@ -959,6 +967,11 @@ addEventListener('keydown', e => {
     else setPaused(!paused);
   }
   if (isPaused()) return;
+  if (e.code === 'Tab' && hud.isJournalOpen() && !isListening()) {
+    e.preventDefault(); // or the browser moves its focus along the buttons
+    if (!e.repeat) hud.nextJournalTab();
+    return;
+  }
   // Trying to walk gets you up.
   if (!e.repeat && WALK_KEYS.has(e.code)) { if (seated) standUp(); else if (isResting()) expedition.cancelAction(); }
   if (!e.repeat) act(e.code);
@@ -1372,7 +1385,8 @@ function fizzle() {
 // more with those it frightens, and much with those of anyone it hits. far is
 // how many metres along `legs` the ball got.
 function answerForShot(legs: ShotLeg[], struckDown: ReturnType<typeof settlementModels.villagerOn>, far: number) {
-  const { origin } = legs[0].ray, nations = new Set(settlementModels.within(origin.x, origin.z, VILLAGE_EARSHOT).map(s => s.nation));
+  // (A village plagued by wolves is glad to hear one.)
+  const { origin } = legs[0].ray, nations = new Set(settlementModels.within(origin.x, origin.z, VILLAGE_EARSHOT).filter(s => !wolvesAt(s)).map(s => s.nation));
   for (const n of nations) relations.changeRegard(n, OFFENCE.gunfire);
   const someone = (v: Villager, nation: NationId) => ({ nation, woman: v.person.who.woman, child: !!v.person.who.child, role: v.role, as: v.person.who.role, fluency: relations.fluency(nation) });
   if (struckDown) {
@@ -2321,7 +2335,7 @@ function turnIn() {
 }
 
 // The ice has gone from the lakes: whatever was out on it is found on the
-// nearest shore. You too, if you slept there as a village's guest.
+// nearest shore. You too, if you were out on it.
 function thaw(left: Canoe[], you: boolean) {
   const m = settings.metresPerTile, isClear = (x: number, y: number) => solids.floorAt(x * m, y * m, Infinity) === null
     && !(settings.trees && trees.blocks(x, y, 1, m));
@@ -2481,21 +2495,51 @@ function villagerUnder(sx: number, sy: number) {
 }
 
 // They stop and attend to you, and say something, in their own tongue. A chief
-// won't, till you've given them a gift (`giveGift`); a homestead's elder will,
-// and lets you know a gift is welcome. Once you've given one, you're a guest
-// there (reputation.ts `isGuest`): anyone grown will feed you if you're hungry,
-// once a day, and at nightfall the chief or elder offers you a bed. An elder
-// whose people think well of you tells you the way to their nearest village.
+// won't, till you've given them a gift (`giveGift`) or done them a service; a
+// homestead's elder will, and lets you know a gift is welcome. Once you've
+// given one, you're a guest there (reputation.ts `isGuest`): anyone grown will
+// feed you if you're hungry, once a day, and a chief sends you on an errand, as
+// a hunter does without a gift (`errandWith`). An elder whose people think well
+// of you tells you the way to their nearest village. They raise one thing at a
+// time, the first of these that applies.
 const fedIn = new Map<string, number>(); // village ids, and the day you were last fed there
-let bedOffer: { villager: Villager; at: number } | null = null;
 function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof villagerUnder>>) {
   const { who } = villager.person, nation = village.nation, fluency = relations.fluency(nation), p = { nation, woman: !!who.woman, fluency };
   const speaker = { role: villager.role, nation, woman: !!who.woman, child: !!who.child, as: who.role, fluency }, title = titleOf(speaker);
   const say = (said: { lines: string[] }) => { tell(title, said.lines); hearFrom(village, site.id, villager); };
   if (villager.hurt) { tell(title, shrinks(p)); return; }
   village.attend(villager);
-  const head = isHead(who.role), gifted = relations.gifts(site.id) > 0, guest = isGuest(gifted, relations.regard(nation));
-  const { stats } = expedition, day = Math.floor(stats.daysTraveled);
+  const head = isHead(who.role), { stats } = expedition, day = Math.floor(stats.daysTraveled);
+  if (who.role === 'chief' && honourYou(p, say)) return;
+  const bundle = head ? relations.bundleFor(site.id) : undefined;
+  if (bundle) {
+    inventory.take('bundle');
+    const won = finishErrand(bundle, nation);
+    const said = delivered(p, bundle.nation, Math.random);
+    say({ lines: [...said.lines, ...won] });
+    sound.barter();
+    persist();
+    return;
+  }
+  const by: Giver | null = who.role === 'chief' || who.role === 'hunter' ? who.role : null, errand = by ? relations.errand(site.id, by) : undefined;
+  if (errand?.task.kind === 'wolves' && errand.done !== undefined && !errand.thanked) {
+    errand.thanked = true;
+    say({ lines: [...thankedForWolves(p, errand.task.coat, Math.random).lines, standingWith(nation)] });
+    persist();
+    return;
+  }
+  if (errand && errand.done === undefined && (errand.task.kind === 'meat' || errand.task.kind === 'fish')) {
+    const give = handedOver(errand.task, spare);
+    if (give) {
+      for (const { item, count } of give) inventory.take(item, count);
+      const won = finishErrand(errand);
+      say({ lines: [...brought(p, give, Math.random).lines, ...won] });
+      sound.barter();
+      persist();
+      return;
+    }
+  }
+  const gifted = relations.gifts(site.id) > 0 || relations.hasServed(site.id), guest = isGuest(gifted, relations.regard(nation));
   if (who.role === 'chief' && !gifted) { say(aloof(p, Math.random)); return; }
   if (guest && !who.child && hungerStage(stats.hunger) !== 'fed' && fedIn.get(site.id) !== day && !expedition.action) {
     fedIn.set(site.id, day);
@@ -2505,11 +2549,9 @@ function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof vi
     persist();
     return;
   }
-  if (head && guest && isBedtime(stats.daysTraveled)) {
-    if (bedOffer?.villager === villager && performance.now() - bedOffer.at < OFFER_STANDS) { bedOffer = null; stayTheNight(); return; }
-    bedOffer = { villager, at: performance.now() };
-    say(bedOffered(p, Math.random));
-    return;
+  if (by && (by === 'chief' ? guest : isGuest(true, relations.regard(nation)))) {
+    const said = errandWith(p, site, villager, by, errand);
+    if (said) { say(said); return; }
   }
   if (who.role === 'elder' && tellsTheWay(gifted, relations.regard(nation))) { say(wayFrom(site, p)); return; }
   const said = greeting(speaker, Math.random, relations.regard(nation));
@@ -2518,10 +2560,111 @@ function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof vi
   say(said);
 }
 
+// --- Errands (errands.ts) ---
+const errandParam = params.get('errand'); // for testing
+const raidsOn = new Map<string, Raid | null>(); // by village, worked out once
+const wolfRaids = new WolfRaids();
+scene.add(wolfRaids.group);
+
+// The wolves troubling a village, unless you've seen to them.
+function wolvesAt(site: Site): Raid | null {
+  if (site.size !== 'village' || relations.errand(site.id, 'chief')?.done !== undefined) return null;
+  if (!(errandParam === 'wolves' || (errandParam !== 'carry' && isRaided(site, seed)))) return null;
+  let raid = raidsOn.get(site.id);
+  if (raid === undefined) {
+    raid = raidOn(site, seed, terrain, (x, y) => !!cityAt(x, y, 10) || !!campGround?.covers(x, y, 10) || !!pitchGround?.covers(x, y, 10) || landmarks.clears(x, y) || settlements!.under(x, y).some(s => s.id !== site.id));
+    raidsOn.set(site.id, raid);
+  }
+  return raid;
+}
+
+// Where a chief's bundles may go: every village and homestead in reach (errands.ts CARRIED).
+const CARRY_REACH = { village: CARRIED.village / MILES_PER_TILE, homestead: CARRIED.homestead / MILES_PER_TILE }; // tiles
+const bundlesReach = (site: Site) => (['village', 'homestead'] as const).flatMap(size => settlements!.near(site.x, site.y, CARRY_REACH[size], [size]));
+
+// What a chief or hunter would ask of you, if anything.
+function taskOf(site: Site, by: Giver): Task | null {
+  if (by === 'hunter') {
+    const task = wanted(site, seed, inventory.has('fishing') || errandParam === 'fish');
+    return errandParam === 'meat' || errandParam === 'fish' ? { ...task, kind: errandParam } : task;
+  }
+  const raid = wolvesAt(site);
+  return raid ? { kind: 'wolves', coat: raid.coat, lair: raid.lair, bait: raid.bait } : bundleTo(site, seed, bundlesReach(site));
+}
+
+// They ask it of you, and if you speak to them again within OFFER_STANDS, you've taken it on.
+// Once you have, they remind you of it. Null once it's done, or if they've nothing to ask.
+let errandOffer: { villager: Villager; task: Task; at: number } | null = null;
+function errandWith(p: Parameters<typeof askedFor>[0], site: Site, villager: Villager, by: Giver, errand: Errand | undefined): { lines: string[] } | null {
+  if (errand) return errand.done === undefined ? reminded(p, errand.task, site, Math.random) : null;
+  if (errandOffer?.villager === villager && performance.now() - errandOffer.at < OFFER_STANDS) {
+    const { task } = errandOffer;
+    errandOffer = null;
+    relations.takeErrand(site, by, task, expedition.stats.daysTraveled);
+    if (task.kind === 'carry') inventory.add('bundle');
+    persist();
+    return accepted(p, task, site, Math.random);
+  }
+  const task = taskOf(site, by);
+  if (!task) return null;
+  errandOffer = { villager, task, at: performance.now() };
+  return askedFor(p, task, site, Math.random);
+}
+
+const standingWith = (nation: NationId) => `Your standing with the ${NATIONS[nation].name}: ${standing(relations.regard(nation)).name}.`;
+
+// It's done: what it wins you with those who sent you, and with those you took a bundle to
+// (`them`), if they're others. Says where you stand with whoever you're speaking to.
+function finishErrand(errand: Errand, them: NationId = errand.nation): string[] {
+  if (!relations.finishErrand(errand, expedition.stats.daysTraveled)) return [];
+  const won = rewardFor(errand);
+  relations.changeRegard(errand.nation, won);
+  if (them !== errand.nation) relations.changeRegard(them, won * OTHERS);
+  return [...new Set([them, errand.nation])].map(standingWith);
+}
+
+// The leader of a pack that raids a village has died. Word gets about, so you needn't go back to be the better
+// thought of for it, and nobody need have asked you.
+herds.fell = (herd, a) => {
+  const id = a.kind === 'alpha' ? raidedBy(herd.plan.id) : null;
+  if (!id) return;
+  const site = settlementModels.built.find(s => s.id === id), raid = site && wolvesAt(site);
+  const errand = relations.errand(id, 'chief') ?? (raid ? relations.takeErrand(site, 'chief', { kind: 'wolves', coat: raid.coat, lair: raid.lair, bait: raid.bait }, expedition.stats.daysTraveled) : null);
+  if (errand?.task.kind !== 'wolves') return;
+  finishErrand(errand);
+  persist();
+};
+herds.raids = () => wolfRaids.packs;
+
+function tendRaids() {
+  const m = settings.metresPerTile, raids = settlementModels.built.flatMap(site => { const raid = wolvesAt(site); return raid ? [{ site, raid }] : []; });
+  wolfRaids.update(raids, player.x * m, player.y * m, m, expedition.stats.daysTraveled, {
+    surface: herds.surface!,
+    isDry: (x, z) => terrain.sample(x / m, z / m).wet < -0.2,
+    isClear: (x, z) => solids.floorAt(x, z, Infinity) === null && !(settings.trees && trees.blocks(x / m, z / m, 1.2, m)),
+    layDead: (kind, x, z, heading) => herds.layDead(kind, x, z, heading, m, settings.verticalScale),
+    leaveBones: bones => remains.add(bones, herds.surface!, false),
+  });
+}
+
+// Once you're Honoured by a nation, the next of its chiefs you speak to gives you an artifact you haven't got, once.
+function honourYou(p: Parameters<typeof honoured>[0], say: (said: { lines: string[] }) => void): boolean {
+  if (standing(relations.regard(p.nation)).name !== 'Honoured' || relations.honouredBy.has(p.nation)) return false;
+  const left = ARTIFACT_IDS.filter(id => !expedition.stats.artifacts.includes(id)), id = left[Math.floor(Math.random() * left.length)];
+  if (!id) return false; // you have them all: it waits
+  relations.honouredBy.add(p.nation);
+  gainArtifact(id);
+  say({ lines: [...honoured(p, ITEMS[id].name, Math.random).lines, ARTIFACTS[id].use] });
+  sound.barter();
+  persist();
+  return true;
+}
+
 // A homestead's elder tells you the way to the nearest village of their people,
 // or failing that of anyone's (reputation.ts `theWay`). The villages within what
 // they know of are worked out a little each frame once a homestead's built near
-// you (`knowTheWay`), so that asking seldom has to wait on any.
+// you (`knowTheWay`), so that asking seldom has to wait on any; and so is
+// everywhere the nearest village's chief might send a bundle.
 const KNOWN_REACH = (KNOWN_DAYS + 0.5) * MILES_PER_DAY / MILES_PER_TILE; // tiles
 const WAY_MS = 2; // a frame's time for working them out
 function wayFrom(site: Site, elder: Parameters<typeof theWay>[0]) {
@@ -2531,22 +2674,19 @@ function wayFrom(site: Site, elder: Parameters<typeof theWay>[0]) {
   return theWay(elder, village ? { dx: village.x - site.x, dy: village.y - site.y, nation: village.nation } : null, Math.random);
 }
 function knowTheWay() {
-  const site = settlementModels.built.filter(s => s.size === 'homestead')
-    .sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0];
-  if (site) settlements!.settleNear(site.x, site.y, KNOWN_REACH, WAY_MS, ['village']);
+  const sites = [...settlementModels.built].sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y));
+  const homestead = sites.find(s => s.size === 'homestead'), village = sites.find(s => s.size === 'village');
+  if (homestead) settlements!.settleNear(homestead.x, homestead.y, KNOWN_REACH, WAY_MS, ['village']);
+  if (village && !relations.errand(village.id, 'chief') && !wolvesAt(village)) {
+    for (const size of ['village', 'homestead'] as const) if (settlements!.settleNear(village.x, village.y, CARRY_REACH[size], WAY_MS, [size])) break;
+  }
 }
 
-// Each new person you hear speak teaches you a little more of their people's
-// tongue (tongues.ts). Who you've heard is known only for the session, by
-// village id and where they come in its people.
-const heardFrom = new Set<string>();
+// Each person you hear speak teaches you a little of their people's tongue
+// (tongues.ts), once a day. They're known by village id and where they come in
+// its people.
 function hearFrom(village: Village, site: string, villager: Villager) {
-  const key = `${site} ${village.people.indexOf(villager)}`;
-  if (heardFrom.has(key)) return;
-  heardFrom.add(key);
-  relations.meet(village.nation);
-  relations.learn(village.nation, LEARNED_FROM_EACH);
-  persist();
+  if (relations.hear(village.nation, `${site} ${village.people.indexOf(villager)}`, Math.floor(expedition.stats.daysTraveled))) persist();
 }
 
 // The village you're in, if any: not a homestead.
@@ -2573,17 +2713,6 @@ function noticeArrival() {
   const { name } = NATIONS[site.nation];
   tell(`${/^[AEIOU]/.test(name) ? 'An' : 'A'} ${name} village`, arrival(name, relations.regard(site.nation), Math.random));
   persist();
-}
-
-// As a guest, you lie down where you stand, warm whatever the night.
-function stayTheNight() {
-  const m = settings.metresPerTile;
-  const refusal = expedition.action ? 'Your hands are busy.' : expedition.startRest(player.x, player.y, true);
-  if (refusal) { hud.say(refusal); return; }
-  cameFrom.set(0, 0, 0);
-  velocity.x = velocity.y = 0;
-  bed = { eye: new THREE.Vector3(player.x * m, player.feet + LYING.eye, player.y * m), yaw };
-  repose.start(true);
 }
 
 // G, looking at a village's chief or a homestead's elder: you give them
@@ -2922,7 +3051,7 @@ expedition.rainCover = at => at ? rainKeptOff(at) : keptOff;
 function coverOver(x: number, y: number, eye = new THREE.Vector3(x * settings.metresPerTile, floorHeight(x, y).eye, y * settings.metresPerTile)) {
   const { roof, leaves } = overhead([ruins.group, settlementModels.group, landmarkModels.group, wonderModels.group, roadModels.group,
     ...cities.map(c => c.group), ...(camp ? [camp.group] : [])], eye, expedition.foliage.leaves === 'bare');
-  return { roof, trees: Math.max(leaves * SHEDS, settings.trees ? trees.rainCover(x, y) : 0) };
+  return { roof, trees: Math.max(leaves * SHELTERS,settings.trees ? trees.rainCover(x, y) : 0) };
 }
 function rainKeptOff({ x, y }: { x: number; y: number }): number {
   const over = coverOver(x, y);
@@ -3563,13 +3692,14 @@ function updateReticle(now: number) {
   if (label) reticleLabel.textContent = label;
 }
 
-// Whether a click there is the second one a message asked for: to delete a pin, or take a trader's offer. Or it's for your line, which won't wait, or the fish you're holding up.
+// Whether a click there is the second one a message asked for: to delete a pin, take a trader's offer, or take on an errand. Or it's for your line, which won't wait, or the fish you're holding up.
 function isAnswer(sx: number, sy: number): boolean {
   const now = performance.now();
   if (isHelpless()) return false;
   if (isSurveying()) return !!doomedPin.id && now < doomedPin.until && pinInGlass() === doomedPin.id;
   if (cast || heldFish.isUp) return true;
   if (doomedPin.id && now < doomedPin.until && pinAt(sx, sy) === doomedPin.id) return true;
+  if (errandOffer && now - errandOffer.at < OFFER_STANDS && villagerUnder(sx, sy)?.villager === errandOffer.villager) return true;
   return !!asked && now - asked.at < OFFER_STANDS && wareUnder(sx, sy)?.ware === asked.ware;
 }
 
@@ -4143,7 +4273,7 @@ const castStill = (out: Casters, x: number, z: number, reach: number) => {
   debris.cast(out, x, z, reach);
 };
 const castMoving = (out: Casters, x: number, z: number, reach: number) => {
-  if (settings.animals) for (const herd of [...herds.live.values(), inTraps]) {
+  if (settings.animals) for (const herd of [...herds.live.values(), inTraps, wolfRaids.dead]) {
     for (const a of herd.animals) if (a.under < 0 && Math.hypot(a.x - x, a.z - z) < reach) castAnimal(out, a.x, a.z, a.heading, a.rig, a.m);
     for (const a of herd.fallen) if (Math.hypot(a.x - x, a.z - z) < reach) castAnimal(out, a.x, a.z, a.heading, a.rig, a.m, true);
   }
@@ -4174,7 +4304,7 @@ function tick(now: number) {
     player.fly ? null : new THREE.Vector3(player.x * settings.metresPerTile, player.eye, player.y * settings.metresPerTile),
     { hour: expedition.hour, unseen: repose.lids === 1 });
   if (toStand) {
-    const m = settings.metresPerTile, stand = toStand === 'trader' ? settlementModels.traderStand(player.x * m, player.y * m) : settlementModels.headStand(player.x * m, player.y * m);
+    const m = settings.metresPerTile, stand = toStand === 'trader' ? settlementModels.traderStand(player.x * m, player.y * m) : settlementModels.headStand(player.x * m, player.y * m, toStand === 'hunter');
     if (stand) {
       player.x = stand.x / m; player.y = stand.z / m;
       yaw = Math.atan2(stand.x - stand.towards[0], stand.z - stand.towards[1]);
@@ -4323,12 +4453,13 @@ function tick(now: number) {
     clearOldKills();
     herds.bearTime(bearTime(expedition.stats.daysTraveled));
     herds.rut = inRut(expedition.stats.daysTraveled);
+    tendRaids();
     herds.update(dt, feetX, feetY, m, settings.verticalScale, expedition.hour, myPresence(weather));
     wokenByBear();
     bearSigns.update(clock, feetX, feetY, m, herds.surface!);
     if (toKill) layOneDead();
     probe.lap('herds');
-    animals.update([...herds.live.values(), inTraps], feetX, feetY, Math.min(settings.viewDistance, HERDS_LIVE), expedition.stats.daysTraveled);
+    animals.update([...herds.live.values(), inTraps, wolfRaids.dead], feetX, feetY, Math.min(settings.viewDistance, HERDS_LIVE), expedition.stats.daysTraveled);
     eyeshine.update(herds.live.values(), camera.position, herds.fires(), THREE.MathUtils.clamp((0.6 - env.daylight) / 0.25, 0, 1), clock,
       innerHeight * renderer.getPixelRatio() / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), renderer.getPixelRatio());
     probe.lap('animal models');

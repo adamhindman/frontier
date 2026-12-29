@@ -33,7 +33,8 @@ const lay = (e: Expedition, state: TrapState = 'set', x = 0) => {
 function sleep(e: Expedition, roll: number) {
   vi.spyOn(Math, 'random').mockReturnValue(roll);
   e.hour = 21;
-  expect(e.startRest(spot.x, spot.y, true)).toBeNull();
+  Object.assign(e.stats, { health: 100, warmth: 100, hunger: 0 }); // or you'd be too cold to sleep through a second night on the ground
+  expect(e.startRest(spot.x, spot.y)).toBeNull();
   run(e, 600, () => !e.action);
   run(e, 0.5);
 }

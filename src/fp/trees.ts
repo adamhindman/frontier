@@ -369,8 +369,8 @@ const CROWN: Record<SpeciesId, { from: number; r0: number; to: number; r1: numbe
   oak: { from: 4.6, r0: 2.9, to: 5.4, r1: 2.6 }, birch: { from: 4.8, r0: 1.4, to: 7.3, r1: 1.3 }, willow: { from: 3, r0: 2.7, to: 4.4, r1: 2.4 },
 };
 const LEAFY = 0.85, BOUGHS = 0.3; // how much of the sun a crown keeps off, in leaf and bare
-export const SHEDS = 0.5, BARE_SHEDS = 0.15; // and at most of the rain, and what share of that once it's bare
-const UNDER = 8;                  // metres round you that trees help with that
+export const SHELTERS = 0.8, BARE_SHEDS = 0.15; // and of the rain, right under it: enough to dry off there (KEEPS_DRY in playerStats.ts); and what share of that once it's bare
+const SHEDS = 0.5, UNDER = 8;     // the most of it that woods keep off between the trees, and the metres round you that count
 
 export class Trees {
   readonly group = new THREE.Group();
@@ -490,9 +490,9 @@ export class Trees {
     return found;
   }
 
-  // How much of the rain the trees keep off you at (x, y), from 0 to SHEDS: as
-  // much as they can under a crown, and otherwise by how thickly they stand
-  // about you. Bare ones keep off next to none.
+  // How much of the rain the trees keep off you at (x, y): SHELTERS under a
+  // crown, and otherwise up to SHEDS, by how thickly they stand about you. Bare
+  // ones keep off next to none.
   rainCover(x: number, y: number): number {
     const m = this.scale.x, reach = UNDER / m, cell = (v: number) => Math.floor(v / CELL);
     let crowns = 0, over = 0;
@@ -505,7 +505,7 @@ export class Trees {
         if (away < r) over = Math.max(over, leaf);
       }
     }
-    return SHEDS * Math.min(1, Math.max(over, crowns / (UNDER * UNDER) / SHEDS));
+    return Math.max(over * SHELTERS, Math.min(SHEDS, crowns / (UNDER * UNDER)));
   }
 
   // How many trees stand within `radius` tiles of (x, y). Only trees already

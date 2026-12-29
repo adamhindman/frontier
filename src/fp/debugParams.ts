@@ -60,6 +60,7 @@ export const PLACES: readonly Place[] = [
   { value: 'homestead', label: 'A homestead', group: 'People', more: nation, away: '30' },
   { value: 'trader', label: 'A trader', group: 'People', more: nation },
   { value: 'chief', label: 'A chief', group: 'People', more: nation },
+  { value: 'hunter', label: 'A village’s hunter', group: 'People', more: nation },
   { value: 'elder', label: 'A homestead’s elder', group: 'People', more: nation },
   { value: 'herd', label: 'A herd or animal', group: 'Nature', more: { label: 'Kind', options: plain(Object.keys(HERDS)), blank: 'Any' }, away: '120, or 40 for rabbits' },
   { value: 'birds', label: 'A flock of birds', group: 'Nature', more: { label: 'Kind', options: plain(Object.keys(BIRDS)), blank: 'Duck' }, away: '70' },
@@ -140,6 +141,7 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
   { title: 'People', params: [
     { key: 'regard', label: 'Every nation’s regard', kind: 'number', range: [-1, 1], hint: '-1 to 1.' },
     { key: 'fluency', label: 'Fluency in every tongue', kind: 'number', range: [0, 1], hint: '0 to 1.' },
+    { key: 'errand', label: 'Every village’s errand', kind: 'choice', options: [['wolves', 'Chiefs: wolves'], ['carry', 'Chiefs: a bundle'], ['meat', 'Hunters: meat'], ['fish', 'Hunters: fish']], blank: 'As usual', hint: 'A chief wants a gift first: press G.' },
   ] },
   { title: 'Drawing', params: [
     { key: 'perf', label: 'Frame profiler', kind: 'flag' },

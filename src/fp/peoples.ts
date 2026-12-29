@@ -50,7 +50,7 @@ export const HAIRS = ['#1d1815', '#33241a', '#573820', '#8a5a2c', '#b98d4e', '#9
 // Those you'd go to see, told by what they wear or carry. An elder heads a
 // homestead, as a chief does a village.
 export type Role = 'chief' | 'elder' | 'trader' | 'hunter' | 'keeper';
-// Whether someone heads where they live: takes gifts, and offers a guest a bed.
+// Whether someone heads where they live, and takes gifts and bundles sent to them (errands.ts).
 export const isHead = (role?: Role) => role === 'chief' || role === 'elder';
 
 // What one person looks like. dye picks among their nation's colours, and style
