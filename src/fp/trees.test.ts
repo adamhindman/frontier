@@ -82,3 +82,29 @@ test('trunks block the way in woods, and nowhere in open country', () => {
   expect(woods).toBeLessThan(0.2); // room to pick a way through
   expect(blockedShare(find('desert'))).toBe(0);
 });
+
+test('woods keep up to half the rain off, broadleaves next to none once they’re bare, and open country little', () => {
+  const terrain = createTerrain('expedition-1'), trees = new Trees(terrain, new Vector3(6, 1, 6), () => false);
+  // Over a few hundred metres of a biome, where the trees are mostly of one sort.
+  const mean = (biome: 'forest' | 'plains', conifers: boolean | null = null) => {
+    for (let r = 0; r < 3000; r += 20) for (let a = 0; a < 6.28; a += 0.3) {
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      const spots = Array.from({ length: 100 }, (_, i) => ({ x: x + (i % 10) * 3 - 15, y: y + Math.floor(i / 10) * 3 - 15 }));
+      if (!spots.every((p, i) => i % 9 || (s => terrain.biomeOf(s) === biome && s.wet < -0.5
+        && (conifers === null || /pine|spruce/.test(speciesAt(biome, s, p.x, p.y, 1, 0.5)) === conifers))(terrain.sample(p.x, p.y)))) continue;
+      trees.update(x, y, Infinity);
+      const covers = spots.map(p => trees.rainCover(p.x, p.y));
+      expect(Math.min(...covers)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...covers)).toBeLessThanOrEqual(0.5);
+      return covers.reduce((t, c) => t + c, 0) / covers.length;
+    }
+    throw new Error(biome);
+  };
+  const leafy = mean('forest', false), pines = mean('forest', true);
+  expect(leafy).toBeGreaterThan(0.2);
+  expect(pines).toBeGreaterThan(0.15);
+  expect(mean('plains')).toBeLessThan(0.1);
+  trees.setBare(true);
+  expect(mean('forest', false)).toBeLessThan(leafy / 2);
+  expect(mean('forest', true)).toBeGreaterThan(pines / 2);
+});

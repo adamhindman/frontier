@@ -18,6 +18,7 @@ const REFRESH_TILES = 4;    // how far you walk before checking what's around
 const MARGIN = 40;          // tiles: more than any reaches from its middle
 const SPRAY = 40;           // puffs
 const GROWN = new Set<ShapeId>(['giant', 'hollow']); // trees, lit as trees are
+const TRUNK = 2.7;          // metres from a giant's middle to the bark round the room in a hollow one
 const ON_WATER = new Set<ShapeId>(['stack', 'falls']);
 
 export const sprayGeometry = (() => {
@@ -147,6 +148,7 @@ export class WonderModels {
       const mesh = new THREE.InstancedMesh(geometry, material, all.length);
       all.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
       mesh.name = key;
+      if (GROWN.has(shape)) mesh.userData.trunk = TRUNK; // for overhead.ts
       mesh.computeBoundingSphere();
       shown.group.add(mesh);
     }
@@ -203,7 +205,7 @@ export class WonderModels {
 
 export type Cover = Partial<Record<PlantId, number>>;
 const LITTER = new THREE.Color('#6a4c35'), DUST = new THREE.Color('#b08356');
-const DUSTY = new Set<Wonder['kind']>(['mesas', 'hoodoos', 'arch']); // on ground worn down from the same red rock
+const DUSTY = new Set<Wonder['kind']>(['mesas', 'hoodoos', 'arch', 'whale']); // on bare ground, worn down from the same red rock
 const TINTS = MEADOWS.map(m => new THREE.Color(m.tint));
 
 // What changes the plants within `radius` tiles of (x, y), if anything does.

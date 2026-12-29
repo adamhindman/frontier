@@ -94,8 +94,10 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         const a = i / N * Math.PI * 2, [x, z] = turn(0, 3.6, a);
         b.solid.push({ x, z, w: 2.1, d: 0.9, rot: a, y0: -6, y1: left(a) });
       }
-      fallenStones(b, 0.8, 7.2, 22, 3, 1.7);
-      for (const [x, z, s] of [[1, 7, 1.6], [-2, 8.5, 1.2], [3, 10, 0.9]]) { b.posed([x, s * 0.3, z], [0.15, s * 2, 0.1], () => b.box(0, -s, 0, s, s * 1.5, s * 1.2, STONE, false)); b.wall(x, z, s, s * 1.2, s * 0.8); }
+      b.loose(() => {
+        fallenStones(b, 0.8, 7.2, 22, 3, 1.7);
+        for (const [x, z, s] of [[1, 7, 1.6], [-2, 8.5, 1.2], [3, 10, 0.9]]) { b.posed([x, s * 0.3, z], [0.15, s * 2, 0.1], () => b.box(0, -s, 0, s, s * 1.5, s * 1.2, STONE, false)); b.wall(x, z, s, s * 1.2, s * 0.8); }
+      });
       for (let i = 0; i < 9; i++) { const a = b.random(0.8, 5.5); b.blob(Math.sin(a) * 4.2, 0.15, Math.cos(a) * 4.2, b.random(0.3, 0.7), b.random(0.2, 0.5), MOSS); }
     },
   },
@@ -117,8 +119,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       // broken from all round.
       const lost = [0.95, 1.25, 1.35, 1.15, 0.6, 0.25, 0.1, 0.3, 0.2, 0.7, 1.1, 0.75];
       domeCourses(b, { r: 8, y: 1.5, thick: 0.75, bands: 10, stone: 1.4, open: (a, up) => Math.PI / 2 - up < lost[Math.floor(((a / (Math.PI * 2) + 1.25) % 1) * lost.length)] });
-      for (const [x, z, s] of [[2, -4, 2.2], [-3, -5, 1.7], [0, -10.5, 2], [5, -9.5, 1.4], [-5, -10, 1.2]]) b.posed([x, Math.hypot(x, z) < 8 ? 1.6 : 0.2, z], [0.2, s, -0.15], () => b.box(0, -s * 0.5, 0, s, s * 1.2, s * 1.3, PALE, false));
-      fallenStones(b, -1, -10.5, 14, 3.4, 1.8);
+      const piece = (x: number, y: number, z: number, s: number) => b.posed([x, y, z], [0.2, s, -0.15], () => b.box(0, -s * 0.5, 0, s, s * 1.2, s * 1.3, PALE, false));
+      for (const [x, z, s] of [[2, -4, 2.2], [-3, -5, 1.7]]) piece(x, 1.6, z, s); // on its floor
+      b.loose(() => {
+        for (const [x, z, s] of [[0, -10.5, 2], [5, -9.5, 1.4], [-5, -10, 1.2]]) piece(x, 0.2, z, s);
+        fallenStones(b, -1, -10.5, 14, 3.4, 1.8);
+      });
       b.wall(0, 0, 15, 15, 6);
     },
   },
@@ -127,9 +133,9 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   },
   aqueduct: {
     gap(b) {
-      fallenStones(b, 0, 0.5, 16, 4, 2);
+      b.loose(() => fallenStones(b, 0, 0.5, 16, 4, 2));
       aqueduct(b, [-25, -15, -5, 5, 15, 25], [[-25, 5], [-15, 5], [-5, 1.8], [3.2, 1.8], [5, 5], [15, 5]]);
-      for (let i = 0; i < 6; i++) b.rock(b.random(-3.5, 3.5), 0.3, b.random(-3, 4), 1.4, 1, 1.2, STONE);
+      b.loose(() => { for (let i = 0; i < 6; i++) b.rock(b.random(-3.5, 3.5), 0.3, b.random(-3, 4), 1.4, 1, 1.2, STONE); });
     },
   },
   obelisk: {
@@ -143,15 +149,17 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       obeliskBase(b);
       b.drum(0, 1, 0, 2.5, 2.15, 7.4, STONE, 4);
       b.rock(0.3, 8.4, 0, 1.4, 1.5, 1.3, STONE, 0.3);
-      b.posed([7.4, 1.1, 3], [0, 0.5, -1.5], () => { b.drum(0, -5, 0, 2, 1.5, 9, STONE, 4).drum(0, 4, 0, 1.5, 0.05, 2.7, STONE, 4); });
+      b.loose(() => b.posed([7.4, 1.1, 3], [0, 0.5, -1.5], () => { b.drum(0, -5, 0, 2, 1.5, 9, STONE, 4).drum(0, 4, 0, 1.5, 0.05, 2.7, STONE, 4); }), 4);
       b.wall(0, 0, 3.6, 3.6, 8.5);
     },
     fallen(b) {
       obeliskBase(b);
       b.rock(0, 1.4, 0, 1.8, 1, 1.8, STONE, 0.3);
       for (const [x, r0, r1, h, y, tip] of [[4.6, 2.4, 2.1, 5.4, 0.1, 0], [11, 2.05, 1.85, 5, -0.25, 0], [17, 1.8, 1.6, 4.4, 0.2, 1]]) {
-        b.posed([x, 1.2, 0.4], [0.2, y, -1.53], () => { b.drum(0, -h / 2, 0, r0, r1, h, STONE, 4); if (tip) b.drum(0, h / 2, 0, r1, 0.05, 2.6, STONE, 4); });
-        b.wall(x, 0.4, h, 2.6, 2.4);
+        b.loose(() => {
+          b.posed([x, 1.2, 0.4], [0.2, y, -1.53], () => { b.drum(0, -h / 2, 0, r0, r1, h, STONE, 4); if (tip) b.drum(0, h / 2, 0, r1, 0.05, 2.6, STONE, 4); });
+          b.wall(x, 0.4, h, 2.6, 2.4);
+        }, h / 2);
       }
     },
   },
@@ -193,7 +201,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         });
         b.wall(s * 7.5, 0, 2.6, 7, 14);
       }
-      for (const s of [-1, 1]) fallenStones(b, s * 6, 5, 12, 2.6, 1.7);
+      for (const s of [-1, 1]) b.loose(() => fallenStones(b, s * 6, 5, 12, 2.6, 1.7));
       // One of the ordinary oaks, grown huge.
       b.posed([0, -1.5, 0], [0, 0, 0], () => drawTree(b, 'oak', 5));
       b.wall(0, 0, 4.6, 4.6, 14);
@@ -212,7 +220,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.posed([0, 0.4, -2.3], [0, 0, 0], () => masonry(b, { long: 3.6, thick: 0.6, base: 0, top: u => 2.2 - Math.max(0, u) * 0.55, mossy: 0.5 }));
       b.wall(0, -2.3, 3.6, 0.6, 2.2);
       b.box(0, 0.4, -0.3, 1.5, 1.1, 1, PALE).box(0, 1.42, -0.3, 1.75, 0.14, 1.2, OLD_PALE, false);
-      fallenStones(b, 3.6, -2.6, 10, 1.2);
+      b.loose(() => fallenStones(b, 3.6, -2.6, 10, 1.2));
     },
     peaked(b) {
       stack(b, { w: 6, d: 6, y0: -0.4, y1: 0.4, deep: -3, course: [0.36, 0.44] });
@@ -286,14 +294,14 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
     red(b) {
       // Carried here by ice long ago: nothing like the rock around it.
       b.rock(0, 3.4, 0, 6.2, 4.6, 5.2, '#9a5a4e', 0.14);
-      b.rock(4.8, 0.6, 3.6, 1.6, 1.2, 1.4, '#8d5246', 0.2).rock(-5, 0.4, -3, 1.1, 0.8, 1, '#9a5a4e', 0.2);
+      b.loose(() => b.rock(4.8, 0.6, 3.6, 1.6, 1.2, 1.4, '#8d5246', 0.2).rock(-5, 0.4, -3, 1.1, 0.8, 1, '#9a5a4e', 0.2));
       b.wall(0, 0, 10, 8.4, 7);
     },
   },
   fallen_head: {
     side(b) {
       b.posed([0, 1.4, 0], [0.15, 0.3, Math.PI / 2 - 0.1], () => face(b, 6.3));
-      for (const [x, z, s] of [[7, 5, 1.6], [-6, 6, 1.1], [5, -6, 1.3], [-7.5, -3, 0.9]]) b.rock(x, 0, z, s * 1.3, s, s * 1.2, '#7d6a4f', 0.2);
+      b.loose(() => { for (const [x, z, s] of [[7, 5, 1.6], [-6, 6, 1.1], [5, -6, 1.3], [-7.5, -3, 0.9]]) b.rock(x, 0, z, s * 1.3, s, s * 1.2, '#7d6a4f', 0.2); });
       b.wall(0, 0, 12, 12, 7);
     },
   },
@@ -309,10 +317,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         b.wall(s * 4.6, ahead + 1, 8, 18, 7.4).wall(s * 4.8, ahead - 3.6, 6, 6, 2.4 + shin);
       }
       // A piece of a calf, fallen off the plinth.
-      b.posed([15.8, 3, -6], [0.2, 0.5, Math.PI / 2 - 0.15], () => { b.drum(0, -2.6, 0, 3.1, 3.3, 5.2, PALE, 12); });
-      b.wall(15.8, -6, 6, 7, 5.5);
-      fallenStones(b, 13.5, 8, 10, 4, 2.4);
-      fallenStones(b, -13.5, -9, 7, 3, 2);
+      b.loose(() => {
+        b.posed([15.8, 3, -6], [0.2, 0.5, Math.PI / 2 - 0.15], () => { b.drum(0, -2.6, 0, 3.1, 3.3, 5.2, PALE, 12); });
+        b.wall(15.8, -6, 6, 7, 5.5);
+        fallenStones(b, 13.5, 8, 10, 4, 2.4);
+        fallenStones(b, -13.5, -9, 7, 3, 2);
+      });
     },
   },
   sundial: {
@@ -386,10 +396,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       // curled, as if to catch something. One finger is broken off and lies by it.
       b.posed([0, 0, 0], [-0.22, 0.4, 0.12], () => hand(b));
       b.wall(0, 0, 3.6, 3.2, 6).wall(0.2, -1.2, 4.6, 3.6, 10);
-      b.posed([3.2, 0.36, 2], [Math.PI / 2 - 0.1, 0.8, 0], () => b.limb([[0, -0.8, 0], [0, 0.8, 0]], [0.38, 0.34], PALE, 8, 0.05, { cap: 0.4 }));
+      b.loose(() => b.posed([3.2, 0.36, 2], [Math.PI / 2 - 0.1, 0.8, 0], () => b.limb([[0, -0.8, 0], [0, 0.8, 0]], [0.38, 0.34], PALE, 8, 0.05, { cap: 0.4 })), 0.8);
       // The ground it broke out of.
-      for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(2, 2.8); b.rock(Math.sin(a) * r, 0.1, Math.cos(a) * r, b.random(0.6, 1.1), b.random(0.4, 0.7), b.random(0.5, 0.9), EARTH, 0.3); }
-      for (let i = 0; i < 8; i++) { const a = b.random(0, 6.3), r = b.random(2.2, 4.5); b.blob(Math.sin(a) * r, 0.15, Math.cos(a) * r, b.random(0.3, 0.7), b.random(0.15, 0.35), MOSS); }
+      b.loose(() => {
+        for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(2, 2.8); b.rock(Math.sin(a) * r, 0.1, Math.cos(a) * r, b.random(0.6, 1.1), b.random(0.4, 0.7), b.random(0.5, 0.9), EARTH, 0.3); }
+        for (let i = 0; i < 8; i++) { const a = b.random(0, 6.3), r = b.random(2.2, 4.5); b.blob(Math.sin(a) * r, 0.15, Math.cos(a) * r, b.random(0.3, 0.7), b.random(0.15, 0.35), MOSS); }
+      });
     },
   },
   stele: {
@@ -453,7 +465,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       stack(b, { w: 3.4, d: 3.4, y0: -0.4, y1: 0.8, deep: -2, stone: 1.1 });
       b.drum(0, 0.8, 0, 1.25, 1.2, 3.6, PALE, 12);
       b.rock(0.1, 4.2, 0, 1.15, 0.8, 1.1, PALE, 0.3);
-      b.posed([3.4, 0.9, 1.6], [0, 0.6, -1.5], () => { b.drum(0, -1.6, 0, 1.15, 1.05, 3.2, PALE, 12); });
+      b.loose(() => b.posed([3.4, 0.9, 1.6], [0, 0.6, -1.5], () => { b.drum(0, -1.6, 0, 1.15, 1.05, 3.2, PALE, 12); }), 1.5);
       b.wall(0, 0, 3.4, 3.4, 0.8).wall(0, 0, 2.4, 2.4, 4.6);
     },
   },
@@ -467,12 +479,17 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
   toppled_statue: {
     fallen(b) {
       // Lying on its back, its head (worn smooth) rolled away, an arm and chunks broken off.
-      b.posed([0, 1.3, 7], [-Math.PI / 2, 0, 0.1], () => figure(b, 22));
-      b.posed([3.5, 1.4, -16.5], [0.4, 0.7, 0.35], () => { b.rock(0, 0, 0, 1.9, 1.8, 2.4, PALE, 0.06, 2); });
+      b.loose(() => {
+        b.posed([0, 1.3, 7], [-Math.PI / 2, 0, 0.1], () => figure(b, 22));
+        for (const z of [-8, -2, 4]) b.wall(0, z, 6, 6, 3);
+      }, 8);
+      b.loose(() => { b.posed([3.5, 1.4, -16.5], [0.4, 0.7, 0.35], () => { b.rock(0, 0, 0, 1.9, 1.8, 2.4, PALE, 0.06, 2); }); b.wall(3.5, -16.5, 4.6, 4.6, 3); });
       // Drawn upright and laid down, as a limb's rings are always level. It starts at a point, to close the broken end.
-      b.posed([8, 0.8, -1], [-Math.PI / 2, 0, 0], () => b.limb([[0, -0.25, 0], [0, 0, 0], [1.5, 5.5, 0.1], [2.2, 8, 0]], [0.02, 1.15, 1, 0.85], PALE, 8, 0.1));
-      for (const [x, z, r] of [[-6, -6, 1.3], [5.5, 4, 0.9], [-4, 10, 1], [8, -13, 0.8], [-7.5, -14, 1.1]]) b.rock(x, 0.2, z, r * 1.2, r, r, PALE, 0.25);
-      b.wall(0, -2, 6, 18, 3).wall(3.5, -16.5, 4.6, 4.6, 3).wall(9.2, -5, 2.4, 8, 1.6);
+      b.loose(() => {
+        b.posed([8, 0.8, -1], [-Math.PI / 2, 0, 0], () => b.limb([[0, -0.25, 0], [0, 0, 0], [1.5, 5.5, 0.1], [2.2, 8, 0]], [0.02, 1.15, 1, 0.85], PALE, 8, 0.1));
+        b.wall(9.2, -5, 2.4, 8, 1.6);
+      }, 3.5);
+      b.loose(() => { for (const [x, z, r] of [[-6, -6, 1.3], [5.5, 4, 0.9], [-4, 10, 1], [8, -13, 0.8], [-7.5, -14, 1.1]]) b.rock(x, 0.2, z, r * 1.2, r, r, PALE, 0.25); });
     },
   },
   house: {
@@ -497,8 +514,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
         b.wall(s * (W / 4 + 0.6), D / 2, W / 2 - 1.2, T, H);
       }
       b.wall(0, -D / 2, W, T, H);
-      fallenStones(b, 3.6, 4.2, 12, 1.7);
-      fallenStones(b, -2.6, -1.4, 10, 1.4);
+      b.loose(() => { fallenStones(b, 3.6, 4.2, 12, 1.7); fallenStones(b, -2.6, -1.4, 10, 1.4); });
       for (const [x, z] of [[-4.5, 3.1], [4.5, -2.7], [-1.9, 3.5]]) for (let i = 0; i < 4; i++) b.blob(x + b.random(-0.3, 0.3), 0.15 + i * 0.1, z + b.random(-0.2, 0.2), b.random(0.2, 0.42), b.random(0.16, 0.3), MOSS);
     },
     // Dry stone all the way up, each course of the roof a little further in, and part of it fallen through.
@@ -517,7 +533,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       }
       b.box(0, 1.7, 2.98, 1.9, 0.34, 0.75, OLD_PALE, false).box(0, -0.2, 2.75, 1.1, 1.95, 0.3, SHADOW, false);
       for (const s of [1, -1]) b.box(s * 0.68, -0.3, 2.98, 0.3, 2.0, 0.66, OLD_PALE, false);
-      fallenStones(b, 2.9, 2.9, 11, 1.2);
+      b.loose(() => fallenStones(b, 2.9, 2.9, 11, 1.2));
       for (let i = 0; i < 12; i++) { const a = b.random(1.6, 5.6); b.blob(Math.sin(a) * 3.15, 0.1, Math.cos(a) * 3.15, b.random(0.2, 0.45), b.random(0.12, 0.3), MOSS); }
       b.wall(0, 0, 6, 6, 2.6);
     },
@@ -527,7 +543,7 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.drum(0, -0.8, 0, 1.2, 1.2, 1.35, SHADOW, 14);
       roundWall(b, { r0: 1.5, r1: 1.44, y0: -0.5, y1: 0.95, thick: 0.45, course: [0.26, 0.4], stone: [0.35, 0.75] });
       ringCourse(b, { r: 1.23, y: 0.95, h: 0.2, thick: 0.6, stone: [0.6, 0.95], open: a => Math.abs(a - 0.9) < 0.3 });
-      fallenStones(b, 1.5, 1.6, 4, 0.5, 0.9);
+      b.loose(() => fallenStones(b, 1.5, 1.6, 4, 0.5, 0.9));
       for (let i = 0; i < 7; i++) { const a = b.random(0, 6.3); b.blob(Math.sin(a) * 1.52, 0.06, Math.cos(a) * 1.52, b.random(0.14, 0.3), b.random(0.1, 0.22), MOSS); }
       b.wall(0, 0, 2.9, 2.9, 1);
     },
@@ -551,10 +567,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       b.posed([0.1, 3.15, 0.1], [0.05, 0.35, -0.07], () => b.rock(0, 0, 0, 3.5, 0.62, 2.5, MEGALITH, 0.14, 2));
       b.solid.push({ x: 0.1, z: 0.1, w: 6.4, d: 4.4, rot: 0.35, y0: 2.5, y1: 3.8 });
       for (let i = 0; i < 6; i++) b.blob(b.random(-2.2, 2.2), 3.72, b.random(-1.4, 1.4), b.random(0.25, 0.6), 0.06, LICHEN);
-      for (let i = 0; i < 11; i++) {
-        const a = i / 11 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(4.8, 6);
-        b.rock(Math.cos(a) * r, 0.1, Math.sin(a) * r, b.random(0.4, 0.8), b.random(0.25, 0.45), b.random(0.35, 0.7), MEGALITH, 0.25);
-      }
+      b.loose(() => {
+        for (let i = 0; i < 11; i++) {
+          const a = i / 11 * Math.PI * 2 + b.random(-0.2, 0.2), r = b.random(4.8, 6);
+          b.rock(Math.cos(a) * r, 0.1, Math.sin(a) * r, b.random(0.4, 0.8), b.random(0.25, 0.45), b.random(0.35, 0.7), MEGALITH, 0.25);
+        }
+      });
     },
   },
   stone_bowl: {
@@ -584,10 +602,12 @@ const SHAPES: Record<KindId, Record<string, (b: Builder) => void>> = {
       }
       // The piece that broke out, fallen outwards.
       const mid = FROM + GAP / 2;
-      b.posed([Math.sin(mid) * 7.2, 0.7, Math.cos(mid) * 7.2], [1.25, mid + 0.4, 0.2], () =>
-        b.posed([-Math.sin(mid) * 4.2, -2.4, -Math.cos(mid) * 4.2], [0, 0, 0], () => bowlSide(b, FROM + 0.03, GAP * 0.85)));
-      b.wall(Math.sin(mid) * 7.2, Math.cos(mid) * 7.2, 2.4, 2.4, 1.4);
-      fallenStones(b, Math.sin(mid) * 5.6, Math.cos(mid) * 5.6, 6, 1.4, 0.8);
+      b.loose(() => {
+        b.posed([Math.sin(mid) * 7.2, 0.7, Math.cos(mid) * 7.2], [1.25, mid + 0.4, 0.2], () =>
+          b.posed([-Math.sin(mid) * 4.2, -2.4, -Math.cos(mid) * 4.2], [0, 0, 0], () => bowlSide(b, FROM + 0.03, GAP * 0.85)));
+        b.wall(Math.sin(mid) * 7.2, Math.cos(mid) * 7.2, 2.4, 2.4, 1.4);
+      }, 1.5);
+      b.loose(() => fallenStones(b, Math.sin(mid) * 5.6, Math.cos(mid) * 5.6, 6, 1.4, 0.8));
     },
   },
 };
@@ -696,7 +716,7 @@ function archway(b: Builder, cx: number, height: number, width: number) {
     const a = (i + 0.5) / N * Math.PI, key = i === (N - 1) / 2;
     b.add(new THREE.BoxGeometry(Math.PI * r / N * 1.16, t * (key ? 1.16 : 1), t * (key ? 1.6 : b.random(1.34, 1.44))).rotateZ(a + Math.PI / 2).translate(cx + Math.cos(a) * r, spring + Math.sin(a) * r, 0), key ? OLD_PALE : OLD_BASE, 0.08);
   }
-  fallenStones(b, cx + r + 1.5, 2, 7, 1.4, 1.5);
+  b.loose(() => fallenStones(b, cx + r + 1.5, 2, 7, 1.4, 1.5));
 }
 
 function menhir(b: Builder, x: number, z: number, h: number, rot: number) {
@@ -810,7 +830,7 @@ function doorway(b: Builder) {
   // One great lintel, and what's left of the cornice over it.
   b.box(0, 8.8, 0, 9.6, 1.5, 2.2, OLD_PALE).box(0, 9.35, 1.1, 8.6, 0.3, 0.12, DARK, false);
   b.posed([-0.8, 10.3, 0], [0, 0, 0], () => masonry(b, { long: 7, thick: 1.8, base: 0, top: u => 0.85 - Math.max(0, u - 1) * 0.3, mossy: 0.6, course: [0.38, 0.45], stone: [0.9, 1.7] }));
-  fallenStones(b, 4.4, 3.4, 9, 1.4, 1.5);
+  b.loose(() => fallenStones(b, 4.4, 3.4, 9, 1.4, 1.5));
 }
 
 function slab(b: Builder) {

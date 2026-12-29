@@ -5,22 +5,23 @@
 import { BIOMES, type Biome } from '../biomes';
 import { afterSnacks, afterSteak, hungerStage, snacksAtOnce, STEAK_HOURS, Stomach, type StomachNoise } from '../hunger';
 import {
-  createStats, updateStats, fireWarmth, isDaylight, WET_PENALTY_ICY, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
+  createStats, updateStats, fireWarmth, isDaylight, rainChill, WET_PENALTY_ICY, WET_PENALTY_SOAKED, SECONDS_PER_DAY as RULES_SECONDS_PER_DAY, type PlayerStats,
 } from '../playerStats';
 import {
   CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, isBedtime, restUntilDawnDays,
   FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
-import { createWeatherSystem, dayOfYear, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent } from '../weather';
+import { createWeatherSystem, dayOfYear, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent, type WeatherType } from '../weather';
 import { COIL_RECHARGE, CUFF_MENDS, isArtifact } from './artifacts';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
-import { PROJECTS, type ProjectId, type Workshop } from './crafting';
+import type { ProjectId, Workshop } from './crafting';
 import { FISH_PACE, type Landed } from './fishing';
 import { BERRIES_AT, Foliage, type FoliageSave } from './foliage';
 import { hindrance, MENDS, MENDS_ABED, type Injury } from './footing';
 import { HARVEST, type Carcass } from './harvest';
 import { ITEMS } from './inventory';
+import type { Raider } from './herds';
 import { FIRE_GUARDS, RACK_HOLDS, RACK_TIMBER, RACK_TREES, RACK_WORK_DAYS, raidChance, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
 import { dawnsBy } from './spoilage';
 import { afterNight, TRAP_SMELT, TRAP_WORK_DAYS, TRAPS_CARRIED, TRAPS_LEFT, TRAPS_SEEN, TRAPS_SET, type Trap } from './traps';
@@ -170,8 +171,8 @@ export class Expedition {
   // Trees standing within reach of (x, y), for building a canoe. Set by the
   // game; without it, or when it returns null, the biome's timber decides.
   treesNear: ((x: number, y: number) => number | null) | null = null;
-  // Whether a bear lives near enough to smell something from `reach` metres. Without it, none does.
-  bearsAbout: ((at: { x: number; y: number }, reach: number) => boolean) | null = null;
+  // Whether a bear, or wolves, live near enough to smell something from `reach` metres. Without it, none do.
+  raidersAbout: ((who: Raider, at: { x: number; y: number }, reach: number) => boolean) | null = null;
   // Whether rabbits feed at a spot. Without it, they do nowhere.
   rabbitsFeed: ((x: number, y: number) => boolean) | null = null;
   // Whether you stand on stonework here, such as a ford, dry above any water.
@@ -180,8 +181,13 @@ export class Expedition {
   skimming: (() => boolean) | null = null;
 
   // How much warmer your clothes make the air feel, in °F, and your bedding too
-  // if you're asleep in camp. Set by the game, which has your pack.
-  insulation: ((sleepingInCamp: boolean) => number) | null = null;
+  // if you're asleep in camp, being as wet as `wet` (playerStats.ts). Set by the game, which has your pack.
+  insulation: ((sleepingInCamp: boolean, wet: number) => number) | null = null;
+  // How much of the rain and snow is kept off you where you are, or off another
+  // spot, by trees or a roof, from 0 to 1. Without it, none is.
+  rainCover: ((at?: { x: number; y: number }) => number) | null = null;
+  // Whether somebody else's fire, in a village or homestead, burns within `reach` tiles of a spot.
+  hearthNear: ((x: number, y: number, reach: number) => boolean) | null = null;
 
   // Called when you've finished making something, or run out of what it's made of.
   onWorkStopped: ((id: ProjectId, why: 'done' | 'short') => void) | null = null;
@@ -278,13 +284,18 @@ export class Expedition {
     return before && resolveWeatherForTemp(before, tempF);
   }
 
+  /** The kind of weather at any time, even yet to come, whatever it would feel like. */
+  weatherAt = (daysTraveled: number): WeatherType => (this.weatherOverride ?? this.weatherSystem.getCurrentEvent(daysTraveled)).type;
+
   // The next change of weather, as it would feel at the given temperature.
   forecast(tempF: number): WeatherEvent {
     return resolveWeatherForTemp(this.weatherSystem.getForecast(this.stats.daysTraveled, 1)[0], tempF);
   }
 
+  // Whether a fire warms you there: yours, or a village's or homestead's.
   isByFire(x: number, y: number): boolean {
-    return this.fires.some(f => f.litDays !== null && Math.hypot(f.x - x, f.y - y) <= FIRE_WARMTH_RADIUS);
+    return this.fires.some(f => f.litDays !== null && Math.hypot(f.x - x, f.y - y) <= FIRE_WARMTH_RADIUS)
+      || !!this.hearthNear?.(x, y, FIRE_WARMTH_RADIUS);
   }
 
   // Speed multiplier for moving from (x, y); rise is the gradient ahead.
@@ -377,9 +388,9 @@ export class Expedition {
       return null;
     }
     const { biome, weather } = this.conditions(x, y);
-    const fireDays = campfireBuildDays(biome, weather);
-    const on = fireDays === null ? null : this.ashesNear(fx, fy);
+    const on = campfireBuildDays(biome, weather) === null ? null : this.ashesNear(fx, fy);
     if (on) ({ x: fx, y: fy } = on);
+    const fireDays = campfireBuildDays(biome, weather, this.rainCover?.({ x: fx, y: fy }));
     if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return `You can’t build a fire ${this.isIce(fx, fy) ? 'on the ice' : 'in the water'}.`;
     this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
     this.camp = { ...layout, fire: fireDays === null ? null : { x: fx, y: fy }, made: false };
@@ -387,6 +398,31 @@ export class Expedition {
     // Its flat stone is on your side, or where the old fire's was.
     const turned = on ? on.turned : Math.atan2(y - fy, x - fx);
     this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, layout, ...(on ? { on } : {}) });
+    if (on) this.ashes = this.ashes.filter(a => a !== on);
+    return null;
+  }
+
+  // Whether you're in a camp whose fire has burned out, with no other to hand,
+  // so you'd light it again rather than make camp afresh.
+  canRelight(x: number, y: number): boolean {
+    return this.isInCamp(x, y) && this.campFireOut() && !this.fireToCampBy(x, y);
+  }
+
+  // Lights your camp's fire again where it burned out. The bed, pack and seat
+  // stay as they are, even if you stop.
+  relight(x: number, y: number): string | null {
+    const refusal = this.campRefusal(x, y);
+    if (refusal) return refusal;
+    const { camp } = this;
+    if (!camp?.fire || !this.canRelight(x, y)) return 'There’s no fire here to light.';
+    const { fire, made: _, ...layout } = camp;
+    // Wood from by the fire, or from where you are if it's just over the edge of the trees.
+    const cover = this.rainCover?.(fire), there = this.conditions(fire.x, fire.y), here = this.conditions(x, y);
+    const fireDays = campfireBuildDays(there.biome, there.weather, cover) ?? campfireBuildDays(here.biome, here.weather, cover);
+    if (fireDays === null) return 'There’s nothing here to burn for a fire.';
+    this.begin(x, y, { id: 'build_campfire', label: 'Lighting the fire', durationDays: fireDays, progressDays: 0 });
+    const on = this.ashes.find(a => a.x === fire.x && a.y === fire.y);
+    this.fires.push({ ...fire, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned: on?.turned, layout, ...(on ? { on } : {}) });
     if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
@@ -462,13 +498,13 @@ export class Expedition {
   // ── Fishing (fishing.ts) ──
 
   fishRefusal(x: number, y: number): string | null {
-    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    const { wet, waterLevel, height } = this.ground(x, y), inWater = wet > 0 && !this.dryFooting?.(x, y);
+    if (this.hasCanoe && !inWater) return 'You need both hands for the canoe.';
     if (this.action) return 'Your hands are busy.';
-    const { wet, waterLevel, height } = this.ground(x, y);
-    return wet > 0 && !this.dryFooting?.(x, y) && waterLevel - height > FISH_FROM ? 'You’re too deep in to fish. Do it from the bank.' : null;
+    return inWater && !this.hasCanoe && waterLevel - height > FISH_FROM ? 'You’re too deep in to fish. Do it from the bank.' : null;
   }
 
-  // The line's out until you pull it in or walk off, and the clock runs FISH_PACE times faster. Nothing else comes of it here.
+  // The line's out until you pull it in, walk off or paddle, and the clock runs FISH_PACE times faster. Nothing else comes of it here.
   startFishing(x: number, y: number): string | null {
     const refusal = this.fishRefusal(x, y);
     if (!refusal) this.begin(x, y, { id: 'fish', label: 'Fishing', durationDays: Infinity, progressDays: 0 });
@@ -750,29 +786,39 @@ export class Expedition {
     return { ...down(hung.slice(0, hung.length - fish)), ...(fish ? { fish: down(hung.slice(-fish)) } : {}) };
   }
 
-  // A bear has eaten everything on it.
-  raid(rack: Rack) {
+  // A bear or wolves have eaten everything on it.
+  raid(rack: Rack, by: Raider) {
     rack.hung = [];
     rack.days = 0;
     delete rack.fish;
     rack.raided = this.stats.daysTraveled;
+    rack.raider = by;
   }
 
-  // Whether a campfire burns near enough to a rack or a trap to keep bears off it. metresPerTile is the world's.
+  // Whether a campfire burns near enough to a rack or a trap to keep bears and wolves off it. metresPerTile is the world's.
   isGuarded(at: { x: number; y: number }, metresPerTile = METRES_PER_TILE): boolean {
     return this.fires.some(f => f.litDays !== null && Math.hypot(f.x - at.x, f.y - at.y) * metresPerTile < FIRE_GUARDS);
   }
 
-  // Bears finding racks while you're too far off for herds.ts to have any near them, or asleep.
-  private leaveToBears(days: number, x: number, y: number, asleep: boolean) {
-    if (isWinter(this.stats.daysTraveled)) return; // they're in their dens
+  // Bears and wolves finding racks while you're too far off for herds.ts to have any near them, or asleep.
+  private leaveToRaiders(days: number, x: number, y: number, asleep: boolean) {
+    const unwatched = (at: { x: number; y: number }) => asleep || Math.hypot(at.x - x, at.y - y) >= RACKS_WATCHED;
     for (const r of this.racks) {
-      if (!r.hung.length || (!asleep && Math.hypot(r.x - x, r.y - y) < RACKS_WATCHED) || this.isGuarded(r)) continue;
-      if (Math.random() < raidChance(days) && this.bearsAbout?.(r, smeltFrom(r))) this.raid(r);
+      const by = r.hung.length && unwatched(r) ? this.finder(r, smeltFrom(r), days) : null;
+      if (by) this.raid(r, by);
     }
     for (const t of this.traps) {
-      if (t.state === 'caught' && (asleep || Math.hypot(t.x - x, t.y - y) >= RACKS_WATCHED) && this.findsTrap(t, days)) t.state = 'raided';
+      const by = t.state === 'caught' && unwatched(t) ? this.finder(t, TRAP_SMELT, days) : null;
+      if (by) this.raidTrap(t, by);
     }
+  }
+
+  // What finds meat that's smelt from `reach` metres, in so many days that you
+  // don't see, if anything does. Bears are in their dens all winter.
+  private finder(at: { x: number; y: number }, reach: number, days: number): Raider | null {
+    if (this.isGuarded(at) || Math.random() >= raidChance(days)) return null;
+    const bear = !isWinter(this.stats.daysTraveled) && !!this.raidersAbout?.('bear', at, reach), wolves = !!this.raidersAbout?.('wolves', at, reach);
+    return bear && wolves ? (Math.random() < 0.5 ? 'bear' : 'wolves') : bear ? 'bear' : wolves ? 'wolves' : null;
   }
 
   // ── Rabbit traps (traps.ts) ──
@@ -822,13 +868,8 @@ export class Expedition {
     return null;
   }
 
-  // A bear that's really there has got at the rabbit in one.
-  raidTrap(trap: Trap) { if (trap.state === 'caught') trap.state = 'raided'; }
-
-  // Whether a bear finds the rabbit in a trap, in so many days that you don't see.
-  private findsTrap(trap: Trap, days: number): boolean {
-    return !isWinter(this.stats.daysTraveled) && !this.isGuarded(trap) && Math.random() < raidChance(days) && !!this.bearsAbout?.(trap, TRAP_SMELT);
-  }
+  // A bear or wolves have got at the rabbit in one.
+  raidTrap(trap: Trap, by: Raider) { if (trap.state === 'caught') Object.assign(trap, { state: 'raided', raider: by }); }
 
   // Each dawn, a trap that's set may have caught something, and one that was
   // already sprung is gone; but not while you'd see it happen.
@@ -843,7 +884,8 @@ export class Expedition {
       t.due = false;
       if (t.state !== 'set') return false;
       t.state = afterNight(Math.random());
-      if (t.state === 'caught' && this.findsTrap(t, 8 / 24)) t.state = 'raided'; // already, in the night
+      const by = t.state === 'caught' ? this.finder(t, TRAP_SMELT, 8 / 24) : null;
+      if (by) this.raidTrap(t, by); // already, in the night
       return true;
     });
   }
@@ -872,13 +914,15 @@ export class Expedition {
       : `It’s too dark to work. Light a fire${this.stats.worklightLantern > 0 ? ' or your lantern' : ''}.`;
   }
 
-  // Begins something, or takes it up again. The clock runs CRAFT_PACE times faster until you stop.
+  // Begins making or mending something, or takes it up again. The clock runs CRAFT_PACE times faster until you stop.
   startCraft(x: number, y: number, id: ProjectId, workshop: Workshop): string | null {
-    const refusal = this.craftRefusal(x, y) ?? (workshop.isShort(id) ? 'You don’t have the pelts for it.' : null);
+    const refusal = this.craftRefusal(x, y), task = workshop.task(id);
     if (refusal) return refusal;
+    if (!task) return 'It doesn’t need mending.';
+    if (workshop.isShort(id)) return 'You don’t have the pelts for it.';
     this.begin(x, y, {
-      id: 'craft', label: ITEMS[id].name,
-      durationDays: PROJECTS[id].hours / 24, progressDays: workshop.progress(id).hours / 24,
+      id: 'craft', label: task.mending ? `Mending your ${ITEMS[id].name.toLowerCase()}` : ITEMS[id].name,
+      durationDays: task.hours / 24, progressDays: workshop.progress(id).hours / 24,
     });
     this.making = { id, workshop };
     return null;
@@ -932,8 +976,9 @@ export class Expedition {
   private tooColdToSleep(x: number, y: number): string | null {
     if (this.stats.warmth >= FREEZING_WARMTH_THRESHOLD) return null;
     if (!this.isByFire(x, y)) return 'Too cold to sleep. Build a fire first.';
-    // Even by one, on the coldest nights.
-    const felt = this.conditions(x, y).tempF + (this.insulation?.(this.isInCamp(x, y)) ?? 0);
+    // Even by one, on the coldest nights. However wet you are, it'll dry you.
+    const { tempF, weather } = this.conditions(x, y);
+    const felt = tempF - rainChill(weather, this.rainCover?.()) + (this.insulation?.(this.isInCamp(x, y), 0) ?? 0);
     return fireWarmth(felt) < FREEZING_WARMTH_THRESHOLD ? `Too cold to sleep. ${FIRE_NOT_ENOUGH}` : null;
   }
 
@@ -987,10 +1032,12 @@ export class Expedition {
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * (before?.id === 'craft' ? CRAFT_PACE : before?.id === 'fish' ? FISH_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
     const sheltered = before?.id === 'rest' && !!before.sheltered;
-    const felt = here.tempF + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y)) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
+    const cover = sheltered ? 1 : this.rainCover?.() ?? 0;
+    const felt = here.tempF - rainChill(here.weather, cover) + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y), stats.wetPenalty) ?? 0) + (sheltered ? SHELTER_HEAT : 0);
     updateStats(
       stats, ruleDelta, tilesMoved, biome, felt, here.byFire || sheltered ? 'campfire' : false, here.effects, false, here.weather,
       inWater && !usingCanoe && (isWinter(stats.daysTraveled) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
+      { cover, airF: here.tempF },
     );
 
     const days = stats.daysTraveled - startDays;
@@ -1007,7 +1054,7 @@ export class Expedition {
     if (noise) this.onStomach?.(noise);
     this.burn(days);
     if (before?.id === 'rest' && (sheltered || this.isInCamp(x, y))) this.mend(days * (MENDS_ABED - 1));
-    this.leaveToBears(days, x, y, before?.id === 'rest');
+    this.leaveToRaiders(days, x, y, before?.id === 'rest');
     if (before?.id === 'rest' && !stats.activeAction) this.woke = stats.daysTraveled;
     const eyesShut = before?.id === 'rest' ? before.progressDays > DOZED_OFF : stats.daysTraveled - this.woke < WAKING;
     this.tendTraps(x, y, eyesShut);

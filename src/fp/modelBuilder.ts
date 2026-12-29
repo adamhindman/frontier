@@ -8,12 +8,32 @@ import type { Block } from './solids';
 
 export type Point = [number, number, number];
 export type LocalBlock = Omit<Block, 'rot'> & { rot?: number };
-export interface Light { at: Point; size: number; color: string } // a halo, brightest after dark
+export interface Light { at: Point; size: number; color: string; warms?: boolean } // a halo, brightest after dark; `warms` if it's a fire you can warm yourself by
 export interface Model {
   geometry: THREE.BufferGeometry;
   solid: LocalBlock[];
   lights: Light[];
   plume: 'smoke' | 'steam' | null;
+  loose?: Loose[];
+}
+// A piece that only lies on the ground (Builder.loose): its corners in the
+// geometry, its blocks, and its middle. A long one leans as the ground does over `reach` metres
+// either way.
+export interface Loose { from: number; to: number; blocks: LocalBlock[]; x: number; z: number; reach: number }
+
+// A model with its loose pieces lying on the ground as it is there: ground(x, z)
+// is its height above that under the model's middle, in the model's own frame.
+export function settled(model: Model, ground: (x: number, z: number) => number): Model {
+  if (!model.loose?.length) return model;
+  const geometry = model.geometry.clone(), at = geometry.getAttribute('position'), moved = new Map<LocalBlock, LocalBlock>();
+  for (const { from, to, blocks, x, z, reach: r } of model.loose) {
+    const h = ground(x, z), east = r && (ground(x + r, z) - ground(x - r, z)) / (2 * r), south = r && (ground(x, z + r) - ground(x, z - r)) / (2 * r);
+    const drop = (px: number, pz: number) => h + east * (px - x) + south * (pz - z);
+    for (let i = from; i < to; i++) at.setY(i, at.getY(i) + drop(at.getX(i), at.getZ(i)));
+    for (const b of blocks) { const d = r ? drop(b.x, b.z) : ground(b.x, b.z); moved.set(b, { ...b, y0: b.y0 + d, y1: b.y1 + d }); }
+  }
+  geometry.boundingBox = geometry.boundingSphere = null;
+  return { ...model, geometry, solid: model.solid.map(b => moved.get(b) ?? b) };
 }
 
 export class Builder {
@@ -25,6 +45,7 @@ export class Builder {
   private season = 0;
   private seasonal = new Map<number, number>(); // the SEASON of each part that has one
   private lights: Light[] = [];
+  private lying: { parts: [number, number]; blocks: LocalBlock[]; reach: number }[] = [];
   protected pose = new THREE.Matrix4();
   protected posing = 0; // how deep inside posed(): at 0, the pose is the identity and needn't be applied
   private rand: () => number;
@@ -71,6 +92,18 @@ export class Builder {
     const before = this.season;
     this.season = season;
     try { draw(); } finally { this.season = before; }
+    return this;
+  }
+
+  // Everything drawn inside only lies on the ground, so where that slopes each
+  // part of it settles by itself (`settled`), and its blocks too. With `reach`,
+  // it's all one long piece instead, lying along the slope.
+  loose(draw: () => void, reach = 0): this {
+    const part = this.parts.length, block = this.solid.length;
+    draw();
+    const blocks = this.solid.slice(block);
+    if (reach) this.lying.push({ parts: [part, this.parts.length], blocks, reach });
+    else for (let i = part; i < this.parts.length; i++) this.lying.push({ parts: [i, i + 1], blocks: i === part ? blocks : [], reach });
     return this;
   }
 
@@ -146,7 +179,7 @@ export class Builder {
   // Collision only.
   wall(x: number, z: number, w: number, d: number, y1: number) { this.solid.push({ x, z, w, d, y0: -8, y1 }); return this; }
 
-  light(at: Point, size: number, color: string) { this.lights.push({ at, size, color }); return this; }
+  light(at: Point, size: number, color: string, warms = false) { this.lights.push({ at, size, color, warms }); return this; }
 
   build(): Model {
     const geometry = mergeGeometries(this.parts)!;
@@ -156,7 +189,18 @@ export class Builder {
       this.parts.forEach((g, i) => { const n = g.getAttribute('position').count; season.fill(this.seasonal.get(i) ?? 0, at, at += n); });
       geometry.setAttribute('season', new THREE.BufferAttribute(season, 1));
     }
-    return { geometry, solid: this.solid, lights: this.lights, plume: this.plume };
+    return { geometry, solid: this.solid, lights: this.lights, plume: this.plume, ...(this.lying.length ? { loose: this.settling() } : {}) };
+  }
+
+  private settling(): Loose[] {
+    const starts = [0];
+    for (const g of this.parts) starts.push(starts[starts.length - 1] + g.getAttribute('position').count);
+    return this.lying.map(({ parts: [first, end], blocks, reach }) => {
+      const box = new THREE.Box3();
+      for (const g of this.parts.slice(first, end)) { g.computeBoundingBox(); box.union(g.boundingBox!); }
+      const middle = box.getCenter(new THREE.Vector3());
+      return { from: starts[first], to: starts[end], blocks, x: middle.x, z: middle.z, reach };
+    });
   }
 }
 

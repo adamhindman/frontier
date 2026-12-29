@@ -1,9 +1,11 @@
 // Where the bedroll, pack and seat go when you make camp: on the flattest clear
-// ground round the fire. In metres, z southward. Headless.
+// ground round the fire, and for choice with the bed under a tree. In metres, z
+// southward. Headless.
 
 export interface CampGround {
   isClear(x: number, z: number): boolean;
   height(x: number, z: number): number;
+  cover?(x: number, z: number): number; // how much of the rain is kept off there, from 0 to 1
 }
 
 // heading is the way the head end points, as the player's yaw; packFacing is
@@ -17,7 +19,8 @@ export interface SeatSpot { x: number; z: number; facing: number } // facing: yo
 export const BED = { length: 2, width: 0.75 };
 const FROM_FIRE = [1.9, 2.4, 3];  // from the fire's middle to the bed's
 const STEEPEST = 1.1;             // most the ground may rise and fall under the bed: about 50° lying across a slope, so nearly anywhere you can stand
-const YOUR_ROOM = 0.5;            // kept clear round where you stand
+const COVER = 1.4;                // metres of rise that lying wholly out of the rain is worth: under a tree, half that, which outweighs where the bed lies round the fire
+const YOUR_ROOM = 0.5;           // kept clear round where you stand
 const AROUND = 16;
 
 type Spot = { x: number; z: number };
@@ -42,7 +45,7 @@ export function findCampSpot(centre: Spot, you: Spot, hasFire: boolean, ground: 
     if (rise > STEEPEST) return;
     // Your head goes at the higher end.
     const head = at(0, 1), foot = at(0, -1);
-    options.push({ x, z, heading: ground.height(head.x, head.z) >= ground.height(foot.x, foot.z) ? heading : heading + Math.PI, score: score + rise });
+    options.push({ x, z, heading: ground.height(head.x, head.z) >= ground.height(foot.x, foot.z) ? heading : heading + Math.PI, score: score + rise - COVER * (ground.cover?.(x, z) ?? 0) });
   };
 
   // With no fire, right in front of you, lying across your way if it can.

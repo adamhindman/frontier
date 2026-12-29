@@ -16,6 +16,7 @@ import { Roads, type Disc } from './roads';
 import { currentAt } from './current';
 import { GOOD_SCORE, hasCover, planRoute, sightline, type Route, type Stop } from './route';
 import { METRES_PER_TILE, type Terrain } from './terrain';
+import { Wonders, type Wonder, type WonderKind } from './wonders';
 
 /** The colours pins take in turn: red, green, blue, purple. */
 export const PIN_COLORS = ['#ff5544', '#4fe36b', '#4f9dff', '#b46bff'];
@@ -82,7 +83,7 @@ export interface JourneySave { places: Place[]; quests: Quest[]; read?: string[]
 export type Muster = 'waiting' | 'arrived' | 'reported';
 
 // A stop on the way that you know of from the directions.
-export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: NaturalStop['natural']; leg: number; stage: number }
+export interface KnownStop { id: string; name: string; words: string; x: number; y: number; reach: number; natural?: NaturalStop['natural']; wonder?: WonderKind; leg: number; stage: number }
 
 // Directions to the next place. Title and wording use the names you've given.
 // Directions from ruins are pieced together from carvings found there: `found`
@@ -300,9 +301,31 @@ export class Journey {
       id: `leg${leg}`, start: stops[leg], goal: stops[leg + 1], taken: this.planned.flatMap(r => r?.landmarks ?? []),
       avoid: stops.filter((_, k) => k !== leg && k !== leg + 1),
       goalName: this.goalName(leg),
+      wonders: this.prospects, sights: this.planned.flatMap(r => r?.stops ?? []).filter(isNatural).filter(s => s.wonder),
       roads: this.roads, startTown: this.fromId(leg), goalTown: this.goals[leg].id,
     });
   }
+
+  // The rare sights the directions could use: those that keep off what's there before any
+  // directions are. The ones they do use stand for certain (`wondersNear`), and others give way.
+  private get prospects(): Wonders { return this.found ??= this.findProspects(); }
+  private found: Wonders | null = null;
+  private findProspects(): Wonders {
+    const KEEP_OFF = 25, scatter = new Scatter(this.terrain, this.seed, this.reserved);
+    const discs = [...this.grounds, { x: this.start.tileX, y: this.start.tileY, r: 10 }, ...this.camp ? [this.camp] : []];
+    return new Wonders(this.terrain, this.seed, (x, y, r) => discs.some(d => Math.hypot(d.x - x, d.y - y) < d.r + r + KEEP_OFF)
+      || scatter.near(x, y, r + 8).length > 0 || this.roads.passes(x, y, r + 2));
+  }
+
+  /** The rare sights the directions stop at, with any within `r` tiles of (x, y) among them. */
+  wondersNear(x: number, y: number, r: number): readonly Wonder[] {
+    const { length } = this.routesNear(x, y, r);
+    if (length !== this.sighted.legs) {
+      this.sighted = { legs: length, wonders: this.planned.flatMap(route => route?.stops ?? []).flatMap(s => isNatural(s) && s.wonder ? [s.wonder] : []) };
+    }
+    return this.sighted.wonders;
+  }
+  private sighted: { legs: number; wonders: Wonder[] } = { legs: 0, wonders: [] };
 
   // Tiles from a spot to the straight line of a leg.
   private offLeg(leg: number, x: number, y: number): number {
@@ -389,7 +412,7 @@ export class Journey {
       const reach = isNatural(s) ? s.reach : (kindOf(s.kind).radius ?? 0) + 3;
       known.push({
         id: s.id, name: this.stopName(s), words: isNatural(s) ? s.words : describe(s), x: s.x, y: s.y, reach,
-        natural: isNatural(s) ? s.natural : undefined, leg, stage,
+        natural: isNatural(s) ? s.natural : undefined, wonder: isNatural(s) ? s.wonder?.kind : undefined, leg, stage,
       });
     }));
     return known;
@@ -405,8 +428,8 @@ export class Journey {
   stopAt(x: number, y: number, isWater: (x: number, y: number) => boolean): KnownStop | null {
     for (const s of this.knownStops) {
       if (Math.hypot(s.x - x, s.y - y) > s.reach) continue;
-      if (s.natural !== 'lake') return s;
-      // On the lake's shore: water within a few tiles.
+      if (s.natural !== 'lake' && s.wonder !== 'stacks') return s;
+      // On the shore of the lake, or by the sea stacks: water within a few tiles.
       for (let r = 0; r <= 3; r += 1.5) for (let a = 0; a < 8; a++) {
         if (isWater(x + Math.cos(a * Math.PI / 4) * r, y + Math.sin(a * Math.PI / 4) * r)) return s;
       }

@@ -97,12 +97,11 @@ describe('getWeatherEffects', () => {
     expect(e).toEqual({ moveMult: 1.0, warmthDrainMult: 1.0 });
   });
 
-  it('snow never slows you and chills less than rain, but a blizzard is worse than anything', () => {
-    for (const i of [1, 2, 3] as const) {
-      const snow = getWeatherEffects(ev('snow', i));
-      expect(snow.moveMult).toBe(1);
-      expect(snow.warmthDrainMult).toBeGreaterThan(1);
-      expect(snow.warmthDrainMult).toBeLessThan(getWeatherEffects(ev('rain', i)).warmthDrainMult);
+  it('snow and rain never slow you, though both chill you, but a blizzard is worse than anything', () => {
+    for (const i of [1, 2, 3] as const) for (const type of ['snow', 'rain'] as const) { // most of rain's chill is in its wetting you (playerStats.ts)
+      const falling = getWeatherEffects(ev(type, i));
+      expect(falling.moveMult).toBe(1);
+      expect(falling.warmthDrainMult).toBeGreaterThan(1);
     }
     const blizzard = getWeatherEffects(ev('blizzard', 3));
     expect(blizzard).toEqual({ moveMult: 0.25, warmthDrainMult: 5 });

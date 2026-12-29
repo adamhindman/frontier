@@ -134,6 +134,14 @@ export class SettlementModels {
     return [...this.shown.values()].filter(({ site, frame }) => Math.hypot(frame.x - x, frame.z - z) - site.reach < reach).map(s => s.site);
   }
 
+  // Whether one of their fires burns within `reach` metres of (x, z), in metres.
+  isByFire(x: number, z: number, reach: number): boolean {
+    return [...this.shown.values()].some(({ village, frame }) => {
+      const [lx, lz] = turn(x - frame.x, z - frame.z, -frame.rot);
+      return village.hearths.some(f => Math.hypot(f.x - lx, f.z - lz) <= reach);
+    });
+  }
+
   // What lies on a trader's blanket that a ray in the world strikes within `far`, the village it's in, and how far along.
   wareOn(ray: THREE.Ray, far: number): { village: Village; site: Site; ware: Ware; distance: number } | null {
     let best: { village: Village; site: Site; ware: Ware; distance: number } | null = null;

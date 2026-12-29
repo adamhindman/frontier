@@ -361,6 +361,16 @@ export class Sound {
     this.burst(t, 0.5, 'lowpass', 700, 0.25, { attack: 0.12, sweepTo: 250, pan: rand(-0.4, 0.4) });
   }
 
+  // You dropping into water: a slap, the deep gulp of it closing over, and drops falling back.
+  splash(level = 1) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, v = 0.3 + 0.7 * level;
+    this.burst(t, 0.3, 'bandpass', 1400, 0.4 * v, { Q: 0.5, attack: 0.004, sweepTo: 600 });
+    this.burst(t + 0.03, 0.7, 'lowpass', 800, 0.5 * v, { attack: 0.05, sweepTo: 180 });
+    for (let i = 0; i < 6; i++) this.burst(t + rand(0.25, 0.9), rand(0.03, 0.07), 'bandpass', rand(1200, 2600), rand(0.03, 0.07) * v, { Q: 2 });
+  }
+
   // A fire put out: a rush of steam dying away, with a few last spits.
   douse() {
     const ctx = this.ctx;
@@ -430,10 +440,10 @@ export class Sound {
   }
 
   // The map's instruments (mapView.ts). take: one picked up from the case;
-  // stow: put back. prick: the dividers' point set into the paper. hinge: the
+  // stow: put back. prick: the dividers' point, or a pin, set into the paper. hinge: the
   // dividers opened or closed a notch, wider a little lower. pin: the string
   // pinned at a new point and drawn taut, a little higher the longer it is.
-  // unpin: the last pin drawn out and the string let slack. rub: a circle
+  // unpin: a pin drawn out, and the string, if it held one, let slack. rub: a circle
   // rubbed out, a few quick strokes of bread crumb over the paper.
   instrument(what: 'take' | 'stow' | 'prick' | 'hinge' | 'pin' | 'unpin' | 'rub', amount = 0) {
     const ctx = this.ctx;
@@ -689,6 +699,22 @@ export class Sound {
     return lasts;
   }
 
+  // You, shivering: a breath drawn in by shudders and let go the same way, with
+  // your teeth chattering through it. `cold` (0 to 1) makes it longer and louder.
+  shiver(cold: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, drawn = 4 + Math.round(cold * 2), gone = drawn + 2;
+    for (let i = 0; i < drawn; i++) this.breathe(t + i * 0.1 + rand(0, 0.02), 0.09, (0.1 + 0.1 * cold) * (0.6 + 0.4 * i / drawn), false);
+    const out = t + drawn * 0.1 + 0.15;
+    for (let i = 0; i < gone; i++) this.breathe(out + i * 0.12 + rand(0, 0.02), 0.13, (0.09 + 0.09 * cold) * (1 - 0.7 * i / gone), true);
+    // Teeth: small dry clicks, in a run or two.
+    for (let at = t + 0.2; at < out + gone * 0.12; at += rand(0.075, 0.1)) {
+      if (Math.sin((at - t) * 5) < -0.2) continue;
+      this.burst(at, 0.014, 'bandpass', rand(2100, 2900), (0.05 + 0.07 * cold) * rand(0.6, 1), { Q: 2.5, attack: 0.001 });
+    }
+  }
+
   // Mushrooms picked: a brush of leaves, and a few soft stems snapped.
   pluck() {
     const ctx = this.ctx;
@@ -746,6 +772,17 @@ export class Sound {
     for (const [after, level] of [[0.28, 0.34], [0.55, 0.22], [0.95, 0.13], [1.5, 0.07]]) {
       this.burst(go + after + rand(0, 0.08), 1.1, 'lowpass', 650, level, { attack: 0.07, sweepTo: 130, pan: rand(-0.7, 0.7), buffer: this.pink });
     }
+  }
+
+  // A misfire: the snap of the lock, and damp powder fizzling out in the pan.
+  misfire() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005;
+    this.burst(t, 0.03, 'highpass', 3000, 0.3);
+    this.thud(t, 480, 260, 0.04, 0.12);
+    this.burst(t + 0.05, 0.55, 'highpass', 3800, 0.09, { attack: 0.03 });
+    for (let i = 0; i < 4; i++) this.burst(t + 0.08 + rand(0, 0.35), 0.02, 'bandpass', rand(2600, 4200), 0.07, { Q: 2, attack: 0.001 });
   }
 
   // Loading it: the ramrod driven home, then the cock drawn back, ready.

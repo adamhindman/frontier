@@ -2,10 +2,11 @@
 // styles live in index.html.
 
 import { hungerStage } from '../hunger';
-import { getWarmthLabel, WET_PENALTY_SOAKED } from '../playerStats';
+import { getWarmthLabel, SOAKED_FROM, WET_FROM, WET_PENALTY_SOAKED } from '../playerStats';
 import { formatTime } from '../survival';
 import { getSeasonLabel, weatherLabel } from '../weather';
 import { ARTIFACT_IDS, ARTIFACTS, type ArtifactId } from './artifacts';
+import type { ProjectId, Workshop } from './crafting';
 import type { CanoeOption, Expedition } from './expedition';
 import { ITEMS, type Inventory } from './inventory';
 import { UNREAD, type Journey } from './journey';
@@ -71,7 +72,7 @@ function compassCard(): string {
   return `${out}<path d="M0 -50 L7 0 L-7 0 Z" class="needle"/><path d="M0 50 L7 0 L-7 0 Z"/>`;
 }
 
-export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory, relations: Relations) {
+export function createHud(expedition: Expedition, journey: Journey, controls: HudControls, sketch: Sketch, map: SketchMap, renown: Renown, inventory: Inventory, workshop: Workshop, relations: Relations) {
   const buttons: [code: string, el: HTMLElement][] = [];
   const button = (key: string, ...ids: string[]) => {
     const el = document.createElement('button');
@@ -143,6 +144,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     span.animate([{ opacity: 0 }, { opacity: 1, offset: 0.05 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], NAMED * 1000);
   }
   type Condition = [kind: string, icon: keyof typeof ICONS, name: string];
+  const WETTER: Record<string, string[]> = { wet: ['soaked', 'icy'], soaked: ['icy'], icy: [] };
   function showConditions(now: Condition[]) {
     const kinds = now.map(([kind]) => kind).join();
     if (kinds === ailing) return;
@@ -154,9 +156,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       const el = document.createElement('div');
       el.className = `condition ${kind}`;
       el.dataset.kind = kind;
-      const hint = icon === 'bowl' ? '<small>Press E to eat</small>' : kind === 'soaked' ? '<small>Get to a fire, quickly</small>' : '';
+      const hint = icon === 'bowl' ? '<small>Press E to eat</small>' : kind === 'icy' ? '<small>Get to a fire, quickly</small>' : '';
       el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span>${name}${hint}</span>`;
-      if (kind === 'injured' || kind === 'soaked' || (kind === 'wet' && !old.has('soaked'))) nameCondition(el); // not as you dry out
+      if (kind === 'injured' || (icon === 'wet' && !WETTER[kind].some(k => old.has(k)))) nameCondition(el); // not as you dry out
       return el;
     }));
   }
@@ -254,7 +256,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
   let packShows = '';
   function fillPack() {
     // Rebuilt only when something changed.
-    const { worn } = inventory, contents = inventory.contents.filter(({ item }) => !(item in ARTIFACTS));
+    const worn = inventory.worn.map(({ item, name }) => ({ name, condition: workshop.condition(item as ProjectId) ?? '' })), contents =inventory.contents.filter(({ item }) => !(item in ARTIFACTS));
     const artifacts = ARTIFACT_IDS.filter(id => inventory.has(id)).map(id => ({ id, use: artifactUse(id) }));
     const shows = JSON.stringify([contents, worn, artifacts]);
     if (shows === packShows) return;
@@ -269,13 +271,15 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     }));
     if (!artifacts.length) $('artifacts').textContent = 'You haven’t found any yet.';
     const heading = (text: string) => Object.assign(document.createElement('h2'), { textContent: text });
-    const wearing = worn.map(({ name }) => Object.assign(document.createElement('div'), { textContent: name }));
-    $('gear').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...contents.map(({ item, name, count }) => {
+    const row = (name: string, aside: string) => {
       const el = document.createElement('div');
-      // You only ever have the one rifle, so it goes uncounted.
-      el.append(...[['strong', name], ['em', item === 'rifle' ? '' : `${count}`]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
+      el.append(...[['strong', name], ['em', aside]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent })));
       return el;
-    }));
+    };
+    const wearing = worn.map(({ name, condition }) => row(name, condition));
+    // You only ever have the one rifle, so it goes uncounted.
+    const carrying = contents.map(({ item, name, count }) => row(name, item === 'rifle' ? '' : `${count}`));
+    $('gear').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...carrying);
   }
 
   // The journal, map and pack take turns: opening one closes the others.
@@ -401,8 +405,9 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
         if (heard) noiseEndsIn = null;
         hungerShown = heard ? hungerLevel() : Math.min(hungerShown, hungerLevel()); // eating shows at once
         const conditions: Condition[] = [];
-        if (stats.wetPenalty > WET_PENALTY_SOAKED) conditions.push(['soaked', 'wet', 'Soaked in icy water']);
-        else if (stats.wetPenalty > 0) conditions.push(['wet', 'wet', 'Wet']);
+        if (stats.wetPenalty > WET_PENALTY_SOAKED) conditions.push(['icy', 'wet', 'Soaked in icy water']);
+        else if (stats.wetPenalty >= SOAKED_FROM) conditions.push(['soaked', 'wet', 'Soaked']);
+        else if (stats.wetPenalty >= WET_FROM) conditions.push(['wet', 'wet', 'Wet']);
         if (hungerShown === 1) conditions.push(['hungry', 'bowl', 'Hungry']);
         if (hungerShown === 2) conditions.push(['famished', 'bowl', 'Very hungry']);
         if (hungerShown === 3) conditions.push(['starving', 'bowl', 'Starving']);
@@ -414,7 +419,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       }
 
       const grounded = s.flying ? 'Land first (F).' : null;
-      camp('Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
+      camp(expedition.canRelight(s.x, s.y) ? 'Light fire' : 'Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
       // With nothing to go on with, it's a canoe, a smoking rack or a trap, or setting one, whichever you can.
@@ -436,7 +441,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       $('rifle-button').classList.toggle('unavailable', !inventory.has('cartridges'));
       const left = inventory.count('cartridges');
       $('cartridges').hidden = s.rifle === 'away';
-      $('cartridges').textContent = `${left} cartridge${left === 1 ? '' : 's'}${s.rifle === 'ready' ? ' · right-click to aim' : ''}`;
+      $('cartridges').textContent = `${left} cartridge${left === 1 ? '' : 's'}${left && stats.wetPenalty >= WET_FROM ? ' · damp' : ''}${s.rifle === 'ready' ? ' · right-click to aim' : ''}`;
 
       const { tempF, weather } = expedition.conditions(s.x, s.y);
       $('counter-miles').textContent = `${s.milesCounted.toFixed(1)} mi`;

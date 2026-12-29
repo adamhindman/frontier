@@ -126,7 +126,7 @@ export class TrapModels {
         const [dx, dz] = turn(0.25, 0.15, trap.heading);
         const blood = new THREE.Mesh(pool(0.35, randomFrom(`trap-blood:${trap.x},${trap.y}`), (bx, bz) => height(x + dx + bx, z + dz + bz) - y), this.blood);
         blood.position.set(dx, 0, dz);
-        parts.push(blood, new THREE.Mesh(raidTracks(x, z, height), this.material));
+        parts.push(blood, new THREE.Mesh(raidTracks(x, z, height, trap.raider), this.material));
       }
       for (const p of parts) p.position.add(new THREE.Vector3(x, y, z));
       this.group.add(...parts);

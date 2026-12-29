@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { createHaloMaterial, createModelMaterial, createPlumeMaterial } from './environment';
 import { buildModel } from './landmarkShapes';
 import { kindOf, type KindId, type Landmark, type Landmarks, type Reach } from './landmarks';
-import type { Model } from './modelBuilder';
+import { settled, type Model } from './modelBuilder';
 import { turn, type Solids } from './solids';
 
 // Height in metres of the ground, or of the water lying on it.
@@ -79,14 +79,19 @@ export class LandmarkModels {
   private hide(id: string) {
     const mesh = this.shown.get(id);
     if (mesh) this.group.remove(mesh);
+    (mesh?.userData.own as THREE.BufferGeometry | undefined)?.dispose();
     this.shown.delete(id);
     this.solids.remove(id);
   }
 
   private show(l: Landmark, metresPerTile: number, surface: Surface) {
-    const model = this.model(l.kind, l.variant);
-    const x = l.x * metresPerTile, z = l.y * metresPerTile, y = surface(x, z, !!kindOf(l.kind).water);
+    const x = l.x * metresPerTile, z = l.y * metresPerTile, onWater = !!kindOf(l.kind).water, y = surface(x, z, onWater);
+    const model = settled(this.model(l.kind, l.variant), (lx, lz) => {
+      const [ox, oz] = turn(lx, lz, l.rot);
+      return surface(x + ox, z + oz, onWater) - y;
+    });
     const mesh = createModelObject(model, this.material);
+    if (model.loose) mesh.userData.own = model.geometry; // shaped to the ground it's on
     mesh.position.set(x, y, z);
     mesh.rotation.y = l.rot;
     mesh.userData.landmarkId = l.id;

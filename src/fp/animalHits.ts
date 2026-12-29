@@ -75,6 +75,14 @@ export function middleOf(a: Animal): THREE.Vector3 {
   return at.applyMatrix4(placeOf(a));
 }
 
+// Where an animal's eyes are, in metres, as it stands, and which way its head points (a unit vector).
+export function eyesOf(a: Animal): { eyes: THREE.Vector3[]; way: THREE.Vector3 } {
+  const at = pose(a.rig, a.m, POSE), place = placeOf(a), ahead = (out: number) =>
+    a.rig.eyes.map(([x, y, z]) => posed(new THREE.Vector3(x, y, z + out), PART.head, a.rig, at).applyMatrix4(place));
+  const eyes = ahead(0);
+  return { eyes, way: ahead(1)[0].sub(eyes[0]).normalize() };
+}
+
 // Where on one animal a ball travelling along `ray` (dir a unit vector) strikes, if it does.
 function strike(a: Animal, ray: THREE.Ray, far: number): { zone: Zone; distance: number } | null {
   const body = bodyOf(a.kind), { points, part, paint, rig } = body;

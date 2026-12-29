@@ -4,14 +4,17 @@
 // you've seen or been to. North is up.
 // Drag to pan, scroll to zoom.
 //
-// Two instruments, taken from the icons in its corner (#map-tools): a drawing
+// Three instruments, taken from the icons in its corner (#map-tools), or with C,
+// S and P while the map's open: a drawing
 // compass, set at a point with a click and opened or closed a mile at a time
 // with the arrow keys, which draws a faint circle with its radius written on it,
-// kept in the sketch (so saved) once drawn; and a measuring string, pinned at
+// kept in the sketch (so saved) once drawn; a measuring string, pinned at
 // each click, drawn in red only while it's out, which tells its length (#map-reading);
-// Delete or Backspace draws out the last pin. With the compass in hand, a click
-// on a circle's centre rubs it out. Esc puts either away (and rubs out the
-// circle being sized), and so does closing the map. The string is forgotten.
+// Delete or Backspace draws out the last pin; and pins, the same ones as are
+// dropped through the spyglass. With the compass in hand, a click on a circle's
+// centre rubs it out, and with the pins, a click on one deletes it. Esc puts any
+// away (and rubs out the circle being sized), and so does closing the map. The
+// string is forgotten.
 
 import { BIOMES, type Biome } from '../biomes';
 import { MILES_PER_TILE } from '../playerStats';
@@ -48,12 +51,16 @@ const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(
 // The compass opens from 1 to 100 miles between its points (the circle's radius), a mile a press.
 export const COMPASS_MILES = { min: 1, max: 100 };
 const CENTRE_PICK = 7; // pixels from a circle's centre a click rubs it out
+const PIN_PICK = 8; // and from a pin's, it's deleted
 const CLICK_SLOP = 4; // pixels a press may wander and still be a click, not a drag
 
 export type InstrumentSound = 'take' | 'stow' | 'prick' | 'hinge' | 'pin' | 'unpin' | 'rub';
 type Instrument =
   | { kind: 'compass'; circle: Circle | null } // the circle it's sizing, already in the sketch
-  | { kind: 'string'; points: { x: number; y: number }[] };
+  | { kind: 'string'; points: { x: number; y: number }[] }
+  | { kind: 'pin' };
+const KINDS = ['compass', 'string', 'pin'] as const;
+const KEYS: Record<string, Instrument['kind']> = { KeyC: 'compass', KeyS: 'string', KeyP: 'pin' };
 
 // The length of a string pinned at these points, in miles.
 export function stringMiles(points: { x: number; y: number }[]): number {
@@ -76,6 +83,11 @@ export class SketchMap {
   hear: (what: InstrumentSound, amount?: number) => void = () => {};
   // Where you are, in tiles, marked on the map: main.ts gives the player's position.
   here: () => { x: number; y: number } | null = () => null;
+  // Drop a pin at a spot in tiles, and delete one: main.ts does it, and saves.
+  dropPin: (x: number, y: number) => void = () => {};
+  deletePin: (id: string) => void = () => {};
+  // Whether something's over the map, such as the pause screen, so keys aren't for it.
+  isCovered: () => boolean = () => false;
 
   constructor(private canvas: HTMLCanvasElement, private terrain: Terrain, private sketch: Sketch,
     private places: () => Place[], private marks: () => MapMark[] = () => [], private finds: () => Find[] = () => [],
@@ -103,21 +115,23 @@ export class SketchMap {
     canvas.addEventListener('pointercancel', stop);
 
     // The icons in the corner take an instrument up, or put it away if it's in hand.
-    for (const kind of ['compass', 'string'] as const) {
+    for (const kind of KINDS) {
       document.getElementById(`tool-${kind}`)?.addEventListener('click', e => {
         (e.currentTarget as HTMLElement).blur(); // so keys aren't taken by the button
-        if (this.instrument?.kind === kind) { this.putAway(); return; }
-        this.instrument = kind === 'compass' ? { kind, circle: null } : { kind, points: [] };
-        this.hear('take');
-        this.showInstrument();
+        this.take(kind);
       });
     }
-    // While one's in hand and the map is open, its keys are for it, not for walking or pausing.
+    // While the map is open, C, S and P do the same, rather than make camp, walk back or pause,
+    // and the keys of the one in hand are for it.
     addEventListener('keydown', e => {
+      if (!canvas.offsetParent || this.isCovered() || e.metaKey || e.ctrlKey) return;
       const tool = this.instrument;
-      if (!tool || !canvas.offsetParent || e.metaKey || e.ctrlKey) return;
       let used = false;
-      if (e.code === 'Escape') {
+      if (e.code in KEYS) {
+        if (!e.repeat) this.take(KEYS[e.code]);
+        used = true;
+      } else if (!tool) return;
+      else if (e.code === 'Escape') {
         if (!e.repeat) {
           if (tool.kind === 'compass' && tool.circle) this.sketch.rubOut(tool.circle);
           this.putAway();
@@ -157,6 +171,14 @@ export class SketchMap {
     this.showInstrument();
   }
 
+  // Takes an instrument up in place of any other, or puts it away if it's in hand.
+  private take(kind: Instrument['kind']) {
+    if (this.instrument?.kind === kind) { this.putAway(); return; }
+    this.instrument = kind === 'compass' ? { kind, circle: null } : kind === 'string' ? { kind, points: [] } : { kind };
+    this.hear('take');
+    this.showInstrument();
+  }
+
   putAway() {
     if (!this.instrument) return;
     this.instrument = null;
@@ -164,7 +186,7 @@ export class SketchMap {
     this.showInstrument();
   }
 
-  // A click on the map with an instrument in hand: the compass's point set there, or the string pinned.
+  // A click on the map with an instrument in hand: the compass's point set there, the string pinned, or a pin dropped or deleted.
   private place(e: PointerEvent) {
     const tool = this.instrument;
     if (!tool) return;
@@ -187,6 +209,13 @@ export class SketchMap {
         this.hear('prick');
       }
     }
+    else if (tool.kind === 'pin') {
+      // On a pin, it's deleted (the nearest, or of those in one place the one on top).
+      const near = (p: Place) => Math.hypot(p.tileX - at.x, p.tileY - at.y) * this.view.scale;
+      const hit = this.places().filter(p => p.id.startsWith('pin_') && near(p) <= PIN_PICK).reverse().sort((a, b) => near(a) - near(b))[0];
+      if (hit) { this.deletePin(hit.id); this.hear('unpin'); }
+      else { this.dropPin(at.x, at.y); this.hear('prick'); }
+    }
     else { tool.points.push(at); this.hear('pin', stringMiles(tool.points)); }
     this.showInstrument();
   }
@@ -194,7 +223,7 @@ export class SketchMap {
   // The icons, the cursor and the string's reading, then the map.
   private showInstrument() {
     const tool = this.instrument;
-    for (const kind of ['compass', 'string']) document.getElementById(`tool-${kind}`)?.classList.toggle('active', tool?.kind === kind);
+    for (const kind of KINDS) document.getElementById(`tool-${kind}`)?.classList.toggle('active', tool?.kind === kind);
     this.canvas.style.cursor = tool ? 'crosshair' : '';
     const reading = document.getElementById('map-reading');
     if (reading) {
@@ -214,7 +243,7 @@ export class SketchMap {
     if (!width || !height) return;
     const places = this.places(), marks = this.marks(), finds = this.finds().filter(f => !marks.some(m => m.id === f.id));
     const here = this.here(), villages = this.villages(), ahead = this.ahead();
-    const key = JSON.stringify([view, width, height, this.sketch.version, ahead, places.map(p => [p.name, p.known, p.color]), marks,
+    const key = JSON.stringify([view, width, height, this.sketch.version, ahead, places.map(p => [p.id, p.name, p.known, p.color]), marks,
       finds.map(f => [f.id, f.name]), villages.map(v => [v.id, v.visited]), here && [Math.round(here.x * 4), Math.round(here.y * 4)],
       this.instrument?.kind === 'string' ? this.instrument.points : null]);
     if (key === this.drawn) return;

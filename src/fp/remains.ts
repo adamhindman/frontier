@@ -106,17 +106,22 @@ export interface Lying {
   heading: number;      // the way it faced, radians, 0 facing +z
   side: number;         // 1 if it lay on its right, -1 on its left
   size: number;         // metres high at the shoulder, when it stood
+  kind: string;         // what it was (herds.ts)
+  day: number;          // when it was left, in days
+  picked?: boolean;     // whether there's nothing left on it for a bear or wolves, as when they ate it themselves
 }
+const SMELLS = 1; // days the bones and blood draw them
+export type Left = { kind: string; x: number; z: number; day: number; picked: boolean };
 
 export class Remains {
   readonly group = new THREE.Group();
   private bones = skeleton();
   private bone = createModelMaterial(2.2, true);
   private blood = createBloodMaterial();
-  private lying: { x: number; z: number; r: number; parts: THREE.Mesh[] }[] = [];
+  private lying: (Left & { r: number; parts: THREE.Mesh[] })[] = [];
 
   // surface is the height of the ground as drawn. In water there's no pool.
-  add({ x, z, heading, side, size }: Lying, surface: (x: number, z: number) => number, inWater: boolean) {
+  add({ x, z, heading, side, size, kind, day, picked = false }: Lying, surface: (x: number, z: number) => number, inWater: boolean) {
     const y = surface(x, z), r = 0.12 + size * 0.75, parts: THREE.Mesh[] = [];
     const bones = new THREE.Mesh(this.bones, this.bone), reach = Math.max(0.3, size * 0.5);
     const normal = new THREE.Vector3(surface(x - reach, z) - surface(x + reach, z), reach * 2, surface(x, z - reach) - surface(x, z + reach)).normalize();
@@ -130,12 +135,15 @@ export class Remains {
       parts.push(blood);
     }
     this.group.add(...parts);
-    this.lying.push({ x, z, r, parts });
+    this.lying.push({ x, z, r, parts, kind, day, picked });
     if (this.lying.length > MOST) this.drop(this.lying.shift()!);
   }
 
   // Where grass shouldn't hide them.
   get bare(): { x: number; z: number; r: number }[] { return this.lying.map(({ x, z, r }) => ({ x, z, r: r * 0.85 })); }
+
+  // Those that bears and wolves still smell. Once they've been at one, set its `picked`.
+  smelly(today: number): Left[] { return this.lying.filter(l => !l.picked && today - l.day < SMELLS); }
 
   clear() { this.lying.forEach(l => this.drop(l)); this.lying = []; }
 

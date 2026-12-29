@@ -10,10 +10,11 @@ import { COMPASS, POINT_DEG, bearingOf, pointOf, type Tile } from '../ruins';
 import { FOREST_SIGHT, KINDS, choose, clearing, describe, distance, fits, heightOf, inTrees, kindOf, randomFrom, type KindId, type Landmark } from './landmarks';
 import { canSee } from './sight';
 import { passing, remarks, setting } from './country';
-import { isNatural, lakeAt, peakNear, type NaturalStop } from './features';
+import { isNatural, lakeAt, peakNear, wonderStop, type NaturalStop } from './features';
 import type { Roads } from './roads';
 import { MILESTONES, bridges, goesThatWay, milestones, roadIn, waysOn } from './roadStops';
 import { METRES_PER_TILE, type Terrain } from './terrain';
+import { APART, WONDERS, type Wonders } from './wonders';
 
 export interface Spot { x: number; y: number }
 
@@ -21,6 +22,7 @@ export interface Spot { x: number; y: number }
 export interface Target extends Spot {
   height: number;  // metres
   range: number;   // tiles from which you'd pick it out, given a clear view
+  across?: number; // tiles from its middle to its edge, if it's big enough that you'd come on that first in a wood
   wooded?: boolean; // in a wood and lower than the trees, so hidden beyond range whatever the land
 }
 
@@ -44,6 +46,8 @@ export interface RouteOptions {
   goal: Tile;
   goalName?: string;     // "The ruins" unless given
   taken?: Landmark[];    // features of other routes
+  wonders?: Pick<Wonders, 'offers'>; // the rare sights there could be, to stop at: at most one
+  sights?: NaturalStop[]; // those that other routes stop at
   avoid?: Tile[];        // other places to keep clear of
   roads?: Roads;         // the old roads, to stop at and to keep landmarks off
   startTown?: string;    // the id of the town the route starts from, or ends at, if it's a town
@@ -93,7 +97,8 @@ const written = (deg: number) => pointOf(deg) * POINT_DEG;
 // How far off you'd notice one when sweeping the land with the spyglass.
 const RANGE = { far: 260, mid: 130, near: 75 };
 const targetOf = (terrain: Terrain, l: Stop): Target => isNatural(l)
-  ? { x: l.x, y: l.y, height: l.height, range: RANGE[({ peak: 'far', lake: 'mid', bridge: 'near' } as const)[l.natural]] }
+  ? l.wonder ? { x: l.x, y: l.y, height: l.height, range: WONDERS[l.wonder.kind].notice, across: WONDERS[l.wonder.kind].radius }
+  : { x: l.x, y: l.y, height: l.height, range: RANGE[l.natural === 'peak' ? 'far' : l.natural === 'lake' ? 'mid' : 'near'] }
   : inTrees(terrain, l) ? { x: l.x, y: l.y, height: heightOf(l), range: FOREST_SIGHT, wooded: true }
   : { x: l.x, y: l.y, height: heightOf(l), range: RANGE[kindOf(l.kind).reach] };
 const NATURAL_FIRST = 0.6;      // share of steps where the land's own features are tried before landmarks
@@ -133,7 +138,7 @@ export function firstSights(terrain: Terrain, { from, to }: Stage): number[] {
     for (let d = STEP; d <= length * 1.25; d += STEP) {
       const p = along(from, heading + off, d);
       // Nobody sees far from inside a wood.
-      const range = terrain.biomeOf(terrain.sample(p.x, p.y)) === 'forest' ? Math.min(FOREST_SIGHT, to.range) : to.range;
+      const range = terrain.biomeOf(terrain.sample(p.x, p.y)) === 'forest' ? Math.min(FOREST_SIGHT + (to.across ?? 0), to.range) : to.range;
       if (distance(p, to) <= range && sightline(terrain, p, to, to.height * 0.7)) return d / length;
     }
     return Infinity;
@@ -167,21 +172,24 @@ export function planRoute(terrain: Terrain, seed: string, options: RouteOptions)
 
 // One try at it, with each stage as good as the first of `passes` that can be met. Null if none can.
 function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes: number[]): Route | null {
-  const { id, goalName = 'The ruins', taken = [], avoid = [], roads } = options;
+  const { id, goalName = 'The ruins', taken = [], avoid = [], roads, wonders, sights = [] } = options;
   const onRoad = (kind: KindId, p: Spot) => !!roads?.passes(p.x, p.y, clearing(kind) - 1);
   const rand = randomFrom(`${seed}:route:${options.goal.tileX},${options.goal.tileY}`);
   const start = spotOf(options.start), goal = ruinsAt(options.goal);
   const between = (a: number, b: number) => a + rand() * (b - a);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
 
-  let landmarks: Landmark[] = [];
+  let landmarks: Landmark[] = [], standing = sights; // the rare sights that landmarks must keep off
   const isClear = (p: Spot, spacing: number) =>
-    ![start, goal, ...avoid.map(spotOf)].some(q => distance(p, q) < KEEP_OFF) && ![...taken, ...landmarks].some(l => distance(p, l) < spacing);
+    ![start, goal, ...avoid.map(spotOf)].some(q => distance(p, q) < KEEP_OFF) && ![...taken, ...landmarks].some(l => distance(p, l) < spacing)
+    && !standing.some(s => distance(p, s) < s.reach + spacing);
   const isUnique = (kind: string, variant: string, p: Spot, others: Stop[]) =>
     !others.some(l => !isNatural(l) && l.kind === kind && l.variant === variant && distance(l, p) < UNIQUE_TILES);
-  // Two peaks or two lakes in one set of directions are fine if far enough apart.
-  const isFresh = (stop: Stop, path: Stop[]) => isNatural(stop)
-    ? !path.some(o => isNatural(o) && o.natural === stop.natural && distance(o, stop) < UNIQUE_TILES)
+  // Whether a rare sight, if either is one, would have the other standing in it.
+  const isCrowded = (a: Stop, b: Stop) => [a, b].some(s => isNatural(s) && s.wonder && distance(a, b) < s.reach + 20);
+  // Two peaks or two lakes in one set of directions are fine if far enough apart, but a second rare sight would make them less so.
+  const isFresh = (stop: Stop, path: Stop[]) => path.some(o => isCrowded(stop, o)) ? false
+    : isNatural(stop) ? stop.wonder ? !path.some(o => isNatural(o) && o.wonder) : !path.some(o => isNatural(o) && o.natural === stop.natural && distance(o, stop) < UNIQUE_TILES)
     : isUnique(stop.kind, stop.variant, stop, path);
 
   // Several possible landmarks for each step of the way...
@@ -227,9 +235,8 @@ function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes
   const natural = (i: number) => {
     const found: NaturalStop[] = [];
     const keep = (stop: NaturalStop | null) => { if (stop && isClear(stop, 20) && !found.some(f => distance(f, stop) < 15)) found.push(stop); };
-    const climbed = new Set<string>();
+    const climbed = new Set<string>(), { centre, reach } = groundFor(i);
     for (let k = 0; k < NATURAL_TRIES; k++) { const p = spotFor(i, 1); if (terrain.sample(p.x, p.y).wet <= 0) keep(peakNear(terrain, p.x, p.y, `${id}_peak${i}`, climbed)); }
-    const { centre, reach } = groundFor(i);
     const tried: Spot[] = [];
     for (let a = -reach; a <= reach; a += LAKE_COMB) for (let b = -reach; b <= reach; b += LAKE_COMB) {
       const p = { x: centre.x + a, y: centre.y + b };
@@ -239,9 +246,18 @@ function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes
     }
     return found;
   };
+  // The rare sights there could be about a step. No kind that another route uses,
+  // and none near one that it does, or only one of them could stand.
+  const used = sights.flatMap(s => s.wonder ? [s.wonder] : []);
+  const rarities = (i: number): Stop[] => {
+    const { centre, reach } = groundFor(i);
+    return (wonders?.offers(centre.x, centre.y, reach, used.map(o => o.kind)) ?? []).filter(w => used.every(o => distance(o, w) >= APART))
+      .flatMap(w => wonderStop(terrain, w) ?? []).filter(s => isClear(s, s.reach + 20));
+  };
+  // Rare sights take time to look for, so only where they'd be tried first: elsewhere they'd hardly ever be used.
   const steps = Array.from({ length: count }, (_, i) => {
     const marks = sample(i, CANDIDATES), land = natural(i);
-    return [...byRoad(i), ...rand() < NATURAL_FIRST ? [...land, ...marks] : [...marks, ...land]];
+    return [...byRoad(i), ...rand() < NATURAL_FIRST ? [...rarities(i), ...land, ...marks] : [...marks, ...land]];
   });
   // The kinds of landmark the directions have used least are tried first, in an
   // order of each step's own, or they'd lean on whatever is easiest to see.
@@ -312,6 +328,7 @@ function drawRoute(terrain: Terrain, seed: string, options: RouteOptions, passes
   const froms: Spot[] = [start, ...chosen];
   const score = Math.min(...froms.map((from, i) => rated(from, chosen[i] ?? null)));
   landmarks = chosen.filter((l): l is Landmark => !isNatural(l));
+  standing = [...sights, ...chosen.filter(isNatural).filter(s => s.wonder)];
   chosen.forEach((l, i) => { if (!isNatural(l)) l.rot = facing(froms[i], l); });
   // What the Ancients raised on the peaks, facing whoever comes.
   chosen.forEach((l, i) => {

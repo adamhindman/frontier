@@ -52,7 +52,7 @@ export function hearth(b: Builder, x: number, z: number, y = 0) {
     for (let i = 0; i < 5; i++) { const a = i * 1.26; beam(b, [x + Math.cos(a) * 0.3, 0.05, z + Math.sin(a) * 0.3], [x - Math.cos(a) * 0.05, 0.26, z - Math.sin(a) * 0.05], 0.04, '#2f251d'); }
     for (let i = 0; i < 4; i++) b.limb([[x + b.random(-0.1, 0.1), 0.1, z + b.random(-0.1, 0.1)], [x, 0.4 + i * 0.06, z]], [0.09, 0.01], i % 2 ? '#ff9a3c' : '#ffc65a', 5, 0, { glow: 1 });
   });
-  b.light([x, y + 0.45, z], 2.6, '#ff9a45');
+  b.light([x, y + 0.45, z], 2.6, '#ff9a45', true);
 }
 
 // How one house differs from its neighbours. cloth is three colours; then a

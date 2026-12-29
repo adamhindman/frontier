@@ -164,7 +164,7 @@ describe('a night with traps set', () => {
 describe('bears and traps', () => {
   const after = (change: (e: Expedition) => void, lives = true) => {
     const e = create(), trap = lay(e);
-    e.bearsAbout = () => lives;
+    e.raidersAbout = who => who === 'bear' && lives;
     change(e);
     sleep(e, 0.1);
     return trap.state;
@@ -178,8 +178,8 @@ describe('bears and traps', () => {
 
   it('take only a rabbit that’s there', () => {
     const e = create(), set = lay(e), caught = lay(e, 'caught');
-    e.raidTrap(set);
-    e.raidTrap(caught);
-    expect([set.state, caught.state]).toEqual(['set', 'raided']);
+    e.raidTrap(set, 'bear');
+    e.raidTrap(caught, 'wolves');
+    expect([set.state, caught.state, caught.raider]).toEqual(['set', 'raided', 'wolves']);
   });
 });

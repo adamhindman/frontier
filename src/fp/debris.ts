@@ -21,7 +21,7 @@ const CELL = 12;          // tiles
 const FAR = 220, CLOSE = 95; // metres within which big and little things are drawn; the ground is at its finest to about 260
 const BANK = -0.3;        // solid things keep this far (in `wet`) from water, off the ends of stepping stones
 
-/** Adjustable in the tuning panel; clear after a change. */
+/** How many rocks and how much wood lie about, as a multiple. */
 export const debrisTuning = { amount: 1 };
 
 const ROCK = '#736f65', BARK = '#5d4a37', CUT = '#b39a70', MOSS = '#5f7440', GREY_WOOD = '#a39a8a';

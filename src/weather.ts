@@ -177,10 +177,10 @@ export function getWeatherEffects(event: WeatherEvent): WeatherEffects {
       return { moveMult: 1.0, warmthDrainMult: 1.0 };
     case 'fog':
       return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.05 };
-    case 'rain':
-      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.4 };
+    case 'rain': // which mostly chills you by wetting you (playerStats.ts)
+      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.1 };
     case 'thunderstorm':
-      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.5 };
+      return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.15 };
     case 'snow':
       return { moveMult: 1.0, warmthDrainMult: 1.0 + i * 0.2 };
     case 'blizzard': // something to sit out by a fire, not to walk through

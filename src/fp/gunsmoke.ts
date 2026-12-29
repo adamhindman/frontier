@@ -104,6 +104,15 @@ export class Gunsmoke {
     this.add({ at: pan.clone(), v: new THREE.Vector3(), life: 0.08, from: 0.04, to: 0.09, swell: 20, alpha: 0.9, tint: [4, 1.8, 0.4], glow: 1 });
   }
 
+  // A misfire: a few sparks and a thin curl of smoke from the pan, and nothing
+  // from the muzzle. The pan's so near your eye that smoke there would have
+  // faded out, so it's drawn further off, just behind it as you see it.
+  fizzle(pan: THREE.Vector3, eye: THREE.Vector3) {
+    const at = pan.clone().sub(eye).setLength(1.5).add(eye);
+    for (let i = 0; i < 9; i++) this.add({ at: at.clone(), v: new THREE.Vector3(rand(-0.15, 0.15), rand(0.5, 1.7), rand(-0.15, 0.15)), life: rand(0.9, 1.8), from: 0.03, to: rand(0.09, 0.2), alpha: 0.45 });
+    for (let i = 0; i < 7; i++) this.add({ at: at.clone(), v: new THREE.Vector3(rand(-0.7, 0.7), rand(0.9, 2), rand(-0.7, 0.7)), life: rand(0.15, 0.35), from: 0.012, to: 0.008, alpha: 0.95, drag: 1, weight: 4, tint: [4, 1.8, 0.4], glow: 1 });
+  }
+
   // Where a ball strikes: dirt, bark, stone dust or spray, thrown back the way it came.
   kickUp(at: THREE.Vector3, dir: THREE.Vector3, tint: [number, number, number], size = 1) {
     for (let i = 0; i < 12; i++) {

@@ -27,8 +27,7 @@ export interface PlayerStats {
   worklightLantern: number; // 1 when owned; lets you survey at night
   worklightOn: boolean;     // the lantern is lit
   coilReady: number;        // days traveled when the Shrieking Coil can next be set off
-  wetPenalty: number;      // 0 when dry; else degrees subtracted from perceived ambient temp (10 from rain, 20 from being in water or a blizzard, 100 from water in winter)
-  wetHoursExposure: number; // consecutive hours walking in heavy rain/thunderstorm; resets when exposure stops
+  wetPenalty: number;      // how wet you are: 0 when dry, else how many °F colder it makes the air feel (see "Wetness" below)
   hunger: number;           // hours since you were full (see hunger.ts)
 }
 
@@ -82,7 +81,6 @@ export function createStats(): PlayerStats {
     worklightOn: false,
     coilReady: 0,
     wetPenalty: 0,
-    wetHoursExposure: 0,
     hunger: 0,
   };
 }
@@ -103,24 +101,54 @@ export function fireWarmth(feltF: number): number {
   return Math.min(100, Math.max(0, 100 - FIRE_CHILL * (WARMTH_COMFORT_F - FIRE_HEAT - feltF)));
 }
 
-// --- Wet condition ---
-// Gained by walking 2+ hours in heavy rain or snow (intensity 3), a
-// thunderstorm or a blizzard, or by standing in water outside a canoe.
-// Subtracts from perceived ambient temperature (not the air itself — you just
-// feel colder).
-const WET_WALK_EXPOSURE_HOURS = 2;
-const WET_PENALTY_DEFAULT  = 10; // °F, wet from rain
-const WET_PENALTY_SNOW     = 5;  // °F, damp from heavy snow
-export const WET_PENALTY_SOAKED  = 20; // °F, soaked from being in water: the main cost of crossing a river on foot
+// --- Wetness ---
+// How wet you are is counted in the degrees colder it makes the air feel. Rain
+// wets you little by little, whatever you're doing, up to as wet as that
+// weather gets you; cover, from trees or a roof, keeps some or all of it off.
+// Water does it at once, unless you're in a canoe. You dry slowly in the open
+// once nothing's falling on you, sooner in warm air, and in a few hours by a
+// fire, where you never get any wetter.
+export const WET_FROM = 8;     // °F: from here you're wet enough to be told
+export const SOAKED_FROM = 20; // and from here, soaked
+export const WET_PENALTY_SOAKED = 30; // as wet as water or heavy rain gets you: the main cost of crossing a river on foot
 // Winter water, over your boots, is another matter: it goes through any clothes,
 // furs too, and a couple of seconds in it leaves you freezing. You've a few
 // hours to get to a fire before it kills you.
 export const WET_PENALTY_ICY = 100; // °F
 const ICY_WATER_DRAIN_PER_HOUR = 1250; // warmth lost while in it, whatever you wear: all of it in 2 s of play, at 25 s to the hour
-const WET_FIRE_DRY_ICY_PER_HOUR_F = 60; // how fast a fire dries the worst of it off you
-const WET_PENALTY_BLIZZARD = 20; // °F, at least this while a blizzard is active and you're wet
-const WET_DRY_DECAY_PER_HOUR_F = 2.5; // dry weather: gradual, ~4 hours from 10, ~8 from 20
-const WET_FIRE_DRY_HOURS = 1; // campfire/shelter: full dry from 20 in ~1 hour, regardless of outside weather
+
+// How fast the weather wets you out in the open, in °F an hour, and how wet it can get you.
+function wetting({ type, intensity }: WeatherEvent): { rate: number; most: number } | null {
+  if (type === 'thunderstorm' || (type === 'rain' && intensity === 3)) return { rate: 20, most: WET_PENALTY_SOAKED };
+  if (type === 'rain') return intensity === 2 ? { rate: 10, most: 20 } : { rate: 3, most: 10 };
+  if (type === 'blizzard') return { rate: 20, most: 20 };
+  return type === 'snow' && intensity === 3 ? { rate: 3, most: 10 } : null;
+}
+
+// How fast you dry, in °F an hour.
+const FIRE_DRIES = { icy: 60, dry: 15, inRain: 10 }; // by a fire: the worst of icy water, then the rest, in dry weather or with all the rain falling on you
+const AIR_DRIES = { coldF: 35, atCold: 1, warmF: 80, atWarm: 6 };
+function airDries(airF: number): number {
+  const { coldF, atCold, warmF, atWarm } = AIR_DRIES;
+  return atCold + (atWarm - atCold) * Math.min(1, Math.max(0, (airF - coldF) / (warmF - coldF)));
+}
+
+// How wet you are after so many hours of this, having been `wet`. cover is how
+// much of what's falling is kept off you, from 0 to 1.
+export function wetAfter(wet: number, hours: number, { weather, cover = 0, byFire = false, airF }: { weather?: WeatherEvent; cover?: number; byFire?: boolean; airF: number }): number {
+  const falling = weather && cover < 0.99 ? wetting(weather) : null;
+  if (byFire) {
+    const icy = Math.min(hours, Math.max(0, wet - WET_PENALTY_SOAKED) / FIRE_DRIES.icy);
+    const rate = falling ? FIRE_DRIES.inRain + (FIRE_DRIES.dry - FIRE_DRIES.inRain) * cover : FIRE_DRIES.dry;
+    return Math.max(0, wet - icy * FIRE_DRIES.icy - (hours - icy) * rate);
+  }
+  if (falling) return Math.max(wet, Math.min(falling.most, wet + hours * falling.rate * (1 - cover)));
+  return Math.max(0, wet - hours * airDries(airF));
+}
+
+const RAIN_CHILL = 4; // °F colder rain makes the air feel, for each step of its strength
+/** How many °F colder rain makes the air feel, besides wetting you. It's never so in what the weather itself does, such as turn to snow. */
+export const rainChill = ({ type, intensity }: WeatherEvent, cover = 0) => type === 'rain' || type === 'thunderstorm' ? RAIN_CHILL * intensity * (1 - cover) : 0;
 
 export function updateStats(
   stats: PlayerStats,
@@ -133,6 +161,7 @@ export function updateStats(
   portaging = false,
   resolvedWeather?: WeatherEvent,
   unprotectedInWater: boolean | 'icy' = false, // 'icy' in winter, over your boots
+  { cover = 0, airF = ambientTempF }: { cover?: number; airF?: number } = {}, // what keeps the rain off you (wetAfter), and the air's own temperature, whatever you wear
 ): void {
   // Paused (delta = 0) and standing still: nothing changes.
   if (delta <= 0 && tilesMoved <= MOVE_THRESHOLD) return;
@@ -161,46 +190,11 @@ export function updateStats(
     stats.hunger = growHungry(stats.hunger, gameDays, stats.activeAction?.id === 'rest');
     const weak = weakness(stats.hunger), chill = 1 + WEAKNESS.cold * weak;
 
-    // Wet condition: gained from heavy rain/thunderstorm exposure while
-    // walking, or from standing in water unprotected; makes the world feel
-    // colder than it is (see effectiveAmbientTempF below) until it dries off.
-    {
-      // How wet walking in this gets you.
-      const falling = resolvedWeather?.type, isHeavy = resolvedWeather?.intensity === 3;
-      const soaking =
-        falling === 'blizzard' ? WET_PENALTY_BLIZZARD :
-        falling === 'thunderstorm' || (falling === 'rain' && isHeavy) ? WET_PENALTY_DEFAULT :
-        falling === 'snow' && isHeavy ? WET_PENALTY_SNOW : 0;
-      if (isMoving && soaking) {
-        stats.wetHoursExposure += gameDays * 24;
-        if (stats.wetHoursExposure >= WET_WALK_EXPOSURE_HOURS) {
-          stats.wetPenalty = Math.max(stats.wetPenalty, soaking);
-        }
-      } else {
-        stats.wetHoursExposure = 0;
-      }
-      if (unprotectedInWater) {
-        stats.wetPenalty = Math.max(stats.wetPenalty, unprotectedInWater === 'icy' ? WET_PENALTY_ICY : WET_PENALTY_SOAKED);
-      }
+    if (unprotectedInWater) {
+      stats.wetPenalty = Math.max(stats.wetPenalty, unprotectedInWater === 'icy' ? WET_PENALTY_ICY : WET_PENALTY_SOAKED);
       if (unprotectedInWater === 'icy') stats.warmth = Math.max(0, stats.warmth - gameDays * 24 * ICY_WATER_DRAIN_PER_HOUR);
-      if (stats.wetPenalty > 0) {
-        const isBlizzard = resolvedWeather?.type === 'blizzard';
-        const isRaining = falling === 'rain' || falling === 'thunderstorm' || falling === 'snow';
-        if (warming === 'campfire' || warming === 'shelter') {
-          // Fire/shelter dries you out regardless of what's happening outside.
-          const hours = gameDays * 24;
-          stats.wetPenalty = stats.wetPenalty > WET_PENALTY_BLIZZARD
-            ? Math.max(WET_PENALTY_BLIZZARD - 0.01, stats.wetPenalty - hours * WET_FIRE_DRY_ICY_PER_HOUR_F)
-            : Math.max(0, stats.wetPenalty - hours * (WET_PENALTY_BLIZZARD / WET_FIRE_DRY_HOURS));
-        } else if (isBlizzard) {
-          // Can't dry off in a blizzard — and it re-soaks you, as wet as from a swim.
-          stats.wetPenalty = Math.max(stats.wetPenalty, WET_PENALTY_BLIZZARD);
-        } else if (isRaining) {
-          // Can't dry off in the rain or snow either — frozen at the current penalty.
-        } else {
-          stats.wetPenalty = Math.max(0, stats.wetPenalty - gameDays * 24 * WET_DRY_DECAY_PER_HOUR_F);
-        }
-      }
+    } else {
+      stats.wetPenalty = wetAfter(stats.wetPenalty, gameDays * 24, { weather: resolvedWeather, cover: warming === 'shelter' ? 1 : cover, byFire: !!warming, airF });
     }
     // Not the air itself changing — you just experience it as colder while wet.
     const effectiveAmbientTempF = ambientTempF - stats.wetPenalty;

@@ -12,7 +12,7 @@ import { fishModel } from './wildlife';
 const POINTS = 18;       // along the line
 const SAG = { flying: 0.25, waiting: 0.55, nibbling: 0.45, under: 0.02 } as const; // metres, midway
 const HAND = new THREE.Vector3(0.3, -0.36, -0.45); // from your eye, as you look
-const REEL = 0.65;       // seconds to pull it in
+export const REEL = 0.65; // seconds to pull it in
 export const SWING = 0.8; // seconds to swing a fish in over the bank
 export const DROP = 0.7; // metres it then falls
 const HANGS = 0.34;      // metres the fish hangs below the cork
@@ -63,6 +63,9 @@ export class FishingLine {
     this.group.visible = this.out = true;
   }
 
+  // The cork has drifted there, and the rings about it with it.
+  drift(x: number, y: number, z: number) { this.group.position.set(x, y, z); }
+
   ripple() {
     const free = this.rings.find(r => r.age === Infinity);
     if (free) free.age = 0;
@@ -92,7 +95,7 @@ export class FishingLine {
     const hand = HAND.clone().applyQuaternion(camera.quaternion).add(camera.position).sub(this.group.position);
     if (hand.length() > TOO_FAR) { this.clear(); return; }
     const far = Math.max(1, hand.length() / 10); // further out than that, the cork's bigger, to look the same size
-    let state: CastState = cast?.state ?? 'waiting', sag: number = SAG[state];
+    let state: CastState = cast?.state ?? 'waiting', sag: number = Math.min(SAG[state], hand.y * 0.4); // held in shorter, sitting in a canoe
     const end = new THREE.Vector3();
     if (this.reeling) {
       const r = this.reeling;

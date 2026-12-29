@@ -354,6 +354,17 @@ describe('someone you speak to', () => {
   });
 });
 
+describe('a fire to warm yourself by', () => {
+  it.each(Object.keys(PLACES))('burns where you can stand near it: %s', name => {
+    const village = PLACES[name]();
+    expect(village.hearths.length).toBeGreaterThan(0);
+    for (const { x, z } of village.hearths) {
+      const round = Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2, px = x + Math.sin(a) * 2, pz = z + Math.cos(a) * 2; return { px, pz, y: village.solids.floorAt(px, pz, 3) ?? village.groundAt(px, pz) }; });
+      expect(round.some(({ px, pz, y }) => !village.solids.blocked(px, pz, y))).toBe(true);
+    }
+  });
+});
+
 describe('a village’s chief', () => {
   it.each([
     ['Aurenni', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { BiomeProperties } from './biomes';
-import { getWarmthLabel, createStats, updateStats, SECONDS_PER_DAY } from './playerStats';
+import { getWarmthLabel, createStats, updateStats, wetAfter, SECONDS_PER_DAY } from './playerStats';
+import type { WeatherEvent } from './weather';
 
 // Minimal biome for use in updateStats tests
 const plainsBiome: BiomeProperties = {
@@ -168,5 +169,35 @@ describe('updateStats health', () => {
     stats.health = 80; stats.warmth = 10;
     updateStats(stats, SECONDS_PER_DAY / 4, 0, plainsBiome, -10);
     expect(stats.health).toBeLessThan(80);
+  });
+});
+
+// ─── wetness ─────────────────────────────────────────────────────────────────
+
+describe('wetAfter', () => {
+  const heavy: WeatherEvent = { type: 'rain', intensity: 3, durationHours: 6, startDays: 0 }, light: WeatherEvent = { ...heavy, intensity: 1 };
+
+  it('comes to the same however finely time is cut', () => {
+    for (const [from, hours, how] of [[0, 1.2, { weather: heavy, airF: 60 }], [0, 3, { weather: heavy, cover: 0.4, airF: 60 }], [100, 2.5, { byFire: true, airF: 10 }], [30, 4, { airF: 70 }]] as const) {
+      let wet: number = from;
+      for (let i = 0; i < 1000; i++) wet = wetAfter(wet, hours / 1000, how);
+      expect(wet).toBeCloseTo(wetAfter(from, hours, how), 6);
+    }
+  });
+
+  it('never dries you in rain, however light, nor makes you wetter than that rain can', () => {
+    expect(wetAfter(30, 5, { weather: light, airF: 60 })).toBe(30);
+    expect(wetAfter(0, 50, { weather: light, airF: 60 })).toBe(10);
+  });
+
+  it('dries you sooner by a fire the more of the rain is kept off', () => {
+    const hours = (cover: number) => 30 / (30 - wetAfter(30, 1, { weather: heavy, cover, byFire: true, airF: 45 }));
+    expect([0, 0.5, 1].map(hours)).toEqual([3, 2.4, 2]);
+  });
+
+  it('dries you sooner in warm air than cold', () => {
+    const lost = (airF: number) => 30 - wetAfter(30, 1, { airF });
+    expect([20, 35, 80, 95].map(lost)).toEqual([1, 1, 6, 6]);
+    expect(lost(60)).toBeGreaterThan(lost(45));
   });
 });

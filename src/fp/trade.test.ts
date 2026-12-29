@@ -18,11 +18,9 @@ describe('what a trader asks', () => {
     expect(payment('hat', 1, pack({ meat: 40 }))).toEqual([{ item: 'meat', count: 30 }]);
   });
 
-  it('takes spare clothes, but never the thing you’re buying, nor cartridges', () => {
-    const give = payment('coat', 1, pack({ boots: 4, trousers: 2, bedroll: 2, cartridges: 999 }))!;
-    expect(give.some(p => p.item === 'cartridges')).toBe(false);
-    expect(worth(give)).toBeGreaterThanOrEqual(asking('coat', 1));
-    expect(payment('hat', 1, pack({ hat: 5 }))).toBeNull();
+  it('never takes clothes, bedrolls or cartridges, nor the thing you’re buying', () => {
+    expect(payment('cartridges', 10, pack({ hat: 5, boots: 4, trousers: 2, coat: 3, bedroll: 2, cartridges: 999 }))).toBeNull();
+    expect(payment('smoked', 3, pack({ smoked: 99 }))).toBeNull();
   });
 
   it('takes trade goods only for what you’re otherwise short, and nothing they make needless', () => {
@@ -38,7 +36,7 @@ describe('what a trader asks', () => {
   });
 
   it('always covers the price, never with more than you have, and never with much to spare', () => {
-    const items: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'hat', 'boots', 'trousers', 'bedroll', 'coat', 'goods'];
+    const items: Item[] = ['pelts', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'goods'];
     for (let k = 0; k < 500; k++) {
       const counts = Object.fromEntries(items.map(i => [i, Math.floor(rand() * rand() * 30)])) as Record<Item, number>;
       const [item, count] = ([['cartridges', 10], ['smoked', 3], ['hat', 1], ['boots', 1], ['coat', 1]] as const)[Math.floor(rand() * 5)];
@@ -73,10 +71,10 @@ describe('what the trader does', () => {
     expect(lines[lines.length - 1]).toMatch(/again/);
   });
 
-  it('doesn’t describe what you already have, and points at a spare coat without fingers', () => {
-    const { lines } = offer({ nation: 'aurenni', woman: false }, 'a bundle of ten cartridges', 'cartridges', [{ item: 'hat', count: 1 }], true, rand);
+  it('doesn’t describe what you already have', () => {
+    const { lines } = offer({ nation: 'aurenni', woman: false }, 'a bundle of ten cartridges', 'cartridges', [{ item: 'pelts', count: 1 }], true, rand);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^He lays a hand on a bundle of ten cartridges, points at your spare fur hat: “/);
+    expect(lines[0]).toMatch(/^He lays a hand on a bundle of ten cartridges, points at your pelts, and holds up one finger: “/);
   });
 
   it('says, once it’s done, what went from your pack and what came into it', () => {
@@ -84,8 +82,8 @@ describe('what the trader does', () => {
       .toBe('You hand over a pelt and a piece of raw meat. She nods, and you put a bundle of ten cartridges in your pack.');
     expect(traded({ nation: 'aurenni', woman: false }, 'a smoked haunch', 'smoked', 3, [{ item: 'pelts', count: 2 }])[0])
       .toBe('You hand over two pelts. He nods, and you put a smoked haunch (three pieces of smoked meat) in your pack.');
-    expect(traded({ nation: 'brennoi', woman: false }, 'the fur coat', 'coat', 1, [{ item: 'pelts', count: 9 }, { item: 'cooked', count: 2 }, { item: 'hat', count: 1 }])[0])
-      .toBe('You hand over nine pelts, two pieces of cooked meat and your spare fur hat. He nods, and you put the fur coat in your pack.');
+    expect(traded({ nation: 'brennoi', woman: false }, 'the fur coat', 'coat', 1, [{ item: 'pelts', count: 9 }, { item: 'cooked', count: 2 }, { item: 'fish', count: 1 }])[0])
+      .toBe('You hand over nine pelts, two pieces of cooked meat and a raw fish. He nods, and you put the fur coat in your pack.');
   });
 
   it('labels each lot with what it is and what they’d take for it', () => {

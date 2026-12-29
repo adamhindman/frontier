@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Expedition } from './expedition';
+import type { Raider } from './herds';
 import { RACK_HOLDS, raidChance, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
 import { createTerrain } from './terrain';
 
@@ -103,19 +104,26 @@ describe('bears and racks', () => {
     const { rack } = withRack();
     expect(smeltFrom(rack)).toBe(0);
     expect(smeltFrom({ ...rack, hung: [1] })).toBeLessThan(smeltFrom({ ...rack, hung: [1, 1, 1] }));
-    expect(raidChance(8 / 24)).toBeGreaterThan(0.25);
-    expect(raidChance(8 / 24)).toBeLessThan(0.4);
+    expect(raidChance(8 / 24)).toBeGreaterThan(0.45);
+    expect(raidChance(8 / 24)).toBeLessThan(0.6);
   });
 
   // Whether it's raided while you're `away` tiles off, however bad your luck.
-  const raided = (away: number, change: (e: Expedition) => void = () => {}, lives = true) => {
+  const raider = (away: number, change: (e: Expedition) => void = () => {}, lives: Raider[] = ['bear']) => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
     const { e, rack } = withRack([0.1, 0.1]);
-    e.bearsAbout = () => lives;
+    e.raidersAbout = who => lives.includes(who);
     change(e);
     run(e, 1, undefined, away);
-    return rack.raided !== undefined && rack.hung.length === 0;
+    return rack.raided !== undefined && rack.hung.length === 0 ? rack.raider : null;
   };
+  const raided = (away: number, change?: (e: Expedition) => void, lives = true) => raider(away, change, lives ? ['bear'] : []) === 'bear';
+  it('are joined by wolves, who come in winter too', () => {
+    const winter = (e: Expedition) => { e.stats.daysTraveled = 50.4; };
+    expect(raider(1000, undefined, ['wolves'])).toBe('wolves');
+    expect(raider(1000, winter, ['bear', 'wolves'])).toBe('wolves');
+    expect(raider(1000, e => e.fires.push({ x: forest.x + 2, y: forest.y, litDays: 0, burnDays: 1 }), ['wolves'])).toBeNull();
+  });
   it('come while you’re far away, but not where none live, by a fire, or in winter', () => {
     expect(raided(1000)).toBe(true);
     expect(raided(1000, undefined, false)).toBe(false);

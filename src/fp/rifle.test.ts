@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Inventory, STARTING_GEAR } from './inventory';
-import { Rifle, ballPath, rifleTuning } from './rifle';
+import { SOAKED_FROM, WET_FROM, WET_PENALTY_ICY, WET_PENALTY_SOAKED } from '../playerStats';
+import { Rifle, ballPath, misfireChance, rifleTuning } from './rifle';
 
 const STEP = 1 / 60;
 const pass = (rifle: Rifle, seconds: number, busy = false) => {
@@ -86,6 +87,22 @@ describe('the rifle', () => {
     pass(rifle, 2);
     expect([rifle.out, rifle.raised]).toEqual([false, 0]);
     expect(rifle.toggle()).toMatch(/no cartridges/);
+  });
+
+  it('never misfires till you’re wet enough to be told, then more the wetter you are', () => {
+    expect([0, WET_FROM - 0.1].map(misfireChance)).toEqual([0, 0]);
+    expect(misfireChance(WET_FROM)).toBeCloseTo(0.1);
+    expect(misfireChance(SOAKED_FROM)).toBeCloseTo(0.32, 2);
+    expect(misfireChance(WET_PENALTY_SOAKED)).toBeCloseTo(0.5);
+    expect(misfireChance(WET_PENALTY_ICY)).toBeCloseTo(0.5); // no worse for icy water
+  });
+
+  it('costs you the cartridge and the reload when it misfires, but doesn’t kick', () => {
+    const { rifle, inventory } = aimed();
+    expect(rifle.fire(true)).toBe(true);
+    expect([rifle.kick, rifle.isLoaded, inventory.count('cartridges')]).toEqual([0, false, STARTING_GEAR.cartridges! - 1]);
+    expect(pass(rifle, rifleTuning.reload + 0.1)).toEqual(['ram', 'cock']);
+    expect(rifle.isLoaded).toBe(true);
   });
 });
 

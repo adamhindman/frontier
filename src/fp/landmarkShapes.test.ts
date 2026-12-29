@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { KINDS, describe as wording, heightOf, kindOf } from './landmarks';
 import { buildModel } from './landmarkShapes';
+import { settled } from './modelBuilder';
 import { Solids } from './solids';
 
 const all = KINDS.flatMap(kind => Object.keys(kindOf(kind).variants).map(variant => ({ kind, variant })));
@@ -22,6 +23,23 @@ describe('landmark models', () => {
 
   it('have no broken geometry', () => {
     expect(modelled.filter(m => [...m.model.geometry.getAttribute('position').array].some(v => !Number.isFinite(v))).map(m => m.name)).toEqual([]);
+  });
+
+  it('leave nothing hanging in the air on a slope: loose pieces settle onto the ground', () => {
+    // The connected pieces of a model, each lowest at so much above the ground there.
+    const { model } = modelled.find(m => m.name === 'toppled_statue.fallen')!;
+    for (const [ex, ez] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) {
+      const ground = (x: number, z: number) => ex * x + ez * z, p = settled(model, ground).geometry.getAttribute('position');
+      const flat = model.geometry.getAttribute('position');
+      expect(model.loose!.reduce((n, l) => n + l.to - l.from, 0)).toBe(p.count); // all of it is loose
+      for (const l of model.loose!) {
+        let was = Infinity, is = Infinity;
+        for (let i = l.from; i < l.to; i++) { was = Math.min(was, flat.getY(i)); is = Math.min(is, p.getY(i) - ground(p.getX(i), p.getZ(i))); }
+        expect(is).toBeLessThan(was + 0.05);
+        expect(is).toBeLessThan(0.1);
+      }
+    }
+    expect(settled(model, () => 0).solid).toEqual(model.solid);
   });
 
   it('have a stair you can climb all the way up the terraces, and down, without falling through', () => {

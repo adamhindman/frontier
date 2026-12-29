@@ -1,4 +1,4 @@
-// Pins the player drops while surveying: a narrow column of light in the pin's
+// Pins the player drops while surveying, or on the map (mapView.ts): a narrow column of light in the pin's
 // colour, unnamed. They're objects in the world, so they shrink with distance,
 // hide behind hills, and fade out before the haze. Clicking one (see pick)
 // lets the player delete it.

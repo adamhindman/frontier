@@ -1,11 +1,12 @@
 import { Color, type BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
+import { FLOOR } from './boneShapes';
 import { headland } from './waterfall';
 import { buildFall } from './waterfallShapes';
 import { randomFrom } from './landmarks';
 import { Solids, turn } from './solids';
 import { createTerrain } from './terrain';
-import { APART, COLUMNS, WONDERS, WONDER_KINDS, Wonders, piecesOf, sway, type ShapeId, type Wonder } from './wonders';
+import { APART, COLUMNS, OPEN_SEA, WONDERS, WONDER_KINDS, Wonders, isLivedIn, piecesOf, sway, type ShapeId, type Wonder } from './wonders';
 import { SHAPE_VARIANTS, footOf, wonderModel } from './wonderShapes';
 
 const SEEDS = ['a1', 'b2', 'expedition-1'], HALF = 2500; // tiles each way
@@ -57,6 +58,14 @@ describe('what they stand on', () => {
       if (p.shape === 'stack') expect(land.sample(p.x, p.y).wet).toBeGreaterThan(0);
       else if (p.shape !== 'falls') expect(land.sample(p.x, p.y).wet).toBeLessThan(0);
     }
+  });
+
+  it('is open sea behind the stacks, as you look from the shore', () => {
+    each('stacks', (w, land) => {
+      const out = (d: number, turned = 0) => land.sample(w.x - Math.sin(w.rot + turned) * d, w.y - Math.cos(w.rot + turned) * d).wet;
+      expect(Math.min(...Array.from({ length: 13 }, (_, i) => out(-6 - i * 2)))).toBeLessThan(0); // the shore's the way they face
+      for (const turned of [-0.5, 0, 0.5]) for (let d = 6; d <= OPEN_SEA.far; d += 6) expect(out(d, turned * OPEN_SEA.wide), `${w.id}, ${d} out`).toBeGreaterThanOrEqual(0);
+    });
   });
 
   it('lands waterfalls in water, from a headland that runs out of the hill behind', () => {
@@ -140,6 +149,16 @@ describe('what they stand on', () => {
     expect(hanging).toEqual([]);
   });
 
+  it('keeps the ground from coming up through the floors of houses in the bones, or falling away from their doors', () => {
+    for (const { all, land } of worlds) for (const w of all) for (const p of piecesOf(land, w)) {
+      if (p.shape !== 'bonehut' && !(p.shape === 'whalechest' && p.variant === 1)) continue;
+      const [mid, half, door] = p.shape === 'bonehut' ? [0, 1.8, 2.9] : [-7, 2.6, -3], base = land.sample(p.x, p.y).height;
+      const up = (right: number, out: number) => { const [x, z] = turn(right, out, p.rot); return land.sample(p.x + x / 6, p.y + z / 6).height - base; };
+      for (const right of [-half, 0, half]) for (const out of [-half, 0, half]) expect(up(right, mid + out), w.id).toBeLessThan(FLOOR);
+      expect(FLOOR - up(0, door), w.id).toBeLessThan(0.65); // as high as you can step
+    }
+  });
+
   it('sways the ground only within its radius', () => {
     const w = worlds[0].all[0], { radius } = WONDERS[w.kind];
     expect(sway(w, w.x, w.y)).toBe(1);
@@ -181,8 +200,24 @@ describe('on foot', () => {
     expect(solids.blocked(3.4, 0, 0)).toBe(true);
   });
 
+  it('has bones somebody lived in, but not everywhere, with a way into each house', () => {
+    const bones = worlds.flatMap(w => w.all).filter(w => w.kind === 'whale' || w.kind === 'mammoths');
+    for (const kind of ['whale', 'mammoths']) expect(new Set(bones.filter(w => w.kind === kind).map(isLivedIn)).size, kind).toBe(2);
+    // Down the middle of the whale's ribs to the door and in, or straight in at the hut's.
+    for (const [shape, variant, from, to] of [['whalechest', 1, 14, -8], ['whalechest', 0, 14, -14], ['bonehut', 0, 6, 1]] as const) {
+      const solids = new Solids();
+      solids.add('it', 0, 0, wonderModel(shape, variant).solid.map(b => ({ rot: 0, ...b })));
+      let x = 0, feet = 0;
+      for (let z: number = from; z >= to; z -= 0.1) {
+        if (shape === 'whalechest' && variant === 1 && z < -4.5) x = Math.min(0.85, x + 0.1); // round the hearth
+        expect(solids.blocked(x, z, feet), `${shape} ${variant} at ${z}`).toBe(false);
+        feet = Math.max(0, solids.floorAt(x, z, feet) ?? 0);
+      }
+    }
+  });
+
   it('stops you at everything else', () => {
-    const lone: ShapeId[] = ['giant', 'butte', 'hoodoo', 'tor', 'stack'];
+    const lone: ShapeId[] = ['giant', 'butte', 'hoodoo', 'tor', 'stack', 'mammoth', 'mammothskull', 'whalejoint'];
     for (const shape of lone) for (let v = 0; v < SHAPE_VARIANTS[shape]; v++) {
       const { solid, hill } = wonderModel(shape, v), solids = new Solids();
       solids.add('it', 0, 0, solid.map(b => ({ rot: 0, ...b })), [], hill && { x: 0, z: 0, ...hill });

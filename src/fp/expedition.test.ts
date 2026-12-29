@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { CRAFT_PACE, Expedition, SECONDS_PER_DAY, wadingPace } from './expedition';
 import { BERRIES_AT } from './foliage';
 import { Footing, harm } from './footing';
-import { insulation, Workshop } from './crafting';
+import { insulation, PATCH_HOURS, PROJECTS, WEARS_OUT, Workshop, type ProjectId } from './crafting';
 import { HARVEST } from './harvest';
 import { Inventory, type Item } from './inventory';
 import { createTerrain } from './terrain';
@@ -79,6 +79,48 @@ describe('Expedition', () => {
     expect(e.campFireOut()).toBe(true); // so clicking it rolls it up
     e.packUp();
     expect(e.camp).toBeNull();
+  });
+
+  it('warms and dries you by a village’s fire as by your own', () => {
+    const e = create(20);
+    e.hearthNear = (x, y, reach) => Math.hypot(x - plains.x, y - plains.y) <= reach;
+    e.stats.warmth = 30;
+    e.stats.wetPenalty = 5;
+    expect(e.isByFire(plains.x + 1, plains.y)).toBe(true);
+    expect(e.isByFire(plains.x + 2, plains.y)).toBe(false);
+    run(e, plains, SECONDS_PER_DAY / 24 / 2);
+    expect(e.stats.warmth).toBeGreaterThanOrEqual(81);
+    expect(e.stats.wetPenalty).toBe(0);
+  });
+
+  it('lights a camp’s fire again once it has burned out, leaving the bed and pack where they are', () => {
+    const e = create();
+    camp(e, plains);
+    run(e, plains, 120, () => !e.action);
+    expect(e.canRelight(plains.x, plains.y)).toBe(false); // still burning
+    const made = e.camp, before = { ...made }, { x, y, turned, layout } = e.fires[0];
+    e.fires[0].burnDays = 0;
+    run(e, plains, 0.1);
+    const ashes = [...e.ashes];
+    expect(e.canRelight(plains.x, plains.y)).toBe(true);
+    expect(e.canRelight(plains.x + 4, plains.y)).toBe(false); // out of camp, though it's still there
+    expect(e.relight(plains.x, plains.y)).toBeNull();
+    expect(e.isInCamp(plains.x, plains.y)).toBe(true); // all the while
+    expect(e.ashes).toHaveLength(0);
+    // Stop, and it's all as it was.
+    e.cancelAction();
+    expect(e.camp).toBe(made);
+    expect(e.fires).toHaveLength(0);
+    expect(e.ashes).toEqual(ashes);
+    // See it through, and it burns in the same place.
+    e.relight(plains.x, plains.y);
+    expect(run(e, plains, 120, () => !e.action)).toEqual([]);
+    expect(e.camp).toBe(made);
+    expect(e.camp).toEqual(before);
+    expect(e.fires).toMatchObject([{ x, y, turned, layout }]);
+    expect(e.isByFire(plains.x, plains.y)).toBe(true);
+    expect(e.campFireOut()).toBe(false);
+    expect(e.canRelight(plains.x, plains.y)).toBe(false);
   });
 
   it('says a camp’s fire is out only once it is', () => {
@@ -310,8 +352,78 @@ describe('Expedition', () => {
     const e = create(10);
     e.stats.canoes = 0;
     e.sweepUnder();
-    expect(e.stats.wetPenalty).toBe(20);
+    expect(e.stats.wetPenalty).toBe(30);
     expect(e.hour).toBeCloseTo(11.5);
+  });
+
+  describe('in the rain', () => {
+    const HOUR = SECONDS_PER_DAY / 24;
+    const out = (hours: number, { hour = 10, day = 0, type = 'rain' as WeatherType, intensity = 3 as 1 | 2 | 3, cover = 0, fire = false, wet = 0 } = {}) => {
+      const e = create(hour);
+      e.stats.daysTraveled += day;
+      e.stats.wetPenalty = wet;
+      e.weatherOverride = { ...event(type), intensity };
+      e.rainCover = () => cover;
+      if (fire) e.fires.push({ ...plains, litDays: 0, burnDays: 1 });
+      run(e, plains, hours * HOUR);
+      return e.stats;
+    };
+
+    it('soaks you even standing still, in an hour and a half of heavy rain, and less the lighter it is', () => {
+      expect(out(1).wetPenalty).toBeCloseTo(20, 0);
+      expect(out(1.5).wetPenalty).toBeCloseTo(30, 0);
+      expect(out(6).wetPenalty).toBe(30);
+      expect(out(6, { intensity: 2 }).wetPenalty).toBe(20);
+      expect(out(6, { intensity: 1 }).wetPenalty).toBe(10);
+      expect(out(1.5, { type: 'thunderstorm' }).wetPenalty).toBeCloseTo(30, 0);
+    });
+
+    it('wets you more slowly under trees, and not at all under a roof, where you dry', () => {
+      expect(out(1, { cover: 0.5 }).wetPenalty).toBeCloseTo(10, 0);
+      expect(out(6, { cover: 1 })).toMatchObject({ wetPenalty: 0 });
+      expect(out(2, { cover: 1, wet: 30 }).wetPenalty).toBeLessThan(25);
+      expect(out(2, { wet: 30 }).wetPenalty).toBe(30);
+      expect(out(4, { cover: 1 }).warmth).toBeGreaterThan(out(4).warmth + 20);
+    });
+
+    it('can’t keep a fire from drying you, though it takes longer', () => {
+      expect(out(1.9, { fire: true, wet: 30, type: 'clear' }).wetPenalty).toBeGreaterThan(0);
+      expect(out(2.1, { fire: true, wet: 30, type: 'clear' }).wetPenalty).toBe(0);
+      expect(out(2.1, { fire: true, wet: 30 }).wetPenalty).toBeGreaterThan(5);
+      expect(out(3.1, { fire: true, wet: 30 })).toMatchObject({ wetPenalty: 0 });
+      expect(out(3.1, { fire: true, wet: 30 }).warmth).toBeGreaterThan(80);
+    });
+
+    it('is a nuisance on a summer’s day, but on a fall night without a fire kills you by morning', () => {
+      expect(out(4, { hour: 11, day: 22, wet: 30 }).health).toBe(100);
+      expect(out(12, { hour: 18, day: 37 }).health).toBe(0);
+      expect(out(12, { hour: 18, day: 37, fire: true }).health).toBe(100);
+    });
+
+    it('can’t kill you before dusk on your first day, even in a storm from the start', () => {
+      expect(out(11, { hour: 9 }).health).toBeGreaterThan(0);
+      expect(out(11, { hour: 9, type: 'thunderstorm' }).health).toBeGreaterThan(0);
+    });
+
+    it('soaks you as you sleep out in it, but not as a guest', () => {
+      const asleep = (guest: boolean) => {
+        const e = create(20);
+        e.weatherOverride = { ...event('rain'), intensity: 3 };
+        expect(e.startRest(plains.x, plains.y, guest)).toBeNull();
+        run(e, plains, 60, () => !e.action);
+        return e.stats.wetPenalty;
+      };
+      expect(asleep(false)).toBeGreaterThan(20);
+      expect(asleep(true)).toBe(0);
+    });
+
+    it('loads a save from when it took two hours’ walking', () => {
+      const old = JSON.parse(JSON.stringify(create().toSave()));
+      Object.assign(old.stats, { wetPenalty: 10, wetHoursExposure: 1.5 });
+      const { stats } = new Expedition(terrain, old);
+      expect(stats.wetPenalty).toBe(10);
+      expect(stats).not.toHaveProperty('wetHoursExposure');
+    });
   });
 
   it('only runs while there is energy', () => {
@@ -413,11 +525,11 @@ describe('Expedition', () => {
     const snow = find((s, b) => (b === 'mountains' || b === 'snow') && s.wet < -3 && s.elev > 0.72 && s.elev < 0.755);
     const WINTER = 52, CLOTHES = ['hat', 'boots', 'trousers', 'coat'] as const;
     // A night in camp by a fire, from 8 PM. Your warmth when you wake, and when that is.
-    const night = (day: number, at: typeof plains, gear: readonly Item[], warmth = 100) => {
+    const night = (day: number, at: typeof plains, gear: readonly Item[], warmth = 100, wear: (id: ProjectId) => number = () => 0) => {
       const e = create(20);
       e.stats.daysTraveled += day;
       e.stats.warmth = warmth;
-      e.insulation = asleep => insulation(i => gear.includes(i), asleep);
+      e.insulation = asleep => insulation(i => gear.includes(i), asleep, 0, wear);
       e.fires.push({ x: at.x + 0.4, y: at.y, litDays: 0, burnDays: 1 });
       e.camp = { x: at.x, y: at.y, heading: 0, packX: at.x, packY: at.y, packFacing: 0, fire: null, made: true };
       expect(e.startRest(at.x, at.y)).toBeNull();
@@ -443,6 +555,14 @@ describe('Expedition', () => {
         expect(woke.hour).toBeCloseTo(6, 0);
         expect(woke.warmth).toBeGreaterThan(50);
       }
+    });
+
+    it('clothes see you through a winter’s night as long as you mend them when they want it, but not worn out', () => {
+      const nearlyDue = (id: ProjectId) => { const p = PROJECTS[id]; return 'patches' in p ? 0.99 / p.patches : 0; };
+      const woke = night(WINTER, plains, CLOTHES, 100, nearlyDue);
+      expect(woke.said).toBe('');
+      expect(woke.hour).toBeCloseTo(6, 0);
+      expect(night(WINTER, plains, CLOTHES, 100, () => 1).said).toMatch(/fire isn’t enough/);
     });
 
     it('snow country in winter wants both, when you come in from a cold day', () => {
@@ -489,6 +609,19 @@ describe('Expedition', () => {
       run(e, plains, 5.1 * WORK_HOUR);
       expect(stopped).toEqual(['hat done']);
       expect([pack.count('hat'), pack.count('pelts'), e.action]).toEqual([1, 8, null]);
+    });
+
+    it('mends what you have, on the same clock, and not before it wants it', () => {
+      const { e, pack, shop, stopped } = start();
+      pack.add('hat');
+      expect(e.startCraft(plains.x, plains.y, 'hat', shop)).toMatch(/doesn’t need mending/);
+      shop.wearFor(WEARS_OUT / 2);
+      expect(e.startCraft(plains.x, plains.y, 'hat', shop)).toBeNull();
+      expect(e.action?.label).toBe('Mending your fur hat');
+      run(e, plains, (PATCH_HOURS + 0.1) * WORK_HOUR);
+      expect(stopped).toEqual(['hat done']);
+      expect([pack.count('hat'), pack.count('pelts'), e.action]).toEqual([1, 9, null]);
+      expect(shop.wear('hat')).toBeCloseTo(0);
     });
 
     it('stops when the pelts run out', () => {

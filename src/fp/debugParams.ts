@@ -5,11 +5,13 @@
 import { ARTIFACTS, type ArtifactId } from './artifacts';
 import { BIRDS } from './birds';
 import { City } from './city';
+import { CONSTELLATIONS } from './constellations';
 import { PROJECT_IDS } from './crafting';
 import { HERDS } from './herds';
 import { ITEMS, type Item } from './inventory';
 import { NATIONS, NATION_IDS } from './peoples';
 import { RUIN_KINDS } from './ruinKinds';
+import { PALETTE_IDS } from './twilight';
 
 export type Option = readonly [value: string, label: string];
 export interface Param {
@@ -62,7 +64,7 @@ export const PLACES: readonly Place[] = [
   { value: 'herd', label: 'A herd or animal', group: 'Nature', more: { label: 'Kind', options: plain(Object.keys(HERDS)), blank: 'Any' }, away: '120, or 40 for rabbits' },
   { value: 'birds', label: 'A flock of birds', group: 'Nature', more: { label: 'Kind', options: plain(Object.keys(BIRDS)), blank: 'Duck' }, away: '70' },
   { value: 'berries', label: 'Berry bushes', group: 'Nature', away: '8', hint: 'In fruit from day 20 to about day 40.' },
-  { value: 'water', label: 'A bank to fish from', group: 'Nature' },
+  { value: 'water', label: 'A bank to fish from', group: 'Nature', hint: 'With a canoe, afloat just off it.' },
   { value: 'meadow', label: 'A flower meadow', group: 'Rare sights', away: '60', hint: 'In flower till the leaves turn, about day 30.' },
   { value: 'giants', label: 'A grove of giant trees', group: 'Rare sights', away: '170' },
   { value: 'mesas', label: 'Mesas', group: 'Rare sights', away: '260' },
@@ -72,6 +74,10 @@ export const PLACES: readonly Place[] = [
   { value: 'columns', label: 'Basalt columns', group: 'Rare sights', away: '40' },
   { value: 'stacks', label: 'Sea stacks', group: 'Rare sights', hint: 'From the shore: you can’t choose how far off.' },
   { value: 'falls', label: 'A waterfall', group: 'Rare sights', away: '62', hint: 'Frozen while snow lies.' },
+  { value: 'whale', label: 'A whale’s bones, with no house', group: 'Rare sights', away: '45' },
+  { value: 'whalehouse', label: 'A whale’s bones with a house in them', group: 'Rare sights', away: '45' },
+  { value: 'mammoths', label: 'A mammoths’ graveyard, with no hut', group: 'Rare sights', away: '50' },
+  { value: 'bonehut', label: 'A mammoths’ graveyard with a hut', group: 'Rare sights', away: '50' },
 ];
 
 const count = (key: Item, label: string = ITEMS[key].name): Param => ({ key, label, kind: 'number', range: [1, 999], blank: '0' });
@@ -102,6 +108,8 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     { key: 'leaves', label: 'Leaves', kind: 'choice', options: plain(['green', 'turned', 'bare']), blank: 'By the season' },
     { key: 'frost', label: 'Frost', kind: 'number', range: [0, 1], hint: '0 to 1. It goes as the morning warms.' },
     { key: 'mist', label: 'Mist', kind: 'number', range: [0, 1], hint: '0 to 1. It goes as the morning warms.' },
+    { key: 'twilight', label: 'Sunrises and sunsets', kind: 'choice', options: plain(PALETTE_IDS), blank: 'Natural', hint: 'Try hour 19.8 facing 246, or 5.2 facing 114.' },
+    { key: 'stars', label: 'Facing the constellation', kind: 'choice', options: plain(CONSTELLATIONS.map(c => c.id)), blank: 'None', hint: 'On the night it’s highest. Hold still to see it joined up.' },
     { key: 'rainbow', label: 'Rainbow', kind: 'choice', options: [['1', 'Single'], ['2', 'Double']], blank: 'Natural', hint: 'Needs a low sun: try hour 18, clear, facing 90.' },
   ] },
   { title: 'Artifacts', params: [
@@ -113,6 +121,7 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
   { title: 'You', params: [
     { key: 'injury', label: 'Injury', kind: 'choice', options: plain(['ankle', 'wrist']), blank: 'None' },
     { key: 'hungry', label: 'Hours since you were full', kind: 'number', range: [0, 200], hint: 'Hungry from 8, starving from 24.' },
+    { key: 'wet', label: 'How wet you are', kind: 'number', range: [0, 100], hint: '30 is soaked by rain or a swim, 100 by icy water.' },
     { key: 'rifle', label: 'Rifle in hand', kind: 'flag' },
     { key: 'canoe', label: 'Carrying a canoe', kind: 'flag' },
   ] },
@@ -120,6 +129,7 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     ...(['pelts', 'goods', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'berries', 'trap'] as const).map(item => count(item)),
     { key: 'fishing', label: ITEMS.fishing.name, kind: 'flag' },
     ...PROJECT_IDS.map((key): Param => ({ key, label: ITEMS[key].name, kind: 'flag' })),
+    { key: 'worn', label: 'How worn those clothes are', kind: 'number', range: [0, 1], blank: '0', hint: '0 to 1, which is worn out.' },
   ] },
   { title: 'Animals and hunting', params: [
     { key: 'bold', label: 'Wolves’ boldness', kind: 'number', range: [0, 4], hint: '0 to 1, or 4 to have the nearest pack hunt you at once.' },

@@ -118,7 +118,11 @@ export class WeatherFx {
   private snow = new Precipitation({
     count: 20000, velocity: DRIFTING.clone(), flakeSize: 0.045, sway: 0.35, colour: '#ffffff', opacity: 0.9,
   });
-  sheltered = false; // under a roof: none falls round you
+  sheltered = false; // in the Commodore's tent: none falls round you
+  roofed = 0;        // how much of you is under some other roof, which keeps it off as well
+  wooded = 0;        // and how much of the rain trees keep off you, which thins it
+  private under = 0; // those two, eased, so it doesn't stop and start all at once
+  private among = 0;
   private amounts = { rain: 0, snow: 0, drive: 0 };
   private lastCamera: THREE.Vector3 | null = null;
   private nextStrike = 6;
@@ -148,8 +152,10 @@ export class WeatherFx {
 
     const moved = this.lastCamera ? camera.clone().sub(this.lastCamera) : new THREE.Vector3();
     this.lastCamera = camera.clone();
-    this.rain.update(dt, time, camera, moved, this.amounts.rain, light);
-    this.snow.update(dt, time, camera, moved, this.amounts.snow, light);
+    this.under += (THREE.MathUtils.smoothstep(this.roofed, 0.3, 0.9) - this.under) * (1 - Math.exp(-dt * 6));
+    this.among += (this.wooded - this.among) * (1 - Math.exp(-dt * 3));
+    this.rain.update(dt, time, camera, moved, this.amounts.rain * (1 - this.under) * (1 - this.among), light);
+    this.snow.update(dt, time, camera, moved, this.amounts.snow * (1 - this.under), light);
     if (this.sheltered) this.rain.object.visible = this.snow.object.visible = false;
   }
 }

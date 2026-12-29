@@ -184,7 +184,7 @@ export const distance = (a: { x: number; y: number }, b: { x: number; y: number 
 
 // Trees are 6 to 11 m: anything lower than this, standing in a wood, is hidden
 // by them from anyone further off than they can see through it.
-const CANOPY = 15;
+export const CANOPY = 15;
 export const FOREST_SIGHT = 20; // tiles
 export const clearsTrees = (l: Look) => heightOf(l) > CANOPY;
 export const inTrees = (terrain: Terrain, l: Look & { x: number; y: number }) =>

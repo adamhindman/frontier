@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { afterSteak, FISH_HOURS, STEAK_HOURS } from '../hunger';
 import { Expedition, SECONDS_PER_DAY } from './expedition';
-import { biteRate, Cast, FISH_PACE, FLIGHT, holdsFish, landingSpot, RISE, UNDER, type CastEvent } from './fishing';
+import { adrift, biteRate, Cast, FISH_PACE, FLIGHT, holdsFish, landingSpot, LINE_LONG, RISE, UNDER, type CastEvent } from './fishing';
 import { Inventory } from './inventory';
 import { rackState, SMOKE_DAYS, type Rack } from './smoking';
 import { createTerrain, METRES_PER_TILE } from './terrain';
@@ -78,6 +78,36 @@ it('fish are in fresh water of some depth, never the sea or white water', () => 
   expect(holds({}, 0.1)).toBe(false);
 });
 
+describe('a cork cast from a canoe', () => {
+  const you = { x: 100, z: 50 }, still = { x: 0, y: 0 }, off = (p: { x: number; z: number }) => Math.hypot(p.x - you.x, p.z - you.z);
+
+  it('stays put in still water, and goes with a current', () => {
+    for (const heading of [0, 0.7, 2.5, -1.9]) {
+      const at = adrift({ x: 108, z: 44 }, still, 0.1, you, heading);
+      expect(at.x).toBeCloseTo(108);
+      expect(at.z).toBeCloseTo(44);
+    }
+    const at = adrift({ x: 108, z: 44 }, { x: 0.5, y: -1 }, 0.1, you, 0.7);
+    expect(at.x).toBeCloseTo(108.05);
+    expect(at.z).toBeCloseTo(43.9);
+  });
+
+  it('comes along once the line’s taut', () => {
+    const at = adrift({ x: 130, z: 50 }, still, 0.1, you, 0);
+    expect(off(at)).toBeCloseTo(LINE_LONG);
+    expect(at.z).toBeCloseTo(50);
+  });
+
+  it('is pushed aside by the hull, on the side it’s on', () => {
+    // Heading north, so the bow's towards -z.
+    expect(adrift({ x: 100.1, z: 48 }, still, 0.1, you, 0)).toEqual({ x: 100.6, z: 48 });
+    expect(adrift({ x: 99.9, z: 48 }, still, 0.1, you, 0)).toEqual({ x: 99.4, z: 48 });
+    expect(adrift({ x: 100.1, z: 44 }, still, 0.1, you, 0).x).toBeCloseTo(100.1); // well ahead of it
+    // And west.
+    expect(adrift({ x: 98, z: 50.1 }, still, 0.1, you, Math.PI / 2).z).toBeCloseTo(50.6);
+  });
+});
+
 describe('a fish you land', () => {
   const you = { x: 100, z: 50 };
 
@@ -129,6 +159,23 @@ describe('on an expedition', () => {
     expect((e.stats.daysTraveled - began) * SECONDS_PER_DAY).toBeCloseTo(10 * FISH_PACE, 0);
     e.update(DT, dry.x + 1, dry.y, 1);
     expect(e.isFishing).toBe(false);
+  });
+
+  it('you can fish from a canoe on the water, however deep, and go on as you drift, but not while carrying it', () => {
+    const e = create(), lake = (() => {
+      for (let r = 0; r < 3000; r += 5) for (let a = 0; a < 6.28; a += 0.2) {
+        const x = Math.cos(a) * r, y = Math.sin(a) * r, s = terrain.sample(x, y);
+        if (s.wet > 0 && s.waterLevel - s.height > 1) return { x, y };
+      }
+      throw new Error('no deep water');
+    })();
+    expect(e.startFishing(lake.x, lake.y)).toMatch(/too deep/);
+    e.stats.canoes = 1;
+    expect(e.startFishing(dry.x, dry.y)).toMatch(/both hands/);
+    expect(e.startFishing(lake.x, lake.y)).toBeNull();
+    e.carried(1, 0);
+    e.update(DT, lake.x + 1, lake.y, 0);
+    expect(e.isFishing).toBe(true);
   });
 
   it('a fish is worth half a steak', () => {

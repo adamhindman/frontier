@@ -201,10 +201,10 @@ interface Boughs {
   rise: number;                // how far each climbs, for each metre out
   r: number;                   // radius at the trunk
   twigs: number;               // to each bough
-  hang: number;                // how far twigs climb, or hang if below 0, for each metre along
+  climb: number;               // how far twigs climb, for each metre along
   hex: string;
 }
-function boughs({ from, top, count, long, rise, r, twigs, hang, hex }: Boughs, seed: number): THREE.BufferGeometry[] {
+function boughs({ from, top, count, long, rise, r, twigs, climb, hex }: Boughs, seed: number): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   let n = 0;
   const luck = () => wobble(++n, seed, 3, 7);
@@ -215,15 +215,15 @@ function boughs({ from, top, count, long, rise, r, twigs, hang, hex }: Boughs, s
     out.push(stick(root, end, r * (1 - 0.35 * up), r * 0.3, hex));
     for (let k = 0; k < twigs; k++) {
       const start = root.clone().lerp(end, 0.35 + 0.65 * (k + 1) / twigs), side = a + (k % 2 ? 1 : -1) * (0.35 + luck() * 0.6), far = reach * (0.35 + luck() * 0.25);
-      const tip = start.clone().add(new THREE.Vector3(Math.cos(side) * far * (hang < 0 ? 0.35 : 0.8), far * hang * (0.7 + luck() * 0.6), Math.sin(side) * far * (hang < 0 ? 0.35 : 0.8)));
+      const tip = start.clone().add(new THREE.Vector3(Math.cos(side) * far * 0.8, far * climb * (0.7 + luck() * 0.6), Math.sin(side) * far * 0.8));
       out.push(stick(start, tip, r * 0.4, 0, hex));
     }
   }
   return out;
 }
-const OAK: Boughs = { from: 2.7, top: 5.6, count: 7, long: 2.4, rise: 0.55, r: 0.17, twigs: 3, hang: 0.6, hex: '#54432f' };
-const BIRCH: Boughs = { from: 2.8, top: 7.4, count: 8, long: 1.25, rise: 1.1, r: 0.06, twigs: 2, hang: 0.7, hex: '#8d8378' };
-const WILLOW: Boughs = { from: 2.2, top: 4, count: 7, long: 1.9, rise: 0.75, r: 0.15, twigs: 4, hang: -1.5, hex: '#5a5040' };
+const OAK: Boughs = { from: 2.7, top: 5.6, count: 7, long: 2.4, rise: 0.55, r: 0.17, twigs: 3, climb: 0.6, hex: '#54432f' };
+const BIRCH: Boughs = { from: 2.8, top: 7.4, count: 8, long: 1.25, rise: 1.1, r: 0.06, twigs: 2, climb: 0.7, hex: '#8d8378' };
+const WILLOW: Boughs = { from: 2.2, top: 4, count: 7, long: 1.9, rise: 0.75, r: 0.15, twigs: 3, climb: 0.5, hex: '#5a5040' };
 // Fewer, stouter branches for far off, so that a wood still has some body.
 const afar = (b: Boughs): Boughs => ({ ...b, count: 4, r: b.r * 1.5, twigs: 1 });
 const BARE: Partial<Record<SpeciesId, THREE.BufferGeometry>> = {
@@ -245,7 +245,7 @@ export function drawTree(b: Builder, species: SpeciesId, size: number) {
   if (bare) b.during(SEASON.bare, () => b.addColored(sized(bare)));
 }
 
-/** Adjustable in the tuning panel; trees must be rebuilt after a change. */
+/** How the woods grow. */
 export const treeTuning = {
   standSize: 200,     // tiles across a typical stand
   standStrength: 0.6, // how much the stand outweighs the ground; low gives neat bands by height and wetness
@@ -369,6 +369,8 @@ const CROWN: Record<SpeciesId, { from: number; r0: number; to: number; r1: numbe
   oak: { from: 4.6, r0: 2.9, to: 5.4, r1: 2.6 }, birch: { from: 4.8, r0: 1.4, to: 7.3, r1: 1.3 }, willow: { from: 3, r0: 2.7, to: 4.4, r1: 2.4 },
 };
 const LEAFY = 0.85, BOUGHS = 0.3; // how much of the sun a crown keeps off, in leaf and bare
+export const SHEDS = 0.5, BARE_SHEDS = 0.15; // and at most of the rain, and what share of that once it's bare
+const UNDER = 8;                  // metres round you that trees help with that
 
 export class Trees {
   readonly group = new THREE.Group();
@@ -486,6 +488,24 @@ export class Trees {
       }
     }
     return found;
+  }
+
+  // How much of the rain the trees keep off you at (x, y), from 0 to SHEDS: as
+  // much as they can under a crown, and otherwise by how thickly they stand
+  // about you. Bare ones keep off next to none.
+  rainCover(x: number, y: number): number {
+    const m = this.scale.x, reach = UNDER / m, cell = (v: number) => Math.floor(v / CELL);
+    let crowns = 0, over = 0;
+    for (let cy = cell(y - reach); cy <= cell(y + reach); cy++) for (let cx = cell(x - reach); cx <= cell(x + reach); cx++) {
+      for (const t of this.cells.get(`${cx},${cy}`)?.trunks ?? []) {
+        const away = Math.hypot(t.x - x, t.y - y) * m;
+        if (away > UNDER) continue;
+        const r = CROWN[t.species].r0 * t.size, leaf = this.bare && BARE[t.species] ? BARE_SHEDS : 1;
+        crowns += r * r * leaf;
+        if (away < r) over = Math.max(over, leaf);
+      }
+    }
+    return SHEDS * Math.min(1, Math.max(over, crowns / (UNDER * UNDER) / SHEDS));
   }
 
   // How many trees stand within `radius` tiles of (x, y). Only trees already

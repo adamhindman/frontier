@@ -42,8 +42,8 @@ export const ITEMS = {
   hunters_veil: { name: 'Hunter’s Veil', note: 'Animals must be twice as near to see you, as long as you move slowly.' },
 } as const;
 export type Item = keyof typeof ITEMS;
-// Clothes: you wear one of each you have, and carry any others.
-const isWorn = (item: Item) => 'worn' in ITEMS[item];
+// Clothes: you wear what you have, and never have more than one of each.
+export const isWorn = (item: Item) => 'worn' in ITEMS[item];
 
 type Counts = Partial<Record<Item, number>>;
 type Dates = Partial<Record<Perishable, number[]>>; // the day you got each piece, oldest first
@@ -110,16 +110,14 @@ export class Inventory {
     return lost;
   }
 
-  // The clothes you have on: one of each kind you have, in the order of ITEMS.
+  // The clothes you have on, in the order of ITEMS.
   get worn(): { item: Item; name: string }[] {
     return (Object.keys(ITEMS) as Item[]).filter(i => isWorn(i) && this.has(i)).map(item => ({ item, name: ITEMS[item].name }));
   }
 
-  // What you carry, in the order of ITEMS: everything you have some of, less what you're wearing.
+  // What you carry, in the order of ITEMS: everything you have some of, but for what you're wearing.
   get contents(): { item: Item; name: string; count: number }[] {
-    return (Object.keys(ITEMS) as Item[])
-      .map(item => ({ item, name: ITEMS[item].name, count: this.count(item) - (isWorn(item) && this.has(item) ? 1 : 0) }))
-      .filter(({ count }) => count > 0);
+    return (Object.keys(ITEMS) as Item[]).filter(i => !isWorn(i) && this.has(i)).map(item => ({ item, name: ITEMS[item].name, count: this.count(item) }));
   }
 
   toSave(): InventorySave { return { ...this.counts, got: structuredClone(this.got), pieces: true }; }

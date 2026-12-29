@@ -77,6 +77,7 @@ const COAT = 1, POINTS = 2, SHINS = 3;
 export interface Rig {
   joints: Point[]; reach: Point; bend: number; graze: number; tip: number; grazes: boolean; shoulder: number; leg: number; width: number;
   bounds: boolean; hops: boolean; heart: { at: Point; r: number }; lungs: { at: Point; r: number };
+  eyes: Point[]; // where each is, standing square, for eyeshine.ts
 }
 
 function hoofed(b: Builder, h: Hoofed): Rig {
@@ -160,10 +161,12 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   b.part = PART.head;
   joints[PART.head] = nape;
   muzzled(b, skull, down, h.head, h.headRadius, h.muzzle ?? 0.8, h.coat);
+  const eyes: Point[] = [];
   for (const side of [-1, 1]) {
     const eye = add(skull, down, h.head * 0.3);
     b.paint = 0;
     const ex = eye[0] + side * h.headRadius * 0.85, ey = eye[1] + h.headRadius * 0.25;
+    eyes.push([ex, ey, eye[2]]);
     if (h.eye) b.blob(ex, ey, eye[2], h.eye, h.eye, HOOF);
     else b.box(ex, ey, eye[2], 0.03, 0.03, 0.03, HOOF, false);
     b.paint = COAT;
@@ -198,7 +201,7 @@ function hoofed(b: Builder, h: Hoofed): Rig {
   // the head far from how it's carried.
   // (Something small crops nearer the ground.)
   const pivot = joints[PART.neck], MOST = h.neckRise + 1.2, sward = Math.min(0.22, h.shoulder * 0.25);
-  const rig = { joints, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre, width: W, bounds: !!h.bounds || !!h.hops, hops: !!h.hops,
+  const rig = { joints, eyes, reach, bend: h.neck * 0.95, graze: 0.3, tip: -0.25, grazes: false, shoulder: h.shoulder, leg: centre, width: W, bounds: !!h.bounds || !!h.hops, hops: !!h.hops,
     heart: { at: [0, centre - D * 0.17, fore - D * 0.06] as Point, r: D * 0.19 }, lungs: { at: [0, centre + D * 0.06, fore - D * 0.22] as Point, r: D * 0.36 } };
   let best = Infinity;
   for (let tipped = 0.4; tipped >= -1.2; tipped -= 0.05) {
@@ -508,7 +511,7 @@ export function buildHoofed(kind: string): Model & { rig: Rig } {
   const big = (p: Point): Point => [p[0] * scale, p[1] * scale, p[2] * scale];
   model.geometry.scale(scale, scale, scale);
   return { ...model, rig: {
-    ...rig, joints: rig.joints.map(big), bend: rig.bend * scale, shoulder: rig.shoulder * scale, leg: rig.leg * scale, width: rig.width * scale,
+    ...rig, joints: rig.joints.map(big), eyes: rig.eyes.map(big), bend: rig.bend * scale, shoulder: rig.shoulder * scale, leg: rig.leg * scale, width: rig.width * scale,
     heart: { at: big(rig.heart.at), r: rig.heart.r * scale }, lungs: { at: big(rig.lungs.at), r: rig.lungs.r * scale },
   } };
 }

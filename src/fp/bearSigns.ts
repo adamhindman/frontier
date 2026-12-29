@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { createModelMaterial } from './environment';
-import { CELL, herdIn, type HerdTerrain } from './herds';
+import { CELL, herdIn, type HerdTerrain, type Raider } from './herds';
 import { randomFrom } from './landmarks';
 import { Builder } from './modelBuilder';
 
@@ -31,19 +31,30 @@ function print(b: Builder, x: number, z: number, heading: number, at: At) {
   }
 }
 
-// The tracks of a bear that came to a smoking rack or a trap at (x, z) metres: in from
-// one side, once round it and off again. Its middle at the origin.
-export function raidTracks(x: number, z: number, surface: (x: number, z: number) => number): THREE.BufferGeometry {
-  const b = new Builder(`raid:${Math.round(x)},${Math.round(z)}`), base = surface(x, z), from = b.random(0, Math.PI * 2);
+// And a wolf's: smaller and narrower, with four toes.
+function pawPrint(b: Builder, x: number, z: number, heading: number, at: At) {
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  const spot = (along: number, across: number, r: number, hex: string) => b.blob(...at(x + fx * along + fz * across, z + fz * along - fx * across, 0.02), r, 0.012, hex);
+  spot(0, 0, 0.042, '#1f1610');
+  for (const [along, across] of [[0.045, -0.045], [0.08, -0.018], [0.08, 0.018], [0.045, 0.045]]) spot(along, across, 0.02, '#1c140e');
+}
+
+// The tracks of a bear, or a few wolves, that came to a smoking rack or a trap at (x, z) metres:
+// in from one side, once round it and off again. Its middle at the origin.
+export function raidTracks(x: number, z: number, surface: (x: number, z: number) => number, by: Raider = 'bear'): THREE.BufferGeometry {
+  const b = new Builder(`raid:${Math.round(x)},${Math.round(z)}`), base = surface(x, z), first = b.random(0, Math.PI * 2);
   const at: At = (px, pz, lift) => [px - x, surface(px, pz) - base + lift, pz - z];
-  const ROUND = 2.1, OUT = 11, path: [number, number][] = []; // metres
-  for (let d = OUT; d > ROUND; d -= STRIDE) path.push([x + Math.cos(from) * d, z + Math.sin(from) * d]);
-  const turns = Math.PI * 2.3, steps = Math.round(turns * ROUND / STRIDE);
-  for (let i = 0; i <= steps; i++) { const t = from + turns * i / steps; path.push([x + Math.cos(t) * ROUND, z + Math.sin(t) * ROUND]); }
-  for (let d = ROUND + STRIDE; d < OUT; d += STRIDE) path.push([x + Math.cos(from + turns) * d, z + Math.sin(from + turns) * d]);
-  for (let i = 0; i + 1 < path.length; i++) {
-    const [px, pz] = path[i], heading = Math.atan2(path[i + 1][0] - px, path[i + 1][1] - pz), side = i % 2 ? 0.22 : -0.22;
-    print(b, px + Math.cos(heading) * side, pz - Math.sin(heading) * side, heading, at);
+  const OUT = 11, wolves = by === 'wolves', stride = wolves ? 0.7 : STRIDE, apart = wolves ? 0.09 : 0.22; // metres
+  for (let n = 0; n < (wolves ? 3 : 1); n++) {
+    const path: [number, number][] = [], from = first + n * 0.35, round = 2.1 + n * 0.45;
+    for (let d = OUT; d > round; d -= stride) path.push([x + Math.cos(from) * d, z + Math.sin(from) * d]);
+    const turns = Math.PI * 2.3, steps = Math.round(turns * round / stride);
+    for (let i = 0; i <= steps; i++) { const t = from + turns * i / steps; path.push([x + Math.cos(t) * round, z + Math.sin(t) * round]); }
+    for (let d = round + stride; d < OUT; d += stride) path.push([x + Math.cos(from + turns) * d, z + Math.sin(from + turns) * d]);
+    for (let i = 0; i + 1 < path.length; i++) {
+      const [px, pz] = path[i], heading = Math.atan2(path[i + 1][0] - px, path[i + 1][1] - pz), side = i % 2 ? apart : -apart;
+      (wolves ? pawPrint : print)(b, px + Math.cos(heading) * side, pz - Math.sin(heading) * side, heading, at);
+    }
   }
   return b.build().geometry;
 }

@@ -3,10 +3,12 @@
 // times as a fish mouths the hook, then goes under, and only a click while it's
 // under lands the fish. main.ts runs it, expedition.ts keeps the clock (which
 // goes FISH_PACE times faster meanwhile), fishingLine.ts draws it, and
-// landedFish.ts the fish on the bank. Pure rules.
+// landedFish.ts the fish on the bank. From a canoe, or with only water round you,
+// heldFish.ts has you hold it up instead, before it goes in your pack. Pure rules.
 
 import type { WeatherType } from '../weather';
 import { paceOf, WHITE_WATER } from './current';
+import { BOW, STERN } from './paddling';
 import type { TerrainSample } from './terrain';
 
 export const FISH_PACE = 4;     // as when you sit making something
@@ -17,6 +19,7 @@ const SEA = 0.33;               // elev below which water is the sea's
 // How it's done, which you're told on buying your first line.
 export const HOW_TO_FISH = [
   'By a lake or a slow river, click the water near you to cast. When the cork goes right under, click again to land the fish on the bank, and then click the fish to pick it up. A click before anything bites pulls the line in, as walking off does.',
+  'You can fish from a canoe too, whenever you’re not paddling. Paddling pulls the line in.',
   'They bite best at dawn and dusk, and where you see them rising. A raw fish won’t keep more than a day.',
 ];
 
@@ -28,6 +31,21 @@ export function holdsFish(waters: Waters, x: number, y: number, metresPerTile: n
   const s = waters.sample(x, y);
   if (s.wet <= 0 || s.elev < SEA || (s.waterLevel - s.height) * verticalScale < DEEP_ENOUGH) return false;
   return paceOf(waters.flow(x, y).fall, metresPerTile, verticalScale) <= WHITE_WATER;
+}
+
+// Where a cork cast from a canoe drifts to: along with the current, m/s, but no
+// further from you than the line lets it, nor through the hull, which points
+// along heading (as the player's yaw). All in metres.
+export const LINE_LONG = 21;
+const BESIDE = 0.6; // from the hull's middle line
+export function adrift(cork: { x: number; z: number }, current: { x: number; y: number }, dt: number, you: { x: number; z: number }, heading: number): { x: number; z: number } {
+  let dx = cork.x + current.x * dt - you.x, dz = cork.z + current.y * dt - you.z;
+  const taut = Math.min(1, LINE_LONG / (Math.hypot(dx, dz) || 1));
+  dx *= taut; dz *= taut;
+  const s = Math.sin(heading), c = Math.cos(heading), along = -dx * s - dz * c;
+  let across = dx * c - dz * s;
+  if (along > STERN - 0.2 && along < BOW + 0.2 && Math.abs(across) < BESIDE) across = across < 0 ? -BESIDE : BESIDE;
+  return { x: you.x - along * s + across * c, z: you.z - along * c - across * s };
 }
 
 // Where you see fish rise, they bite sooner for a while.

@@ -107,8 +107,9 @@ export function campfireBurnHours(daysTraveled: number): number {
   return Math.max(CAMPFIRE_MIN_BURN_HOURS, hoursUntilNextDawn(daysTraveled) + CAMPFIRE_DAWN_BURN_BUFFER_HOURS);
 }
 
-// Null means a fire is impossible here: the biome has nothing to burn.
-export function campfireBuildDays(biome: Biome, weather: WeatherEvent): number | null {
+// Null means a fire is impossible here: the biome has nothing to burn. cover is
+// how much of the rain or snow is kept off it, from 0 to 1.
+export function campfireBuildDays(biome: Biome, weather: WeatherEvent, cover = 0): number | null {
   const timber = BIOMES[biome].baseResources.timber;
   if (timber < CAMPFIRE_MIN_TIMBER) return null;
   const plenty = Math.min(1, (timber - CAMPFIRE_MIN_TIMBER) / (CAMPFIRE_IDEAL_TIMBER - CAMPFIRE_MIN_TIMBER));
@@ -119,7 +120,7 @@ export function campfireBuildDays(biome: Biome, weather: WeatherEvent): number |
     weather.type === 'blizzard' ? CAMPFIRE_BLIZZARD_MULT :
     weather.type === 'snow' ? CAMPFIRE_SNOW_MULT_BY_INTENSITY[i] :
     weather.type === 'rain' || weather.type === 'thunderstorm' ? CAMPFIRE_RAIN_MULT_BY_INTENSITY[i] : 1;
-  return CAMPFIRE_BASE_DAYS * timberMult * weatherMult;
+  return CAMPFIRE_BASE_DAYS * timberMult * (1 + (weatherMult - 1) * (1 - cover));
 }
 
 // ── Display ───────────────────────────────────────────────────────────────────

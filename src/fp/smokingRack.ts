@@ -113,7 +113,7 @@ export class Racks {
         smoke.position.set(x, y + 0.2, z);
         let tracks: THREE.Mesh | null = null, solid: string | null = null;
         if (tracked) {
-          tracks = new THREE.Mesh(raidTracks(x, z, height), this.material);
+          tracks = new THREE.Mesh(raidTracks(x, z, height, rack.raider), this.material);
           tracks.position.set(x, y, z);
           this.group.add(tracks);
         }

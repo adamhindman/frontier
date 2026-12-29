@@ -101,7 +101,7 @@ export function southGate(b: CityBuilder) {
   });
 }
 // One leaf of a gate, bronze, hinged on its right.
-export function leafDoor(b: CityBuilder) {
+function leafDoor(b: CityBuilder) {
   b.box(-2.4, 0, 0, 4.7, 7.8, 0.22, VERDIGRIS_DARK, false);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) b.box(-1.25 - c * 2.3, 0.5 + r * 1.85, 0, 1.8, 1.4, 0.3, VERDIGRIS, false);
   for (let r = 0; r < 5; r++) b.box(-2.4, 0.15 + r * 1.85, 0, 4.7, 0.16, 0.36, BRONZE, false);

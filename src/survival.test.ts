@@ -69,6 +69,13 @@ describe('rest and campfire timing', () => {
     expect(campfireBuildDays('desert', weather('clear'))).toBeNull();
   });
 
+  it('builds them faster in rain with something overhead, as fast as in dry weather under a roof', () => {
+    const minutes = (type: WeatherType, cover?: number) => campfireBuildDays('mountains', weather(type, 3), cover)! * 24 * 60;
+    expect(minutes('rain', 0.5)).toBeCloseTo(60);
+    expect(minutes('rain', 1)).toBeCloseTo(24);
+    expect(minutes('clear', 0.5)).toBeCloseTo(24);
+  });
+
   it('burns until after dawn, or at least 4 hours', () => {
     expect(campfireBurnHours(22 / 24)).toBeCloseTo(10);
     expect(campfireBurnHours(5 / 24)).toBeCloseTo(4);

@@ -1,22 +1,24 @@
-// Natural stops for the directions: a lone peak, the highest for miles, or a
-// large lake. Found in the land rather than placed, so they're only offered
-// where the land has them, and only when there's nothing nearby to mistake
-// them for. A peak the directions use is crowned with a `summit` landmark,
-// which route.ts places. No Three.js or DOM.
+// Natural stops for the directions: a lone peak, the highest for miles, a large
+// lake, or one of the rare sights of wonders.ts. Found in the land rather than
+// placed, so they're only offered where the land has them, and only when there's
+// nothing nearby to mistake them for. A peak the directions use is crowned with a
+// `summit` landmark, which route.ts places. No Three.js or DOM.
 
-import type { Terrain } from './terrain';
-import { heightOf, kindOf, randomFrom } from './landmarks';
+import { METRES_PER_TILE, type Terrain } from './terrain';
+import { CANOPY, heightOf, kindOf, randomFrom } from './landmarks';
+import { COLUMNS, FALLS, OPEN_SEA, WONDERS, type Wonder } from './wonders';
 
 export interface NaturalStop {
-  id: string;
-  natural: 'peak' | 'lake' | 'bridge'; // a bridge, from roadStops.ts, is there already just the same
-  x: number; y: number;  // tiles: the summit, or the middle of the lake or bridge
+  id: string;            // a rare sight's is the wonder's own, so that it's one find however you come by it
+  natural: 'peak' | 'lake' | 'bridge' | 'wonder'; // a bridge, from roadStops.ts, is there already just the same
+  x: number; y: number;  // tiles: the summit, the middle of the lake or bridge, or where you'd stand to look at a wonder
+  wonder?: Wonder;       // which rare sight it is
   crossing?: string;     // a bridge's crossing, as roadWater.ts has it
   marker?: string;       // a peak's: the variant of `summit` landmark the Ancients raised on it
   words: string;         // how the directions describe it
   look?: string;         // a peak's look, without whatever the Ancients raised on it
   height: number;        // metres above the ground or water there, for sight lines
-  reach: number;         // tiles from x, y within which you're at it: on the summit, or on the lake's shore
+  reach: number;         // tiles from x, y within which you're at it: on the summit, or on the shore of the lake or by the sea stacks
 }
 
 export const isNatural = (stop: object): stop is NaturalStop => 'natural' in stop;
@@ -29,6 +31,27 @@ const LAKE_AREA = 300;       // tiles² of water, at least
 export const LAKE_CELL = 2;  // tiles: the grid lakes are measured on
 const LAKE_MOST = 4000;      // cells to measure before giving up: a lake that big is the sea
 const LAKE_ALONE = 200;      // tiles: no other sizeable lake this close
+
+const ABOUT_WONDER = 5;      // tiles beyond the ground a rare sight takes up within which you've come to it
+const CLIMBABLE = 0.7;       // the steepest way up to a cliff's foot: 35°, short of where you'd lose your footing (footing.ts)
+const WAY_UP = 10;           // tiles before it that must be no steeper
+
+// A rare sight as a stop, or null if it wouldn't do: lower than the trees it stands in, or with no way up to its foot.
+export function wonderStop(terrain: Terrain, w: Wonder): NaturalStop | null {
+  const { words, radius, height } = WONDERS[w.kind];
+  const out = (tiles: number) => ({ x: w.x + Math.sin(w.rot) * tiles, y: w.y + Math.cos(w.rot) * tiles });
+  const stop = (at: { x: number; y: number }, tall: number): NaturalStop => ({ id: w.id, natural: 'wonder', wonder: w, x: at.x, y: at.y, words, height: tall, reach: radius + ABOUT_WONDER });
+  if (w.kind !== 'giants' && height <= CANOPY && terrain.biomeOf(terrain.sample(w.x, w.y)) === 'forest') return null;
+  // A cliff is let into the hill behind it, so it's seen, and come to, from its foot.
+  if (w.kind === 'falls') return stop(out((FALLS.radius + FALLS.reach) / METRES_PER_TILE), FALLS.heights[w.variant]);
+  const foot = COLUMNS.front / METRES_PER_TILE, up = (d: number) => { const at = out(foot + d); return terrain.sample(at.x, at.y).height; };
+  if (w.kind === 'columns' && Array.from({ length: WAY_UP }, (_, d) => Math.abs(up(d + 1) - up(d))).some(rise => rise > CLIMBABLE * METRES_PER_TILE)) return null;
+  if (w.kind === 'columns') return stop(out(foot), COLUMNS.heights[w.variant]);
+  if (w.kind !== 'stacks') return stop(w, height);
+  // Sea stacks are looked at from the shore they face, which may be lower than they are but not by much.
+  for (let d = 3; d <= OPEN_SEA.shore + 3; d += 0.5) { const at = out(d); if (terrain.sample(at.x, at.y).wet < 0) return stop(at, height * 0.7); }
+  return null;
+}
 
 const ring = (x: number, y: number, r: number, n: number) =>
   Array.from({ length: n }, (_, i) => ({ x: x + Math.cos(i / n * Math.PI * 2) * r, y: y + Math.sin(i / n * Math.PI * 2) * r }));

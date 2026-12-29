@@ -130,7 +130,8 @@ export abstract class Village<N extends PeopleId = NationId> {
   private scratch = new Float32Array(POSE_SIZE);
   private placed = 0;
   private doors: Foot[][] = []; // the way into each house
-  private fires: { x: number; z: number }[] = [];
+  private fires: { x: number; z: number }[] = []; // and lamps set low, which people walk round
+  readonly hearths: { x: number; z: number }[] = []; // the fires you can warm yourself by
 
   // `seed` tells one village of a nation from another.
   constructor(protected readonly material: THREE.Material, readonly nation: N, readonly seed = '') {
@@ -170,7 +171,11 @@ export abstract class Village<N extends PeopleId = NationId> {
     o.rotation.y = facing;
     o.scale.x = flip;
     this.group.add(o);
-    for (const { at } of model.lights) if (at[1] < 0.9) { const [ox, oz] = turn(at[0] * flip, at[2], facing); this.fires.push({ x: x + ox, z: z + oz }); }
+    for (const { at, warms } of model.lights) {
+      const [ox, oz] = turn(at[0] * flip, at[2], facing), spot = { x: x + ox, z: z + oz };
+      if (at[1] < 0.9) this.fires.push(spot);
+      if (warms) this.hearths.push(spot);
+    }
     this.solids.add(String(this.placed++), x, z, model.solid.map(b => {
       const [ox, oz] = turn(b.x * flip, b.z, facing);
       return { ...b, x: x + ox, z: z + oz, rot: (b.rot ?? 0) * flip + facing, y0: y + b.y0, y1: y + b.y1 };

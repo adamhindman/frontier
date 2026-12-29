@@ -204,6 +204,11 @@ export class Canoes {
     return Math.max(water, bed + DEPTH - FREEBOARD + 0.03);
   }
 
+  // Whether the canoe you're in is what a ray meets, rather than the water beyond it.
+  hides(ray: THREE.Raycaster): boolean {
+    return this.own.visible && ray.intersectObject(this.own, true).length > 0;
+  }
+
   private model(finished: boolean): THREE.Group {
     const g = new THREE.Group();
     if (finished) {

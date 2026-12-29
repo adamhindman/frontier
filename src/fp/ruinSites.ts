@@ -220,9 +220,9 @@ function stonework(rand: () => number, ground: Ground, name = '') {
     }
     blocks.push({ x, z, rot, w: 5.8, d: 1.3, y0: base + h, y1: base + h + 0.9, as: 'slab' });
     // The place's name over it, in their letters.
-    const crowned = rand() < 0.6, [dx, dz] = turn(between(-1, 1), -4, rot);
+    const crowned = rand() < 0.6;
     look(x, z, rot, b => pieces.overGate(b, name, 5.8, 0.9, 1.3, crowned), { y: base + h });
-    look(x + dx, z + dz, rot + between(-0.5, 0.5), b => pieces.fallenDoor(b), { clear: 3 });
+    rand(); rand(); // once placed something here: still drawn, so that the rest of each ruins stays as it was
   }
 
   // A run of wall from (x0, z0) to (x1, z1), in pieces: each its own height
@@ -652,7 +652,7 @@ function fortressLayout(cx: number, cz: number, rand: () => number, ground: Grou
   }
   const arch = put(0, W, 5, 4.5, gateBase + 4.4, gateBase + WALK + between(0, 2));
   look(arch.x, arch.z, facing, b => pieces.overGate(b, name, 4.8, 1.2, 4.5, false), { y: gateBase + 4.7 });
-  look(...at(between(-1, 1), W - 7), facing + between(-0.5, 0.5), b => pieces.fallenDoor(b), { clear: 3 });
+  rand(); rand(); // as in gateway()
   pave(...at(0, 11), facing, 4.6, 46, 0.3);
 
   // The keep: four high walls round a room, highest at one corner, with stairs

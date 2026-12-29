@@ -185,7 +185,7 @@ export const WORKPLACES: Record<Trade, { draw(b: Builder): Drawn; hands: Hand[] 
       stack(b, { w: 5.2, d: 5.2, y0: -0.6, y1: y, deep: -4, stone: 1.3 });
       b.rock(K.x, y + 0.1, K.z, 1.1, 1.3, 1.15, '#b0805c', 0.06, 2).limb([[K.x - 0.3, y + 1.1, K.z], [K.x - 0.35, y + 2.1, K.z], [K.x - 0.35, y + 2.5, K.z]], [0.32, 0.22, 0.25], '#a5765a', 9, 0.06, { cap: -0.5 });
       b.add(new THREE.CylinderGeometry(0.34, 0.34, 0.3, 14).rotateZ(Math.PI / 2).translate(K.x + 0.95, y + 0.62, K.z), '#8d6248').add(new THREE.CylinderGeometry(0.24, 0.24, 0.32, 14).rotateZ(Math.PI / 2).translate(K.x + 0.96, y + 0.62, K.z), '#ff9a3c', 0.05, 1);
-      b.light([K.x + 1.3, y + 0.65, K.z], 3, '#ff8a3a');
+      b.light([K.x + 1.3, y + 0.65, K.z], 3, '#ff8a3a', true);
       b.wall(K.x, K.z, 1.9, 2, y + 1.4);
       // A bench with rods and bowls of beads, and crates of broken panes.
       b.box(-1.8, y + 0.72, 1.1, 0.7, 0.07, 1.9, BOARD[2]).box(-1.8, y, 1.8, 0.6, 0.72, 0.1, POST, false).box(-1.8, y, 0.4, 0.6, 0.72, 0.1, POST, false);

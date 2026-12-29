@@ -8,6 +8,7 @@ import { createTerrain, findStart } from './terrain';
 import { countryAt } from './country';
 import { isNatural } from './features';
 import { NaturalFinds } from './naturalFinds';
+import { ALIKE, APART, WAYMARKS, WONDERS, Wonders } from './wonders';
 
 const worlds = Array.from({ length: 8 }, (_, i) => {
   const seed = i ? `world-${i}` : 'expedition-1';
@@ -97,7 +98,7 @@ describe('directions', () => {
 
 describe('natural stops', () => {
   // Bridges are tested with the rest of what the roads offer, in roadStops.test.ts.
-  const natural = legs.flatMap(({ world, route }) => route.stops.filter(isNatural).filter(s => s.natural !== 'bridge').map(stop => ({ world, stop })));
+  const natural = legs.flatMap(({ world, route }) => route.stops.filter(isNatural).filter(s => s.natural !== 'bridge' && !s.wonder).map(stop => ({ world, stop })));
 
   it('are some of the stops, where the land has peaks and lakes', () => {
     // About 6% over thirty worlds; these eight have few, so the limit is well below that.
@@ -127,6 +128,51 @@ describe('natural stops', () => {
       const found = stop.natural === 'peak' ? finds.peakAt(stop.x + 3, stop.y - 2) : finds.lakeAt(stop.x, stop.y);
       return found?.id !== stop.id;
     }).map(n => n.stop.id)).toEqual([]);
+  });
+});
+
+describe('rare sights as stops', () => {
+  const sightsOf = (route: typeof legs[number]['route']) => route.stops.filter(isNatural).filter(s => s.wonder);
+  // As main.ts has them, but for what else they keep off.
+  const shown = worlds.map(world => ({ ...world, sights: world.journey.routes.flatMap(r => sightsOf(r!)),
+    wonders: new Wonders(world.terrain, world.seed, () => false, (x, y, r) => world.journey.wondersNear(x, y, r)) }));
+
+  it('are a few of them, at most one to a leg and one of each kind to a journey', () => {
+    expect(legs.filter(({ route }) => sightsOf(route).length > 1).map(l => l.name)).toEqual([]);
+    for (const { sights, seed } of shown) expect(new Set(sights.map(s => s.wonder!.kind)).size, seed).toBe(sights.length);
+    const all = shown.flatMap(w => w.sights);
+    expect(all.length / shown.length).toBeGreaterThan(2);
+    expect(all.length).toBeLessThan(legs.flatMap(l => l.route.stops).length * 0.1);
+    expect(all.filter(s => !WAYMARKS.has(s.wonder!.kind))).toEqual([]);
+    // Every kind, or very nearly, turns up in eight worlds.
+    expect(new Set(all.map(s => s.wonder!.kind)).size).toBeGreaterThanOrEqual(WAYMARKS.size - 1);
+  });
+
+  it('always stand, with no other like them near enough to be mistaken for them', () => {
+    for (const { sights, wonders, seed } of shown) for (const { wonder } of sights) {
+      const w = wonder!, about = wonders.near(w.x, w.y, ALIKE).filter(o => o.id !== w.id);
+      expect(wonders.near(w.x, w.y, 1), `${seed} ${w.id}`).toEqual([w]);
+      expect(about.filter(o => o.kind === w.kind || distance(o, w) < APART), `${seed} ${w.id}`).toEqual([]);
+    }
+  });
+
+  it('have no landmark, ruins or road in them', () => {
+    for (const { sights, seed, journey, landmarks } of shown) for (const { wonder } of sights) {
+      const w = wonder!, { radius } = WONDERS[w.kind];
+      expect(landmarks.near(w.x, w.y, radius).map(l => l.id), `${seed} ${w.id}`).toEqual([]);
+      expect(journey.grounds.filter(g => distance(g, w) < g.r + radius), `${seed} ${w.id}`).toEqual([]);
+      expect(journey.roads.passes(w.x, w.y, radius), `${seed} ${w.id}`).toBe(false);
+    }
+  });
+
+  it('can be come to from dry land, sea stacks from the shore', () => {
+    for (const { sights, seed, terrain, journey } of shown) for (const s of sights) {
+      const isWater = (x: number, y: number) => terrain.sample(x, y).wet > 0;
+      const known = { ...s, wonder: s.wonder!.kind, name: '', leg: 0, stage: 0 };
+      const at = Object.create(journey, { knownStops: { value: [known] } }) as Journey;
+      const spots = Array.from({ length: 200 }, (_, i) => ({ x: s.x + Math.cos(i * 2.4) * s.reach * i / 200, y: s.y + Math.sin(i * 2.4) * s.reach * i / 200 }));
+      expect(spots.some(p => !isWater(p.x, p.y) && at.stopAt(p.x, p.y, isWater)?.id === s.id), `${seed} ${s.id}`).toBe(true);
+    }
   });
 });
 

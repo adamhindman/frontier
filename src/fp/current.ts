@@ -1,5 +1,5 @@
 // How fast a river runs: by how steeply its water falls, as a share of your
-// walking speed so it keeps pace with the Tuning panel. Level water runs at
+// walking speed. Level water runs at
 // `base`; the steepest runs faster than you can paddle (a canoe makes 1.5
 // walking speeds), to be carried round or run downstream.
 

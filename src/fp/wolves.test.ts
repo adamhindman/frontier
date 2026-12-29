@@ -190,13 +190,94 @@ describe('wolves', () => {
     p.you.facing = wrap(p.towards() + Math.PI);
     p.herds.fires = () => [{ x: p.px + 1, z: p.pz }];
     let closest = Infinity;
-    p.step(H.patience + 5, () => p.herd.mode !== 'stalk');
+    p.step(H.patience + 90, () => p.herd.mode !== 'stalk'); // (they've first to come up to it)
     p.step(0);
     for (const a of p.herd.animals) closest = Math.min(closest, p.distance(a));
     expect(p.bites.length).toBe(0);
     expect(p.herd.mode).not.toBe('stalk');
     expect(p.herd.spent).toBeGreaterThan(0);
     expect(closest).toBeGreaterThan(H.fire);
+  });
+
+  it('are drawn to you by your fire, circle it at a distance, watching you and howling, and come in once it’s out', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.05);
+    const p = packNear(150);
+    let lit = true;
+    p.herds.fires = () => lit ? [{ x: p.px + 1, z: p.pz }] : [];
+    p.stalked(); // though you were by it all along
+    p.step(100, () => p.herd.hold < H.keep + H.sway);
+    p.step(20);
+    // All round you, not to one side.
+    const angles = p.herd.animals.map(a => Math.atan2(a.x - p.px, a.z - p.pz)).sort((a, b) => a - b);
+    const gaps = angles.map((a, i) => (angles[i + 1] ?? angles[0] + Math.PI * 2) - a);
+    expect(Math.max(...gaps)).toBeLessThan(Math.PI * 2 / angles.length + 0.8);
+    let howls = 0, was = false, nearest = Infinity, furthest = 0, round = 0, last = p.herd.ring;
+    const howled = new Set<Animal>();
+    p.step(100, () => {
+      if (p.herd.howling >= 0 && !was) howls++;
+      was = p.herd.howling >= 0;
+      for (const a of p.herd.animals) {
+        if (a.m.howl > 0.8) howled.add(a);
+        nearest = Math.min(nearest, p.distance(a)); furthest = Math.max(furthest, p.distance(a));
+      }
+      round += wrap(p.herd.ring - last); last = p.herd.ring;
+      return false;
+    });
+    expect(howls).toBeGreaterThan(2);
+    expect(howled.size).toBe(p.herd.animals.length);
+    expect(Math.abs(round)).toBeGreaterThan(1.5);
+    expect(nearest).toBeGreaterThan(H.fire + 5);
+    expect(furthest).toBeLessThan(H.keep + H.sway + 8);
+    expect(p.bites.length).toBe(0);
+    lit = false;
+    p.step(60, () => p.bites.length > 0);
+    expect(p.bites.length).toBeGreaterThan(0);
+  });
+
+  // A doe lying dead `east` metres from the pack, you well away.
+  const withDoe = (east: number, kind = 'doe') => {
+    const p = packNear(500, 0), a = p.herd.animals[0];
+    const doe: Animal = { ...a, kind, x: p.herd.x + east, z: p.herd.z, m: { ...a.m, limp: 1 } };
+    p.herd.fallen.push(doe);
+    const off = (w: Animal) => Math.hypot(w.x - doe.x, w.z - doe.z);
+    return { ...p, doe, off };
+  };
+
+  it('come to a carcass they smell, gather round it and eat it, but not one of their own', () => {
+    const p = withDoe(500), eaten: Animal[] = [];
+    p.herds.eaten = c => eaten.push(c);
+    p.step(400, () => p.herd.fed > 20);
+    expect(p.herd.meal).toBe(p.doe);
+    expect(Math.max(...p.herd.animals.map(p.off))).toBeLessThan(4);
+    expect(p.herd.animals.some(w => w.m.graze > 0.8)).toBe(true);
+    p.step(320, () => eaten.length > 0);
+    expect(eaten).toEqual([p.doe]);
+    const q = withDoe(200, 'wolf');
+    q.step(10);
+    expect(q.herd.scent).toBeNull();
+  });
+
+  it('raid a rack, but only prowl round it while a fire burns there, or when you’ve scared them', () => {
+    const p = packNear(500, 0), raids: unknown[] = [];
+    const rack = { x: p.herd.x + 250, z: p.herd.z, reach: 500, key: {}, guarded: true };
+    p.herds.larders = () => raids.length ? [] : [rack];
+    p.herds.raided = (l, by) => raids.push([l.key, by]);
+    p.step(240);
+    expect(p.herd.scent?.prowl).toBe(true);
+    expect(Math.min(...p.herd.animals.map(a => Math.hypot(a.x - rack.x, a.z - rack.z)))).toBeGreaterThan(60);
+    rack.guarded = false;
+    p.herd.spent = 60;
+    p.step(5);
+    expect(p.herd.scent).toBeNull();
+    p.step(400, () => raids.length > 0);
+    expect(raids).toEqual([[rack.key, 'wolves']]);
+  });
+
+  it('leave a carcass by a fire alone', () => {
+    const p = withDoe(100);
+    p.herds.fires = () => [{ x: p.doe.x + 3, z: p.doe.z }];
+    p.step(10);
+    expect(p.herd.scent).toBeNull();
   });
 
   it('come in at once if you run', () => {

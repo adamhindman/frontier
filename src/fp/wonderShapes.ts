@@ -4,13 +4,14 @@
 // falls towards +z.
 
 import * as THREE from 'three';
+import { boneHut, looseBone, loneSkull, loneTusk, mammoth, whaleChest, whaleFin, whaleJoint, whaleSkull } from './boneShapes';
 import { randomFrom } from './landmarks';
 import { Builder, type LocalBlock, type Point } from './modelBuilder';
 import { turn } from './solids';
 import { drawTree } from './trees';
 import { LANDS } from './waterfall';
 import { plainFall } from './waterfallShapes';
-import { COLUMNS, type Piece, type ShapeId } from './wonders';
+import { COLUMNS, STACKS, type Piece, type ShapeId } from './wonders';
 
 export interface LocalHill { radius: number; top: (x: number, z: number) => number | null }
 export interface WonderModel {
@@ -211,14 +212,16 @@ const SHAPES: Record<ShapeId, (b: Builder, variant: number) => Partial<WonderMod
     return { foot: [0, 0, front] }; // the ground before its steps, well below that at its middle
   },
   stack(b, variant) {
-    const h = [29, 21, 25][variant % 3], r = [6, 5, 4][variant % 3], N = 12, BED = 24, lean = b.random(-0.06, 0.06);
-    // Worn in at the waterline, and in courses of its own, with a lower shoulder against one side.
+    // Three plain ones, a long slab with a flat green top, one with an arch out to a leg of its own, and a cluster of needles.
+    const h = [29, 21, 25, 22, 27, 34][variant], r = [6, 5, 4, 9, 6.5, 4][variant], N = 12, BED = 24, lean = b.random(-0.06, 0.06);
+    const isSlab = variant === 3, isArched = variant === STACKS.arched, taper = isSlab ? 0.16 : 0.5, deep = isSlab ? 0.42 : 0.85;
+    // Worn in at the waterline, and in courses of its own.
     const pillar = (px: number, pz: number, high: number, wide: number): [Point, number] => {
       const rings: Point[][] = [], twist = b.random(0, 6), dents = Array.from({ length: 13 }, () => b.random(0.78, 1.2));
       let last = 0;
       for (let i = 0; i <= N; i++) {
-        const t = i / N, y = -BED + (high + BED) * t, r2 = last = wide * (y < 0 ? 1.3 : y < 3 ? 1 : 1.12 - 0.5 * (y / high) ** 1.4) * b.random(0.9, 1.1);
-        const ring: Point[] = dents.map((d, k) => { const a = k / 13 * Math.PI * 2 + twist, q = r2 * d * b.random(0.92, 1.08); return [px + lean * Math.max(0, y) + Math.cos(a) * q, y + (i === N ? 0 : b.random(-0.7, 0.7)), pz - lean * Math.max(0, y) * 0.6 + Math.sin(a) * q * 0.85]; });
+        const t = i / N, y = -BED + (high + BED) * t, r2 = last = wide * (y < 0 ? 1.3 : y < 3 ? 1 : 1.12 - taper * (y / high) ** 1.4) * b.random(0.9, 1.1);
+        const ring: Point[] = dents.map((d, k) => { const a = k / 13 * Math.PI * 2 + twist, q = r2 * d * b.random(0.92, 1.08); return [px + lean * Math.max(0, y) + Math.cos(a) * q, y + (i === N ? 0 : b.random(-0.7, 0.7)), pz - lean * Math.max(0, y) * 0.6 + Math.sin(a) * q * deep]; });
         rings.push([...ring, ring[0]]);
       }
       for (let i = 0; i < N; i++) b.loft([rings[i], rings[i + 1]], CLIFF[(i * 2 + variant) % 3], 0.13);
@@ -226,13 +229,25 @@ const SHAPES: Record<ShapeId, (b: Builder, variant: number) => Partial<WonderMod
       b.loft([rings[N], rings[N].map((): Point => [at[0], high + 0.5, at[2]])], TURF, 0.1);
       return [at, last];
     };
-    const [tip, tipR] = pillar(0, 0, h, r), side = b.random(0, 6.28), sx = Math.cos(side) * r * 0.85, sz = Math.sin(side) * r * 0.85;
-    pillar(sx, sz, h * 0.45, r * 0.75);
-    b.solid.push({ x: sx, z: sz, w: r * 1.4, d: r * 1.4, y0: -12, y1: h * 0.45, round: true });
-    const [x, , z] = tip;
-    for (let i = 0; i < 12; i++) { const a = b.random(0, 6.28), up = b.random(0.72, 0.97), q = tipR * 1.0; b.rock(x * up + Math.cos(a) * q, h * up, z * up + Math.sin(a) * q, 0.5, 0.3, 0.5, '#d5d2c6', 0.2, 0); } // where seabirds sit
+    const lesser = (px: number, pz: number, high: number, wide: number) => { pillar(px, pz, high, wide); b.solid.push({ x: px, z: pz, w: wide * 1.87, d: wide * 1.87, y0: -12, y1: high, round: true }); };
+    const [tip, tipR] = pillar(0, 0, h, r), [x, , z] = tip;
+    if (isSlab) lesser(r * 1.15, 0.5, h * 0.4, r * 0.5); // where one end of it has come down
+    else if (isArched) {
+      const LEG = 20, SPRING = 15;
+      lesser(LEG, 0, SPRING + 3.5, 3.8);
+      // The span between them, thickest where it meets each.
+      const rings = Array.from({ length: 11 }, (_, i) => {
+        const t = i / 10, thick = 2.1 + 2.6 * (2 * t - 1) ** 2;
+        const ring = Array.from({ length: 11 }, (_, k): Point => { const a = k / 11 * Math.PI * 2, q = thick * b.random(0.85, 1.15); return [1 + (LEG - 1) * t + b.random(-0.3, 0.3), SPRING + 2.4 * Math.sin(Math.PI * t) + Math.sin(a) * q, Math.cos(a) * q * 0.95]; });
+        return [...ring, ring[0]];
+      });
+      for (let i = 0; i < 10; i++) b.loft([rings[i], rings[i + 1]], CLIFF[i % 3], 0.13);
+      b.solid.push({ x: LEG / 2, z: 0, w: LEG, d: 4.5, y0: SPRING - 1, y1: SPRING + 4.4 });
+    } else if (variant === 5) { lesser(7.2, 2.5, 21, 3); lesser(-4.5, 5.6, 13, 2.6); lesser(2.5, -7, 8, 2.4); }
+    else { const side = b.random(0, 6.28); lesser(Math.cos(side) * r * 0.85, Math.sin(side) * r * 0.85, h * 0.45, r * 0.75); } // a lower shoulder against one side
+    for (let i = 0; i < 12; i++) { const a = b.random(0, 6.28), up = b.random(0.72, 0.97), q = tipR * (isSlab ? 0.75 : 1); b.rock(x * up + Math.cos(a) * q, h * up, z * up + Math.sin(a) * q * (isSlab ? deep : 1), 0.5, 0.3, 0.5, '#d5d2c6', 0.2, 0); } // where seabirds sit
     for (let i = 0; i < 6; i++) { const a = b.random(0, 6.28), d = r + b.random(1, 4), s = b.random(0.7, 1.8), px = Math.cos(a) * d, pz = Math.sin(a) * d; b.limb([[px, -BED, pz], [px, -1.5, pz], [px, s * 0.6, pz]], [s * 1.5, s * 1.2, s * 0.6], CLIFF[3], 7, 0.25); }
-    b.solid.push({ x: x / 2, z: z / 2, w: r * 1.9, d: r * 1.9, y0: -12, y1: h, round: true });
+    b.solid.push({ x: x / 2, z: z / 2, w: r * 1.9, d: r * (isSlab ? 0.85 : 1.9), y0: -12, y1: h, round: !isSlab });
   },
   falls(b, variant) {
     // Only for the gallery: each in the world is shaped to its own hillside (waterfall.ts).
@@ -278,6 +293,8 @@ const SHAPES: Record<ShapeId, (b: Builder, variant: number) => Partial<WonderMod
     for (let i = 0; i < 9; i++) { const x = b.random(-L + 1, L - 1); b.rock(x, at(x) * 1.62, b.random(-0.6, 0.6), b.random(0.6, 1.5), 0.16, b.random(0.4, 0.8), MOSS, 0.2); }
     for (let i = 0; i < 6; i++) { const x = -L + (i + 0.5) * L / 3; b.solid.push({ x, z: 0, w: L / 3 + 0.1, d: at(x) * 1.7, y0: -3, y1: at(x) * 1.68 }); }
   },
+  whaleskull: whaleSkull, whalechest: whaleChest, whalefin: whaleFin, whalejoint: whaleJoint,
+  mammoth, mammothskull: loneSkull, tusk: loneTusk, bone: looseBone, bonehut: boneHut,
 };
 
 function loose(b: Builder, hex: string) {
@@ -329,9 +346,12 @@ export function wonderModel(shape: ShapeId, variant: number): WonderModel {
   }
   return m;
 }
-export const SHAPE_VARIANTS: Record<ShapeId, number> = { giant: 3, hollow: 1, log: 2, mesa: 3, butte: 3, hoodoo: 4, arch: 1, tor: 4, columns: 3, stack: 3, falls: 3, redstone: 3, boulder: 3, prism: 3 };
+export const SHAPE_VARIANTS: Record<ShapeId, number> = { giant: 3, hollow: 1, log: 2, mesa: 3, butte: 3, hoodoo: 4, arch: 1, tor: 4, columns: 3, stack: STACKS.kinds, falls: 3, redstone: 3, boulder: 3, prism: 3,
+  whaleskull: 1, whalechest: 2, whalefin: 2, whalejoint: 3, mammoth: 3, mammothskull: 2, tusk: 2, bone: 3, bonehut: 1 };
 export const SHAPE_WORDS: Record<ShapeId, string> = {
   giant: 'a giant tree', hollow: 'a hollow giant', log: 'a fallen giant’s trunk', mesa: 'a mesa', butte: 'a butte', hoodoo: 'a hoodoo', arch: 'a natural arch',
   tor: 'a tor', columns: 'basalt columns', stack: 'a sea stack', falls: 'a waterfall',
   redstone: 'a loose stone by an arch', boulder: 'a loose boulder by a tor', prism: 'a fallen column',
+  whaleskull: 'a whale’s skull', whalechest: 'a whale’s ribs', whalefin: 'a whale’s flipper', whalejoint: 'a joint of a whale’s tail',
+  mammoth: 'a mammoth', mammothskull: 'a mammoth’s skull', tusk: 'a tusk', bone: 'a loose bone', bonehut: 'a hut of bones',
 };

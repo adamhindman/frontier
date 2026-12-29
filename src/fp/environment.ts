@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { randomFrom } from './landmarks';
 import { SUNRISE, SUNSET } from '../playerStats';
 import type { SkyState } from './weatherFx';
+import { moonAt } from './heavens';
+import { Stars } from './stars';
+import { HEIGHTS, PALETTES, type Colours, type Twilight } from './twilight';
 
 const NOISE_GLSL = /* glsl */`
   float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -177,6 +180,13 @@ const AIR_NOISE_GLSL = /* glsl */`
   uniform float uCover;
   // Where the clouds' edges are: puffs over this are cloud.
   float cloudEdge() { return mix(0.72, 0.08, uCover); }`;
+// The clouds as the sky has them, on a flat layer overhead, thinning towards the horizon.
+// openSky is how little of it is cloud, looking along d.
+const CLOUDS_GLSL = /* glsl */`${AIR_NOISE_GLSL}
+  vec2 cloudsAlong(vec3 d) { return d.xz / (max(d.y, 0.0) + 0.14) * 1.3; }
+  float puffsAt(vec2 p) { return ${CLOUD_OCTAVES.map((o, i) => `airNoise(p * ${glsl(o.size)} + uClouds[${i}]) * ${PUFFS[i]}`).join(' + ')}; }
+  float cloudFrom(float puff, vec3 d) { float edge = cloudEdge(); return smoothstep(edge, edge + 0.28, puff) * smoothstep(0.0, 0.22, d.y); }
+  float openSky(vec3 d) { return (1.0 - cloudFrom(puffsAt(cloudsAlong(d)), d)) * (1.0 - uCover * 0.6); }`;
 
 const uniforms = {
   uTime:   { value: 0 },
@@ -191,7 +201,8 @@ const uniforms = {
   uSunDir:  { value: new THREE.Vector3(0, 1, 0) }, // what lights the land: the sun, or the moon at night
   uSunTrue: { value: new THREE.Vector3(0, 1, 0) }, // where the sun really is, below the horizon too
   uSunColor:{ value: new THREE.Color() },
-  uCover:   { value: 0 },
+  uMoon:    { value: new THREE.Vector3(0, -1, 0) }, // where the moon's seen, which by day is nowhere
+  uCover:  { value: 0 },
   uNight:   { value: 0 },
   uFogDensity: { value: 0 },
   // A river's current, metres per second: on the level, more per unit of fall
@@ -924,19 +935,28 @@ export function createWaterMaterial(): THREE.Material {
 // away; sun is the light on the land (the moon's at night); halo how strongly
 // the sun's halo shows.
 type Hue = 'zenith' | 'horizon' | 'glow' | 'anti' | 'shadow' | 'lit' | 'dark' | 'sun';
+const HUES: readonly Hue[] = ['zenith', 'horizon', 'glow', 'anti', 'shadow', 'lit', 'dark', 'sun']; // as in a palette
+const huesOf = (colours: Colours) => Object.fromEntries(HUES.map((hue, i) => [hue, colours[i]])) as Record<Hue, string>;
 const SKY_KEYS: ({ y: number; halo: number } & Record<Hue, string>)[] = [
   { y: 0.6,   halo: 0.25, zenith: '#3f78b8', horizon: '#b9cfdd', glow: '#dfe7ea', anti: '#b2c7d8', shadow: '#b2c7d8', lit: '#e9eef2', dark: '#bcc6d0', sun: '#fff3dc' },
   { y: 0.25,  halo: 0.35, zenith: '#3d72b0', horizon: '#c0ccd4', glow: '#efe0c2', anti: '#aec0d2', shadow: '#aec0d2', lit: '#f6ecda', dark: '#b4bcc8', sun: '#ffe6bc' },
-  { y: 0.08,  halo: 0.8,  zenith: '#38609e', horizon: '#e6b88a', glow: '#ffb24e', anti: '#a9a9c0', shadow: '#a3a6c0', lit: '#ffc47c', dark: '#9a90a2', sun: '#ffb660' },
-  { y: 0,     halo: 1,    zenith: '#324c8a', horizon: '#e4946a', glow: '#ff8a30', anti: '#b296b2', shadow: '#8d8eae', lit: '#ff9a56', dark: '#84708a', sun: '#ff9248' },
+  { y: 0.08, halo: 0.8, ...huesOf(PALETTES.amber[0]) },
+  { y: 0, halo: 1, ...huesOf(PALETTES.amber[1]) },
   // Below the horizon the land has only the sky's own light, cool and dim.
-  { y: -0.05, halo: 0.9,  zenith: '#2a3a72', horizon: '#b07478', glow: '#f2582c', anti: '#bb86a2', shadow: '#5b6088', lit: '#ff7458', dark: '#5e4e72', sun: '#a492b4' },
-  { y: -0.13, halo: 0.5,  zenith: '#1c2858', horizon: '#4c5382', glow: '#8e4c66', anti: '#5c5a88', shadow: '#3a426e', lit: '#74557a', dark: '#323452', sun: '#8f98c8' },
+  { y: -0.05, halo: 0.9, ...huesOf(PALETTES.amber[2]) },
+  { y: -0.13, halo: 0.5, ...huesOf(PALETTES.amber[3]) },
   { y: -0.24, halo: 0.1,  zenith: '#141e42', horizon: '#2c3a5c', glow: '#363d64', anti: '#2c3a5c', shadow: '#2c3a5c', lit: '#3a4260', dark: '#20263a', sun: '#8fa8d8' },
   { y: -0.4,  halo: 0,    zenith: '#121c38', horizon: '#2c3d5c', glow: '#2c3d5c', anti: '#2c3d5c', shadow: '#2c3d5c', lit: '#2a3248', dark: '#181e2e', sun: '#8fa8d8' },
 ];
-const SKY = SKY_KEYS.map(k => ({ ...k, colors: Object.fromEntries((['zenith', 'horizon', 'glow', 'anti', 'shadow', 'lit', 'dark', 'sun'] as Hue[])
-  .map(h => [h, new THREE.Color(k[h])])) as Record<Hue, THREE.Color> }));
+const SKY = SKY_KEYS.map(k => ({ ...k, colors: Object.fromEntries(HUES.map(h => [h, new THREE.Color(k[h])])) as Record<Hue, THREE.Color> }));
+// Today's sunrise or sunset (twilight.ts), put in place of the colours above for a low sun.
+export function setTwilight({ main, other, share }: Twilight) {
+  HEIGHTS.forEach((y, i) => {
+    const { colors } = SKY.find(k => k.y === y)!, a: Colours = PALETTES[main][i], b: Colours = PALETTES[other][i];
+    HUES.forEach((hue, h) => colors[hue].set(a[h]).lerp(blended.set(b[h]), share));
+  });
+}
+const blended = new THREE.Color(), MOON_LIGHT_FROM = 0.8;
 // The sky's colours for the sun at height y, between the keys either side.
 function skyFor(y: number, hue: Hue, out: THREE.Color): THREE.Color {
   const i = SKY.findIndex(k => k.y <= y);
@@ -956,6 +976,8 @@ export class Environment {
   private hemi = new THREE.HemisphereLight();
   private fog  = new THREE.FogExp2(0, 0.001);
   private dome: THREE.Mesh;
+  private stars: Stars;
+  private drawnAt = 0; // the time of the last update
   private tmp = new THREE.Color();
   private bow = { value: 0 }; // how bright the rainbow is
   private outerBow = { value: 0 }; // and the one outside it, as a share of that
@@ -969,34 +991,30 @@ export class Environment {
         uniforms: { ...uniforms, ...airUniforms, uBow: this.bow, uOuterBow: this.outerBow }, side: THREE.BackSide, depthTest: false, depthWrite: false,
         vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: /* glsl */`
-          varying vec3 vDir; uniform vec3 uSunDir, uSunColor, uCloudLit, uCloudDark; uniform float uNight, uBow, uOuterBow;
+          varying vec3 vDir; uniform vec3 uMoon, uSunColor, uCloudLit, uCloudDark; uniform float uNight, uBow, uOuterBow;
           // A rainbow's colours, from 0 at its violet edge to 1 at its red one.
           vec3 spectrum(float t) {
             vec3 c = vec3(smoothstep(0.42, 0.72, t) + 0.45 * (1.0 - smoothstep(0.08, 0.3, t)), smoothstep(0.2, 0.45, t) * (1.0 - smoothstep(0.68, 0.92, t)), 1.0 - smoothstep(0.3, 0.52, t));
             return c * vec3(1.35, 0.85, 1.0) * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.88, 1.0, t)); // red is the hardest to see against a blue sky
           }
-          float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-          ${AIR_NOISE_GLSL}          ${SKY_GLSL}
+          ${CLOUDS_GLSL}
+          ${SKY_GLSL}
           ${THERMAL_GLSL}
           void main() {
             vec3 d = normalize(vDir);
             vec3 c = skyAt(d);
-            float s = max(dot(d, uSunDir), 0.0), sun = max(dot(d, uSunTrue), 0.0), toward = sunward(d);
-            // Clouds on a flat layer overhead, thinning towards the horizon.
-            vec2 p = d.xz / (max(d.y, 0.0) + 0.14) * 1.3;
-            float puff = ${CLOUD_OCTAVES.map((o, i) => `airNoise(p *${glsl(o.size)} + uClouds[${i}]) * ${PUFFS[i]}`).join(' + ')};
-            float edge = cloudEdge();
-            float cloud = smoothstep(edge, edge + 0.28, puff) * smoothstep(0.0, 0.22, d.y);
-            float open = (1.0 - cloud) * (1.0 - uCover * 0.6);
-            // The sun's disc reddens as it nears the horizon; the moon's doesn't.
-            vec3 disc = uSunTrue.y > 0.0 ? mix(uGlow * 1.7, uSunColor * 2.0, smoothstep(0.02, 0.3, uSunTrue.y)) : uSunColor * 2.0;
-            c += disc * open * smoothstep(0.9994, 0.9997, s);
-            // Stars come out one by one, the brightest first.
-            vec3 cell = d * 90.0;
-            vec2 id = floor(cell.xy) + floor(cell.z) * 17.0;
-            float faint = hash21(id + 31.7);
-            float star = step(0.994, hash21(id)) * smoothstep(0.35, 0.05, length(fract(cell) - 0.5));
-            c += star * smoothstep(faint * 0.7, faint * 0.7 + 0.3, uNight) * mix(1.0, 0.35, faint) * open * smoothstep(0.0, 0.3, d.y) * 0.9;
+            float sun = max(dot(d, uSunTrue), 0.0), toward = sunward(d);
+            vec2 p = cloudsAlong(d);
+            float puff = puffsAt(p), edge = cloudEdge(), cloud = cloudFrom(puff, d), open = (1.0 - cloud) * (1.0 - uCover * 0.6);
+            // The sun's disc reddens as it nears the horizon. The stars (stars.ts) are drawn over all this.
+            if (uSunTrue.y > 0.0) c += mix(uGlow * 1.7, uSunColor * 2.0, smoothstep(0.02, 0.3, uSunTrue.y)) * open * smoothstep(0.9994, 0.9997, sun);
+            float moon = dot(d, uMoon);
+            if (moon > 0.9) {
+              vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), uMoon));
+              vec2 on = vec2(dot(d, across), dot(d, cross(uMoon, across))) * 70.0;
+              float seas = smoothstep(0.42, 0.62, airNoise(on + 31.0) * 0.7 + airNoise(on * 2.3 + 7.0) * 0.3);
+              c += vec3(0.62, 0.68, 0.80) * open * (smoothstep(0.99945, 0.99955, moon) * (1.0 - 0.4 * seas) * 0.9 + 0.10 * pow(moon, 900.0) + 0.05 * pow(moon, 90.0)) * uNight;
+            }
             // Lit from the sun's side, thin edges blazing near it; still lit
             // from below the horizon after sunset.
             float thick = clamp((puff - edge) / 0.3, 0.0, 1.0);
@@ -1022,13 +1040,15 @@ export class Environment {
     this.dome.renderOrder = -1;
     this.dome.frustumCulled = false;
     this.dome.scale.setScalar(100);
-    scene.add(this.dome, this.sun, this.sun.target, this.hemi);
+    this.stars = new Stars({ ...airUniforms, uCover: uniforms.uCover, uNight: uniforms.uNight, uMoon: uniforms.uMoon, uLenses: uniforms.uLenses }, CLOUDS_GLSL);
+    scene.add(this.dome, this.stars.group, this.sun, this.sun.target, this.hemi);
   }
 
   // Ambient brightness, 0 (night) to 1 (clear day), for things that aren't lit.
   daylight = 1;
 
-  update(camera: THREE.Camera, hour: number, viewMetres: number, time: number, sky: SkyState) {
+  /** `daysTraveled` tells the time of year, which the stars go by. */
+  update(camera: THREE.Camera, hour: number, viewMetres: number, time: number, sky: SkyState, daysTraveled = hour / 24) {
     const day = (hour / 24 - SUNRISE) / (SUNSET - SUNRISE);
     const altitude = Math.sin(day * Math.PI) * (day >= 0 && day <= 1 ? 1 : 0.6);
     const isDay = altitude > 0;
@@ -1036,7 +1056,9 @@ export class Environment {
     const dir = uniforms.uSunDir.value, truly = uniforms.uSunTrue.value;
     truly.set(Math.cos(angle), Math.sin(angle) * 1.1, 0.45).normalize(); // rises east, leans south
     if (isDay) dir.copy(truly);
-    else dir.set(-0.4, 0.8, 0.45).normalize();
+    // Its light comes from the moon's side, but never from low down, or the land would be black till it had risen.
+    const moon = uniforms.uMoon.value.fromArray(isDay ? [0, -1, 0] : moonAt(((hour / 24 - SUNSET + 1) % 1) / (1 - SUNSET + SUNRISE)));
+    if (!isDay) dir.set(moon.x, Math.max(moon.y, MOON_LIGHT_FROM), moon.z).normalize();
 
     const toDay   = THREE.MathUtils.smoothstep(altitude, 0.05, 0.4);
     const toNight = THREE.MathUtils.smoothstep(-altitude, -0.05, 0.2);
@@ -1090,5 +1112,7 @@ export class Environment {
     this.sun.target.position.copy(camera.position);
     this.sun.position.copy(camera.position).addScaledVector(dir, 100);
     this.dome.position.copy(camera.position);
+    this.stars.update(THREE.MathUtils.clamp(time - this.drawnAt, 0, 0.1), camera, hour, daysTraveled, toNight, toNight > 0.8 && sky.cover < 0.6 && uniforms.uLenses.value < 0.5);
+    this.drawnAt = time;
   }
 }

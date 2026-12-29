@@ -6,7 +6,8 @@
 // Wolves pad by silently; their howls carry for miles at night, from packs far beyond sight as well as near ones. Stalking you, they give
 // themselves away, each from where it is: whimpers to each other while they
 // spread round you, then footfalls in the grass, growls and snarls, more often
-// the closer they are, and a louder snarl as one rushes in. A bear warning you huffs
+// the closer they are, and a louder snarl as one rushes in. Kept off by your
+// fire they howl too, one after another, from all round you. A bear warning you huffs
 // and pops its jaws, over and over, and roars as it charges; a moose grunts, and bellows. Sounds only: herds.ts
 // decides what they do.
 
@@ -27,7 +28,8 @@ interface Voice {
   stalk?: { far: AnimalCall; close: AnimalCall[] }; // now and then while they stalk you (one of `close`, close in)
 }
 const HOWLS_HEARD = 3200; // metres
-const STALK_HEARD = 150;  // metres: their growls and whimpers as they stalk you
+const CHORUS = 1.5;       // how much louder a pack howls all round your fire than one far off would, that close
+const STALK_HEARD = 150; // metres: their growls and whimpers as they stalk you
 const PADS_HEARD = 60;    // and their footfalls
 const CLOSE_IN = 50;      // metres within which they growl and snarl rather than whimper
 const TWIG = 0.04;        // chance that a footfall snaps a twig
@@ -55,6 +57,7 @@ const PER_FRAME = 10;  // hoofbeats at most in one frame
 export class HerdSound {
   private last = new Map<Herd, { mode: string; next: number; howling: boolean; rusher: Animal | null; prowl: number; bellow: number }>();
   private strides = new WeakMap<Animal, number>(); // which quarter of its stride each was in
+  private howlers = new WeakSet<Animal>(); // those with their muzzles up
   private distant = 20; // seconds until a far pack howls, at night
 
   constructor(private sound: Sound) {}
@@ -65,9 +68,9 @@ export class HerdSound {
       const dx = ax - x, dz = az - z, d = Math.hypot(dx, dz) || 1;
       return { pan: (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d * 0.8, level: Math.max(0, 1 - d / far) ** 1.6, d };
     };
-    const howl = (wolves: number, ax: number, az: number) => {
+    const howl = (wolves: number, ax: number, az: number, loud = 1) => {
       const h = heard(ax, az, HOWLS_HEARD);
-      this.sound.howl(wolves, h.pan, Math.max(0, 1 - h.d / HOWLS_HEARD) ** 1.1, Math.min(1, h.d / HOWLS_HEARD));
+      this.sound.howl(wolves, h.pan, loud * Math.max(0, 1 - h.d / HOWLS_HEARD) ** 1.1, Math.min(1, h.d / HOWLS_HEARD));
     };
     // Now and then at night, a pack somewhere out of sight.
     if (isNight(hour) && (this.distant -= dt) < 0) {
@@ -92,8 +95,14 @@ export class HerdSound {
         if (stag && herd.mode === 'calm') { const h = heard(stag.x, stag.z, RUT.heard); this.sound.call('rut', h.pan, h.level); }
         was.bellow = (isDusky(hour) ? RUT.duskily : RUT.every) * (0.5 + Math.random());
       }
-      if (herd.howling >= 0 && !was.howling) howl(herd.animals.length, herd.x, herd.z);
+      if (herd.howling >= 0 && !was.howling && !herd.circling) howl(herd.animals.length, herd.x, herd.z);
       was.howling = herd.howling >= 0;
+      // Circling you by your fire, each howls from where it stands, as it lifts its muzzle.
+      if (voice.stalk) for (const a of herd.animals) {
+        const up = a.m.howl > 0.4;
+        if (up && !this.howlers.has(a) && herd.circling) howl(1, a.x, a.z, CHORUS / Math.sqrt(herd.animals.length));
+        if (up) this.howlers.add(a); else this.howlers.delete(a);
+      }
       // A wolf snarls as it rushes in at you.
       if (herd.rusher && herd.rusher !== was.rusher && voice.rush) {
         const h = heard(herd.rusher.x, herd.rusher.z);
@@ -101,7 +110,7 @@ export class HerdSound {
       }
       was.rusher = herd.rusher;
       if (herd.mode === 'stalk' && voice.stalk) {
-        was.prowl -= dt;
+        if (herd.howling < 0) was.prowl -= dt; // (they don't growl through a howl)
         if (was.prowl < 0) {
           const a = herd.animals[Math.floor(Math.random() * herd.animals.length)], h = heard(a.x, a.z, STALK_HEARD);
           const { far, close } = voice.stalk;

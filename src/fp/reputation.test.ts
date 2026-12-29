@@ -35,9 +35,9 @@ describe('a gift to a chief', () => {
     expect(gift(pack({ pelts: 10, meat: 4 }))).toEqual([{ item: 'pelts', count: GIFT_WORTH }]);
   });
 
-  it('is made up of other things if you’ve no pelts, but never cartridges', () => {
+  it('is made up of other things if you’ve no pelts, but never cartridges or clothes', () => {
     const give = gift(pack({ meat: 3, cooked: 4, cartridges: 999 }))!;
-    expect(give.some(p => p.item === 'cartridges')).toBe(false);
+    expect(gift(pack({ hat: 1, coat: 1, bedroll: 1 }))).toBeNull();
     expect(give.reduce((sum, p) => sum + WORTH[p.item]! * p.count, 0)).toBeGreaterThanOrEqual(GIFT_WORTH - 1e-9);
     expect(gift(pack({ meat: 1, cartridges: 999 }))).toBeNull();
   });
@@ -142,7 +142,7 @@ describe('what people do', () => {
 
   it('tells what you gave the chief', () => {
     expect(presented(chief, [{ item: 'pelts', count: 2 }], 0, false, rand).lines[0]).toMatch(/^You hold out two pelts\. She takes them, turns them over in her hands, and nods: “.+”$/);
-    expect(presented(chief, [{ item: 'hat', count: 1 }], 0, false, rand).lines[0]).toMatch(/^You hold out your spare fur hat\. She takes it, turns it over/);
+    expect(presented(chief, [{ item: 'pelts', count: 1 }], 0, false, rand).lines[0]).toMatch(/^You hold out a pelt\. She takes it, turns it over/);
     expect(presented({ ...chief, woman: false }, [{ item: 'pelts', count: 2 }], 0, true, rand)).toEqual({ lines: ['You hold out two pelts. He has them taken from you without a word or a look.'] });
   });
 

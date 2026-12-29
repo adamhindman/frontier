@@ -3,6 +3,7 @@
 // the ball takes. No drawing or hits here: rifleModel.ts draws it, and main.ts
 // finds what the ball strikes.
 
+import { WET_FROM, WET_PENALTY_SOAKED } from '../playerStats';
 import type { Inventory } from './inventory';
 import type { Point } from './sight';
 import { CROUCH } from './stealth';
@@ -24,6 +25,17 @@ const HURT = {
   load: 1,    // and to load
   sway: 3,    // and how much more the aim wanders, likewise
 };
+
+// Damp powder: the chance that a shot misfires when you're just wet enough to
+// be told, and when you're as wet as rain or a river gets you.
+const DAMP = { least: 0.1, most: 0.5 };
+
+// The chance that a shot misfires when you're this wet (stats.wetPenalty).
+// Your powder dries as you do, so nothing else needs keeping.
+export function misfireChance(wet: number): number {
+  if (wet < WET_FROM) return 0;
+  return DAMP.least + (DAMP.most - DAMP.least) * Math.min(1, (wet - WET_FROM) / (WET_PENALTY_SOAKED - WET_FROM));
+}
 
 // The ball: metres a second as it leaves, and the metres over which the air
 // slows it to about a third of that. That's roughly how a real round ball
@@ -105,10 +117,11 @@ export class Rifle {
     if (this.out && this.isLoaded && this.raised > 0) this.wantsAim = !this.wantsAim;
   }
 
-  // Fires, if it's at your eye and loaded, using up a cartridge.
-  fire(): boolean {
+  // Pulls the trigger, if it's at your eye and loaded, using up a cartridge.
+  // A misfire doesn't kick, but costs you the cartridge and the reload all the same.
+  fire(misfires = false): boolean {
     if (!this.isReady || !this.inventory.take('cartridges')) return false;
-    this.kick = 1;
+    this.kick = misfires ? 0 : 1;
     this.loading = Math.max(RECOIL + RAISE, rifleTuning.reload);
     this.wantsAim = false;
     return true;

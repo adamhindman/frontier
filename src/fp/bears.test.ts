@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { Biome } from '../biomes';
 import { RUN_SPEED } from './expedition';
-import { bearLives, HERDS, Herds, MAUL_REACH, PROWL, type Herd, type HerdTerrain, type Larder } from './herds';
+import { carcassSmell, HERDS, Herds, livesNear, MAUL_REACH, PROWL, type Herd, type HerdTerrain, type Larder } from './herds';
 import type { Presence } from './stealth';
 
 const flat = (biome: Biome): HerdTerrain => ({
@@ -212,7 +212,7 @@ describe('grizzlies', () => {
       let hung = true;
       herds.larders = () => hung ? [{ ...rack, key }] : [];
       herds.raided = l => { raided.push(l.key); hung = false; };
-      step(180);
+      step(120);
       expect(herd.meal).toMatchObject({ key });
       expect(Math.hypot(a.x - rack.x, a.z - rack.z)).toBeLessThan(5);
       expect(raided).toEqual([]);
@@ -298,8 +298,21 @@ describe('grizzlies', () => {
 
   it('live near some places and not others', () => {
     const { herd } = bearAt(1000), { x, y } = herd.plan;
-    expect(bearLives(flat('mountains'), 'test', x, y, M, 100)).toBe(true);
-    expect(bearLives(flat('desert'), 'test', x, y, M, 100)).toBe(false);
+    expect(livesNear('bear', flat('mountains'), 'test', x, y, M, 100)).toBe(true);
+    expect(livesNear('bear', flat('desert'), 'test', x, y, M, 100)).toBe(false);
+  });
+
+  it('come from far off to the bones of what you’ve harvested, pick them over, and go', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    const { herds, herd, a, step, you } = bearAt(1000);
+    you.x = a.x - 300; you.z = a.z;
+    const bones = { x: a.x + 500, z: a.z, reach: carcassSmell('doe'), key: {}, bones: 'doe' };
+    const left: Larder[] = [bones], done: unknown[] = [];
+    herds.larders = () => left;
+    herds.raided = (l, by) => { done.push([l.key, by]); left.length = 0; };
+    step(340);
+    expect(done).toEqual([[bones.key, 'bear']]);
+    expect(herd.meal).toBeNull();
   });
 
   it('and other kills are gone after a day, once you aren’t looking', () => {

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { BRONZE, DARK, IRON, TILES, TIMBER, VERDIGRIS, VERDIGRIS_DARK, type CityBuilder } from './cityKit';
 import { gear } from './cityMachines';
-import { effigy, leafDoor, letters, painted, sunburst } from './cityWonders';
+import { effigy, letters, painted, sunburst } from './cityWonders';
 import { writing } from './glyphs';
 import { lineWidth } from './cityInscriptions';
 import { pediment } from './cityHouses';
@@ -305,9 +305,6 @@ export function overGate(b: CityBuilder, name: string, w: number, h: number, dee
   else b.creeper(w * 0.3, h, deep / 2 + 0.12, 1.8);
 }
 export function emblem(b: CityBuilder, r: number) { sunburst(b, 0, 0, 0, r); }
-
-// A bronze door off its hinges, flat on the ground.
-export function fallenDoor(b: CityBuilder) { b.posed([0, 0.16, 0], [-Math.PI / 2, 0, 0], () => b.set(1.1, -1.9, 0, 0, () => leafDoor(b), 0.48)); }
 
 // A shop's counter, sockets worn in its top for jars.
 export function counter(b: CityBuilder, long: number) {
