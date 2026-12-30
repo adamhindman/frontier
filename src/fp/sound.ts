@@ -5,6 +5,7 @@
 
 import type { Method } from './crafting';
 import { oration, type Consonant, type Note, type Vowel } from './oration';
+import type { Creak } from './thinIce';
 
 export const soundTuning = { volume: 0.7 };
 
@@ -371,6 +372,33 @@ export class Sound {
     for (let i = 0; i < 6; i++) this.burst(t + rand(0.25, 0.9), rand(0.03, 0.07), 'bandpass', rand(1200, 2600), rand(0.03, 0.07) * v, { Q: 2 });
   }
 
+  // Ice under you that's too thin (thinIce.ts): a long, low groan, then a sharp
+  // crack, then cracks running off all round, and then it gives.
+  ice(what: Creak) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + 0.005, snap = (at: number, v: number, pan = 0) => {
+      this.burst(at, 0.05, 'highpass', rand(2200, 3800), v, { attack: 0.001, pan });
+      this.thud(at, rand(520, 800), 110, 0.11, v * 0.8);
+    };
+    if (what === 'groan') {
+      this.thud(t, rand(130, 160), 62, 1.3, 0.3);
+      this.thud(t + 0.18, rand(240, 300), 95, 0.8, 0.12);
+      snap(t + 0.05, 0.08, rand(-0.5, 0.5));
+    } else if (what === 'crack') {
+      snap(t, 0.4);
+      this.thud(t + 0.02, 700, 70, 0.55, 0.25); // singing away through the sheet
+      snap(t + rand(0.12, 0.25), 0.18, rand(-0.6, 0.6));
+    } else if (what === 'split') {
+      let at = t;
+      for (let i = 0; i < 7; i++) { snap(at, 0.45 * (1 - i / 10), rand(-0.8, 0.8)); at += rand(0.04, 0.13); }
+      this.thud(t, 170, 50, 1, 0.4);
+    } else {
+      for (let i = 0; i < 9; i++) snap(t + rand(0, 0.22), rand(0.2, 0.5), rand(-0.6, 0.6));
+      this.burst(t, 0.35, 'lowpass', 900, 0.6, { attack: 0.003, sweepTo: 160, buffer: this.brown });
+    }
+  }
+
   // A fire put out: a rush of steam dying away, with a few last spits.
   douse() {
     const ctx = this.ctx;
@@ -699,20 +727,59 @@ export class Sound {
     return lasts;
   }
 
-  // You, shivering: a breath drawn in by shudders and let go the same way, with
-  // your teeth chattering through it. `cold` (0 to 1) makes it longer and louder.
+  // You, shivering: a breath sucked in, and let go in a shudder with a little
+  // voice in it. Each is one breath, shaken 8 or 9 times a second but never quite
+  // stopped: puffs with gaps between them sound like a machine. No chattering
+  // teeth, on purpose. `cold` (0 to 1) makes it longer and louder.
   shiver(cold: number) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    const t = ctx.currentTime + 0.005, drawn = 4 + Math.round(cold * 2), gone = drawn + 2;
-    for (let i = 0; i < drawn; i++) this.breathe(t + i * 0.1 + rand(0, 0.02), 0.09, (0.1 + 0.1 * cold) * (0.6 + 0.4 * i / drawn), false);
-    const out = t + drawn * 0.1 + 0.15;
-    for (let i = 0; i < gone; i++) this.breathe(out + i * 0.12 + rand(0, 0.02), 0.13, (0.09 + 0.09 * cold) * (1 - 0.7 * i / gone), true);
-    // Teeth: small dry clicks, in a run or two.
-    for (let at = t + 0.2; at < out + gone * 0.12; at += rand(0.075, 0.1)) {
-      if (Math.sin((at - t) * 5) < -0.2) continue;
-      this.burst(at, 0.014, 'bandpass', rand(2100, 2900), (0.05 + 0.07 * cold) * rand(0.6, 1), { Q: 2.5, attack: 0.001 });
+    const t = ctx.currentTime + 0.02, drawn = rand(0.45, 0.6) + 0.15 * cold;
+    this.shudder(t, drawn, 0.2 + 0.12 * cold, false);
+    this.shudder(t + drawn + rand(0.12, 0.22), rand(0.75, 0.95) + 0.35 * cold, 0.24 + 0.14 * cold, true);
+  }
+
+  // One breath, in or out, shaken by shivering. Going out it has some voice in
+  // it, low and unsteady, that each shake jolts upwards.
+  private shudder(at: number, length: number, level: number, out: boolean) {
+    const ctx = this.ctx!, air = ctx.createBufferSource(), husk = ctx.createGain(), shaken = ctx.createGain(), end = at + length + 0.25;
+    air.buffer = this.noise; air.loop = true;
+    air.connect(husk).connect(shaken);
+    const osc = out ? ctx.createOscillator() : null, throat = ctx.createGain(), pitch = rand(128, 142);
+    if (osc) {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(pitch, at);
+      throat.gain.setValueAtTime(0, at);
+      throat.gain.linearRampToValueAtTime(0.3, at + length * 0.2);
+      throat.gain.setTargetAtTime(0, at + length * 0.55, length * 0.14); // only breath by the end
+      osc.connect(throat).connect(shaken);
+      osc.start(at); osc.stop(end);
     }
+    // In through the teeth, or out through a mouth held half shut.
+    const formants: [number, number, number][] = out ? [[520, 4, 1], [1350, 6, 0.4], [2450, 7, 0.18]] : [[620, 3, 0.25], [2100, 4, 0.6], [3700, 4, 0.5]];
+    const size = rand(0.96, 1.05);
+    for (const [f, Q, loud] of formants) {
+      const band = ctx.createBiquadFilter(), g = ctx.createGain();
+      band.type = 'bandpass'; band.Q.value = Q; g.gain.value = loud * 2.5;
+      band.frequency.setValueAtTime(f * size, at);
+      band.frequency.linearRampToValueAtTime(f * size * (out ? 0.88 : 1.08), at + length);
+      shaken.connect(band).connect(g).connect(this.master);
+    }
+    shaken.gain.setValueAtTime(0, at);
+    for (let s = 0; s < length;) {
+      const p = s / length, gap = rand(0.095, 0.135) * (1 + 0.25 * p);
+      const swell = level * (out ? Math.min(1, 0.5 + p * 4) * (1 - 0.75 * p) : 0.45 + 0.55 * p) * rand(0.75, 1);
+      shaken.gain.setTargetAtTime(swell, at + s, 0.016);
+      shaken.gain.setTargetAtTime(swell * rand(0.25, 0.45), at + s + gap * 0.45, 0.022);
+      if (osc) {
+        const falls = pitch * (1 - 0.18 * p);
+        osc.frequency.setTargetAtTime(falls * rand(1.05, 1.13), at + s, 0.014);
+        osc.frequency.setTargetAtTime(falls * 0.97, at + s + gap * 0.4, 0.025);
+      }
+      s += gap;
+    }
+    shaken.gain.setTargetAtTime(0, at + length, 0.035);
+    air.start(at, Math.random() * 1.5); air.stop(end);
   }
 
   // Mushrooms picked: a brush of leaves, and a few soft stems snapped.

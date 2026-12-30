@@ -74,7 +74,7 @@ describe('snow', () => {
     expect(e.snow.fallen).toBe(true);
     e.snow.settle(WINTER);
     const save = JSON.parse(JSON.stringify(e.toSave()));
-    expect(new Expedition(terrain, save).snow.toSave()).toEqual({ fallen: true, lying: true });
+    expect(new Expedition(terrain, save).snow.toSave()).toEqual({ fallen: true, lying: true, since: WINTER });
     delete save.snow; // from an older build
     expect(new Expedition(terrain, save).snow.lying).toBe(false);
   });

@@ -26,7 +26,10 @@
 // you next rest; snow=0 without. leaves=turned, bare or green does the same
 // for the trees (by default bare with snow=1). frost=1 starts with that much
 // frost, which goes as the morning would take it (try hour=7), and mist=1 the
-// same for mist in low ground. rainbow=1 has a rainbow whenever the sun is out
+// same for mist in low ground. near=ice starts you `away` (12) metres from thin ice
+// on a frozen lake, facing it, on day 52 unless you say, near=flaw the same (20) from
+// a weak spot in ice that looks sound, and ice=5 makes sound ice everywhere that many
+// cm thick (thinIce.ts; 20 is as thick as it gets). rainbow=1 has a rainbow whenever the sun is out
 // and low enough, opposite it, and rainbow=2 a double one (try hour=18&weather=clear, looking east).
 // twilight=crimson (or any of PALETTES in twilight.ts) paints sunrise and sunset
 // those colours, by themselves. stars=stag (or any of CONSTELLATIONS) starts you
@@ -80,6 +83,7 @@ import type { WeatherEvent, WeatherType } from '../weather';
 import { DAYS_PER_SEASON, getSeasonLabel, isWinter } from '../weather';
 import { createTerrain, drawnGround, drawnHeight, findStart, METRES_PER_TILE, type Terrain, type TerrainSample } from './terrain';
 import { freezes, isWarm, snowless } from './snowfall';
+import { flawedAt, GO_LIGHTLY, HOLDS, HOLE, Ice, stillOpen, thinnessAt, WAY_OUT, type IceMark } from './thinIce';
 import { Settlements, type Site } from './settlements';
 import { SettlementModels, type Land } from './settlementModels';
 import { Briefing, FAREWELL, PASSAGES, TAKE_THEM, WELCOME } from './briefing';
@@ -96,7 +100,7 @@ import { SHELTERS, Trees, speciesAt, type SpeciesId } from './trees';
 import { Grass, coverAt } from './grass';
 import { CROUCH, coverFrom, pastTrunks, presence, type Presence } from './stealth';
 import { BERRIES_ON_SPRIG, CAPS_IN_PATCH, Debris, debrisAt, debrisTuning, isBerries, type FruitingBush, type Patch } from './debris';
-import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, leavesUniform, lensesUniform, lightFrom, mist, rainbow, setTwilight, snowUniform } from './environment';
+import { Environment, createGroundMaterial, createWaterMaterial, currentUniform, frostUniform, iceLook, leavesUniform, lensesUniform, lightFrom, mist, rainbow, setTwilight, snowUniform } from './environment';
 import { ARTIFACTS, ARTIFACT_IDS, isArtifact, own, traderHas, type ArtifactId } from './artifacts';
 import { mistAt } from './mist';
 import { isDouble, rainbowAt } from './rainbow';
@@ -320,13 +324,15 @@ const asItIs: Terrain = { ...terrain, sample: (x, y) => expedition.ground(x, y) 
 const CANOE_TREE_REACH = 50; // metres
 expedition.treesNear = (x, y) => settings.trees ? trees.countNear(x, y, CANOE_TREE_REACH / settings.metresPerTile) : null;
 const toFace = CONSTELLATIONS.find(c => c.id === params.get('stars')); // for testing
-if (params.has('day') || toFace) expedition.stats.daysTraveled = num('day', toFace?.evening ?? 0) + expedition.hour / 24;
+const toFlaw = params.get('near') === 'flaw', toIce = toFlaw || params.get('near') === 'ice'; // likewise
+if (params.has('day') || toFace || toIce) expedition.stats.daysTraveled = num('day', toFace?.evening ?? (toIce ? 52 : 0)) + expedition.hour / 24;
 if (params.has('hour') || toFace) expedition.hour = num('hour', toFace ? 22.5 : 9);
 if (params.has('hungry')) expedition.stats.hunger = num('hungry', 24);
 if (params.has('wet')) expedition.stats.wetPenalty = num('wet', 30);
-if (params.has('snow')) expedition.snow.lying = num('snow', 1) !== 0;
+if (params.has('snow') || toIce) expedition.snow.lying = num('snow', 1) !== 0;
+if (params.has('ice')) expedition.iceOverride = num('ice', 5);
 if (params.has('leaves')) expedition.foliage.leaves = (['turned', 'bare'] as const).find(l => l === params.get('leaves')) ?? 'green';
-else if (params.has('snow') && expedition.snow.lying) expedition.foliage.leaves = 'bare';
+else if ((params.has('snow') || toIce) && expedition.snow.lying) expedition.foliage.leaves = 'bare';
 const weatherFx = new WeatherFx(scene);
 const fires = new CampfireSprites();
 const campModel = new CampModel();
@@ -740,6 +746,28 @@ if (/^(meadow|giants|mesas|hoodoos|arch|tors|columns|stacks|falls|whale|whalehou
     }
     if (!params.has('yaw')) yaw = Math.atan2(player.x - w.x, player.y - w.y);
     if (!params.has('pitch')) pitch = { meadow: -0.12, giants: 0.12, mesas: 0.04, hoodoos: 0.03, arch: 0.08, tors: 0.03, columns: 0.08, stacks: 0.05, falls: 0.08, whale: 0.03, mammoths: -0.02 }[w.kind];
+  }
+}
+if (toIce) {
+  // Sound ice or the shore, by the nearest thin ice over deep water, or by a weak spot in what looks sound.
+  const away = num('away', toFlaw ? 20 : 12) / settings.metresPerTile, from = { x: player.x, y: player.y };
+  const flawed = (x: number, y: number) => flawedAt(x, y, expedition.stats.daysTraveled, 0);
+  const thinAt = (x: number, y: number) => { const s = terrain.sample(x, y); return freezes(terrain, s) ? thinnessAt(s, x, y) : null; };
+  for (let r = 0, found = false; !found && r < 3000; r += 3) for (let a = 0; !found && a < Math.PI * 2; a += 3 / Math.max(3, r)) {
+    const x = from.x + Math.cos(a) * r, y = from.y + Math.sin(a) * r;
+    if (toFlaw) {
+      if (flawed(x, y) > 5) continue;
+      const thin = thinAt(x, y);
+      if (thin === null || Math.abs(thin) > 0.05) continue;
+    } else if ((thinAt(x, y) ?? 0) < 0.45) continue;
+    for (let b = 0; !found && b < Math.PI * 2; b += Math.PI / 8) {
+      const dx = Math.cos(b) * away, dy = Math.sin(b) * away, there = thinAt(x + dx, y + dy);
+      if (away && (there === null ? terrain.sample(x + dx, y + dy).wet > 0 : there > 0.1 || (toFlaw && flawed(x + dx, y + dy) < HOLDS.running))) continue;
+      found = true;
+      player.x = x + dx; player.y = y + dy;
+      if (!params.has('yaw')) yaw = Math.atan2(dx, dy);
+      if (!params.has('pitch')) pitch = -0.2;
+    }
   }
 }
 if (params.get('near') === 'water') {
@@ -3859,6 +3887,56 @@ function underIce() {
   return expedition.snow.lying && s.wet > 0 && (s.waterLevel - s.height) * settings.verticalScale > ICE_STEP && !onStone(player.x, player.y);
 }
 
+// Thin ice (thinIce.ts): what you've put on it, and the cracks that has left, which go as you move on.
+const tread = new Ice();
+const MOST_CRACKS = 6, CANOE_BACK = 6; // and how many metres back your canoe lands if you go through with it
+const BETWEEN_TRIES = 0.9; // seconds between one piece of the edge breaking off as you climb out and the next
+let iceCracks: IceMark[] = [], edgeBroke = -Infinity, toldLightly = false, toldWayOut = false;
+function treadIce(dt: number, running: boolean) {
+  const { x, y } = player, m = settings.metresPerTile;
+  if (climb || player.fly || isHelpless() || bed || seated || dropping.isAirborne || expedition.inHole(x, y)) return;
+  const onIce = expedition.isIce(x, y) && !onStone(x, y);
+  const creak = tread.update(dt, onIce ? { thick: expedition.iceThickness(x, y), flawed: expedition.iceFlawed(x, y), crouched: crouching, running, canoe: expedition.hasCanoe } : null);
+  if (!creak) return;
+  sound.ice(creak);
+  if (creak === 'groan' && !toldLightly) { toldLightly = true; hud.say(GO_LIGHTLY); }
+  if (creak === 'crack' || creak === 'split') iceCracks = [...iceCracks, { x: x * m, z: y * m, hole: 0, cracks: creak === 'crack' ? 2 : 3.5 }].slice(-MOST_CRACKS);
+  if (creak === 'split') lurch = Math.max(lurch, 0.4);
+  if (creak === 'through') goThrough();
+}
+
+function goThrough() {
+  const m = settings.metresPerTile, { x, y } = player;
+  expedition.cancelAction();
+  if (expedition.hasCanoe) {
+    // It goes down flat on the ice behind you, or wherever else there's room, clear of the hole.
+    const back = Math.hypot(velocity.x, velocity.y) > 0.5 ? Math.atan2(-velocity.y, -velocity.x) : Math.atan2(Math.cos(yaw), Math.sin(yaw));
+    const ways = [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI].map(turn => ({ a: back + turn, x: x + Math.cos(back + turn) * CANOE_BACK / m, y: y + Math.sin(back + turn) * CANOE_BACK / m }));
+    const way = ways.find(w => isOpen(w.x, w.y)) ?? ways[0];
+    expedition.beach(way.x, way.y, -way.a); // lying across the way to it
+  }
+  expedition.breakIce(x, y, HOLE.r / m);
+  tread.reset();
+  striders.drop();
+  velocity.x *= 0.1; velocity.y *= 0.1;
+  crouching = false;
+  lurch = 1;
+  hurt = Math.max(hurt, 0.3);
+  sound.splash(1);
+  sound.gasp();
+  const level = expedition.ground(x, y).waterLevel * settings.verticalScale;
+  smoke.plume(new THREE.Vector3(x * m, level, y * m), new THREE.Vector3(0, -1, 0), [0.8, 0.86, 0.9], 0, true);
+  if (!toldWayOut) { toldWayOut = true; hud.say(WAY_OUT); }
+}
+
+// The holes and cracks round you, as the ice is drawn.
+function showIce() {
+  const m = settings.metresPerTile;
+  if (!expedition.snow.lying) iceCracks = [];
+  iceLook.sound = expedition.soundIce;
+  iceLook.marks = [...stillOpen(expedition.holes, expedition.stats.daysTraveled).map(h => ({ x: h.x * m, z: h.y * m, hole: h.r * m, cracks: h.r * m * 2.2 })), ...iceCracks];
+}
+
 // Starts you climbing, if you're in the water heading for ice, or stones you can climb.
 function climbOut(heading: { x: number; y: number }) {
   const m = settings.metresPerTile, vs = settings.verticalScale, s = expedition.ground(player.x, player.y);
@@ -3866,10 +3944,19 @@ function climbOut(heading: { x: number; y: number }) {
   if (!speed || player.fly || s.wet <= 0 || onStone(player.x, player.y)) return;
   const level = s.waterLevel * vs, on = (d: number) => ({ x: player.x * m + heading.x / speed * d, z: player.y * m + heading.y / speed * d, top: level });
   const ice = (p: { x: number; z: number }) => expedition.isIce(p.x / m, p.z / m) && !solids.blocked(p.x, p.z, level);
-  const edge = on(ONTO_ICE.reach), over = on(ONTO_ICE.over);
-  const spot = underIce() && ice(edge) ? (ice(over) ? over : edge)
+  const edge = on(ONTO_ICE.reach), over = on(ONTO_ICE.over), iceAhead = underIce() && ice(edge);
+  if (iceAhead && clock - edgeBroke < BETWEEN_TRIES && clock >= edgeBroke) return;
+  const spot = iceAhead ? (ice(over) ? over : edge)
     : solids.ledge(player.x * m, player.y * m, heading.x / speed, heading.y / speed, player.feet, level);
   if (!spot) return;
+  if (iceAhead && !tread.haul(expedition.iceThickness(spot.x / m, spot.z / m))) {
+    edgeBroke = clock;
+    expedition.breakIce(edge.x / m, edge.z / m, HOLE.edge / m);
+    velocity.x = velocity.y = 0;
+    lurch = Math.max(lurch, 0.6);
+    sound.ice('through'); sound.stroke();
+    return;
+  }
   climb = new Climb({ x: player.x, y: player.y, eye: player.eye }, { x: spot.x / m, y: spot.z / m, eye: spot.top + EYE_HEIGHT });
   stopAfterClimb = true;
   velocity.x = velocity.y = drift.x = drift.y = 0;
@@ -3904,7 +3991,7 @@ const STEP_IN = 1.7; // metres from its middle line from which stepping towards 
 const CLEAR = 1.5;   // metres further you must walk from the one you've stepped out of
 let landedFrom: Canoe | null = null;
 function stepAboard() {
-  if (expedition.hasCanoe || expedition.action) return;
+  if (expedition.hasCanoe || expedition.action || expedition.inHole(player.x, player.y)) return;
   const m = settings.metresPerTile;
   for (const c of expedition.canoes) {
     const ahead = { x: -Math.sin(c.heading), y: -Math.cos(c.heading) }; // towards the bow
@@ -4118,6 +4205,8 @@ function move(dt: number) {
     }
   }
 
+  if (!paddling) treadIce(dt, running);
+
   if (climb) {
     const at = climb.update(dt);
     player.x = at.x; player.y = at.y; player.eye = at.eye;
@@ -4126,6 +4215,7 @@ function move(dt: number) {
     if (climb.done) {
       const ice = expedition.isIce(player.x, player.y) && !onStone(player.x, player.y);
       climb = null;
+      if (ice && Math.min(expedition.iceThickness(player.x, player.y), expedition.iceFlawed(player.x, player.y)) < HOLDS.walking) crouching = true; // you know better than to stand
       justClimbed = stopAfterClimb && !ice; // there's a whole lake of it to walk across
       sound.footstep(ice ? 'ice' : 'stone', 1);
     }
@@ -4441,6 +4531,7 @@ function tick(now: number) {
   const frosty = isWarm(terrain, about) ? 0 : frostAt(daysTraveled, weather, tempF), slowly = Math.abs(daysTraveled - frostedAt) * 24;
   frostUniform.value += THREE.MathUtils.clamp(frosty - frostUniform.value, -slowly, slowly);
   frostedAt = daysTraveled;
+  showIce();
   fallingLeaves.update(clock, feet.x, feet.z, settings.metresPerTile, wind, env.daylight, innerHeight * renderer.getPixelRatio() / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), grass.broadleaves, drawnAt);
   const unseen = repose.lids === 1; // more time to lay things out afresh, when snow or leaves have come or gone
   debris.update(player.x, player.y, settings.metresPerTile, settings.verticalScale, unseen ? 12 : 1.5);

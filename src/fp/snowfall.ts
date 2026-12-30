@@ -6,18 +6,20 @@
 import { isWinter, type WeatherEvent } from '../weather';
 import { smoothstep, type Terrain, type TerrainSample } from './terrain';
 
-export interface SnowSave { fallen: boolean; lying: boolean }
+export interface SnowSave { fallen: boolean; lying: boolean; since?: number }
 
 export class SnowCover {
   fallen: boolean; // whether any has fallen on you this winter
   lying: boolean;
+  since?: number;  // the day it settled, and the lakes froze, if that's known
 
   constructor(save?: SnowSave) {
     this.fallen = save?.fallen ?? false;
     this.lying = save?.lying ?? false;
+    this.since = save?.since;
   }
 
-  toSave(): SnowSave { return { fallen: this.fallen, lying: this.lying }; }
+  toSave(): SnowSave { return { fallen: this.fallen, lying: this.lying, since: this.since }; }
 
   // The weather where you are, as time goes by.
   feel(daysTraveled: number, weather: WeatherEvent) {
@@ -30,6 +32,7 @@ export class SnowCover {
     const lies = isWinter(daysTraveled) && (this.lying || this.fallen);
     if (lies === this.lying) return false;
     this.lying = lies;
+    this.since = lies ? daysTraveled : undefined;
     return true;
   }
 }
@@ -56,7 +59,8 @@ export function snowless(terrain: Biomes, s: TerrainSample): number {
 const LAKE_SHORE = 0.3; // `wet` out to which a lake's bed counts as its shore, so that the snow doesn't stop short
 
 // ── Ice ──
-// While snow lies, the lakes are frozen, hard enough to walk on anywhere.
+// While snow lies, the lakes are frozen, though not everywhere hard enough to
+// walk on: how thick the ice is, and going through it, is thinIce.ts.
 // Rivers stay open, through a lake too, and so does the sea.
 
 // Above 0 where a lake freezes in winter, and round its shore, and 0 or below everywhere else.

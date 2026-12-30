@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { BIOMES } from '../biomes';
 import { iceAt, snowless } from './snowfall';
+import { thinnessAt } from './thinIce';
 import { smoothstep, type Terrain, type TerrainSample } from './terrain';
 
 // Offsets in moisture and elevation whose biome colours are averaged for the ground.
@@ -20,6 +21,7 @@ const ROOT_SIZE = 1024;  // tiles
 const SPLIT     = 1.4;   // split when closer than SPLIT * patch size
 const EVICT_FRAMES = 240;
 const FLOW_CELL = 8;     // tiles: patches coarser than this show no current (it's faded out by then)
+const THIN_CELL = 2;     // tiles: and coarser than this, none of the ice's thin patches, which are too small for them
 // tiles: patches this big or bigger take their ground from `far`. They're drawn only from SPLIT times this off, further
 // than villages are built; smaller ones reach no further than settlements are worked out ahead (SMOKE in settlementModels.ts).
 const FAR_PATCH = 128;
@@ -176,7 +178,7 @@ export class TerrainMesh {
     // The river's way and strength, and its fall per tile, for the water to
     // run downstream. Far off, where you couldn't see it move, none.
     const waterFlow = new Float32Array(V * V * 3);
-    const waterIce = new Float32Array(V * V); // over 0 where it freezes in winter
+    const waterIce = new Float32Array(V * V * 2); // over 0 where it freezes in winter, and how thin the ice is there
     const flowing = cell <= FLOW_CELL;
     const near   = new Uint8Array(V * V);
 
@@ -200,7 +202,9 @@ export class TerrainMesh {
       // cells that straddle a bank don't show floating water.
       const y = near[v] ? s.waterLevel : Math.min(s.waterLevel, s.height - 2);
       waterPos[o] = i * cell; waterPos[o + 1] = y; waterPos[o + 2] = j * cell;
-      waterIce[v] = Math.max(-1, Math.min(1, iceAt(this.terrain, s)));
+      waterIce[v * 2] = Math.max(-1, Math.min(1, iceAt(this.terrain, s)));
+      // Out in a river too, though it never freezes, or the ice would seem to thicken towards its edge.
+      if (near[v] && cell <= THIN_CELL) waterIce[v * 2 + 1] = thinnessAt(s, p.x + i * cell, p.y + j * cell);
       if (flowing && s.wet > -0.3) {
         const f = this.terrain.flow(p.x + i * cell, p.y + j * cell);
         waterFlow[o] = f.x; waterFlow[o + 1] = f.y; waterFlow[o + 2] = f.fall;
@@ -241,7 +245,7 @@ export class TerrainMesh {
       const wgeo = new THREE.BufferGeometry();
       wgeo.setAttribute('position', new THREE.BufferAttribute(waterPos, 3));
       wgeo.setAttribute('flow', new THREE.BufferAttribute(waterFlow, 3));
-      wgeo.setAttribute('ice', new THREE.BufferAttribute(waterIce, 1));
+      wgeo.setAttribute('ice', new THREE.BufferAttribute(waterIce, 2));
       wgeo.setIndex(waterIdx);
       wgeo.computeVertexNormals();
       group.add(new THREE.Mesh(wgeo, this.waterMat));

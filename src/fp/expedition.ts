@@ -26,6 +26,7 @@ import { FIRE_GUARDS, RACK_HOLDS, RACK_TIMBER, RACK_TREES, RACK_WORK_DAYS, raidC
 import { dawnsBy } from './spoilage';
 import { afterNight, TRAP_SMELT, TRAP_WORK_DAYS, TRAPS_CARRIED, TRAPS_LEFT, TRAPS_SEEN, TRAPS_SET, type Trap } from './traps';
 import { freezes, frozenOver, SnowCover, type SnowSave } from './snowfall';
+import { flawedAt, isOpen, soundIce, stillOpen, thinnessAt, type Hole } from './thinIce';
 import { METRES_PER_TILE, type Terrain, type TerrainSample } from './terrain';
 
 // Real seconds per game day. playerStats.ts counts 120; on foot that would put
@@ -132,6 +133,7 @@ export interface ExpeditionSave {
   foliage?: FoliageSave;     // and from before the leaves turned
   picked?: Record<string, number>; // and from before you could pick mushrooms
   injury?: Injury | null;    // and from before you could fall
+  holes?: Hole[];            // and from before you could go through the ice
 }
 
 interface Taken { raw: number[]; cooked: number }
@@ -154,6 +156,8 @@ export class Expedition {
   traps: Trap[];            // for rabbits (traps.ts), where you've set them
   landed: Landed[];         // fish lying on the bank where you caught them (fishing.ts)
   injury: Injury | null;    // from a bad tumble (footing.ts), one at a time
+  holes: Hole[];            // where you've gone through the ice (thinIce.ts), till they freeze over
+  iceOverride: number | null = null; // cm of sound ice, for testing
   private trapWork: { built: number }; // the one you're making: there's nothing to see of it till it's in your pack
   private dawns: number;    // as of the last step (dawnsBy)
   private woke = -Infinity; // when you last finished a rest, in days
@@ -219,6 +223,7 @@ export class Expedition {
     this.traps = save?.traps ?? [];
     this.landed = save?.landed ?? [];
     this.injury = save?.injury ?? null;
+    this.holes = save?.holes ?? [];
     this.trapWork = { built: save?.trapWork ?? 0 };
     this.dawns = dawnsBy(this.stats.daysTraveled);
     this.picked = { ...save?.picked };
@@ -241,6 +246,7 @@ export class Expedition {
       trapWork: this.trapWork.built,
       landed: this.landed,
       injury: this.injury,
+      holes: stillOpen(this.holes, this.stats.daysTraveled),
       camp: this.camp?.made ? this.camp : null,
       snow: this.snow.toSave(),
       foliage: this.foliage.toSave(),
@@ -257,12 +263,31 @@ export class Expedition {
   // The ground as it is now: while the lakes are frozen, their ice is dry ground at the water's level.
   ground(x: number, y: number): TerrainSample {
     const s = this.terrain.sample(x, y);
-    return this.snow.lying ? frozenOver(this.terrain, s) : s;
+    return this.snow.lying && !this.inHole(x, y) ? frozenOver(this.terrain, s) : s;
   }
 
   // Whether there's ice at a spot, over what's a lake the rest of the year.
   isIce(x: number, y: number): boolean {
-    return this.snow.lying && freezes(this.terrain, this.terrain.sample(x, y));
+    return this.snow.lying && !this.inHole(x, y) && freezes(this.terrain, this.terrain.sample(x, y));
+  }
+
+  // Whether a spot is in a hole in the ice, that you or its broken edge fell through.
+  inHole(x: number, y: number): boolean {
+    return this.snow.lying && this.holes.some(h => Math.hypot(h.x - x, h.y - y) < h.r && isOpen(h, this.stats.daysTraveled));
+  }
+  breakIce(x: number, y: number, r: number) {
+    const day = this.stats.daysTraveled;
+    this.holes = [...stillOpen(this.holes, day), { x, y, r, day }];
+  }
+
+  // How thick the ice is, in cm: where it's sound, and at a spot, wherever there's any.
+  get soundIce(): number { return this.iceOverride ?? soundIce(this.stats.daysTraveled, this.snow.since); }
+  iceThickness(x: number, y: number): number {
+    return this.soundIce * (1 - thinnessAt(this.terrain.sample(x, y), x, y));
+  }
+  // And as good as how thick, for any weak spot there that doesn't show.
+  iceFlawed(x: number, y: number): number {
+    return flawedAt(x, y, this.stats.daysTraveled, thinnessAt(this.terrain.sample(x, y), x, y));
   }
 
   conditions(x: number, y: number) {
@@ -662,6 +687,7 @@ export class Expedition {
   canoeRefusal(x: number, y: number): string | null {
     const option = this.canoeOption(x, y);
     if (option === 'paddling') return 'Paddle ashore to get out.';
+    if (option === 'carry' && this.inHole(x, y)) return 'Get out of the water first.';
     if (option === 'carry' || option === 'set_down') return null;
     return this.cantWorkWood(x, y) ?? (option === 'resume' ? null : this.cantBuild(x, y, 'canoe', CANOE_TREES, CANOE_TIMBER));
   }
@@ -1033,7 +1059,7 @@ export class Expedition {
     const felt = here.tempF - rainChill(here.weather, cover) + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y), stats.wetPenalty) ?? 0);
     updateStats(
       stats, ruleDelta, tilesMoved, biome, felt, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
-      inWater && !usingCanoe && (isWinter(stats.daysTraveled) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
+      inWater && !usingCanoe && ((isWinter(stats.daysTraveled) || this.inHole(x, y)) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
       { cover, airF: here.tempF },
     );
 

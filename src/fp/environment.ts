@@ -6,6 +6,7 @@ import { SUNRISE, SUNSET } from '../playerStats';
 import type { SkyState } from './weatherFx';
 import { moonAt } from './heavens';
 import { Stars } from './stars';
+import { FULL, HOLDS, type IceMark } from './thinIce';
 import { HEIGHTS, PALETTES, type Colours, type Twilight } from './twilight';
 
 const NOISE_GLSL = /* glsl */`
@@ -125,6 +126,25 @@ export function measureFrom(camera: THREE.Camera) {
   for (const p of [groundPattern, waterPattern]) p.measureFrom(at[12], at[14], uniforms.uTime.value);
   measureAir(at[12], at[13], at[14], uniforms.uTime.value);
   for (const map of Object.values(castMaps)) map.measure(at[12], at[14]);
+  measureIce(at[12], at[14]);
+}
+// The ice on the lakes (thinIce.ts): how thick it is where it's sound, in cm, and the
+// holes and cracks in it near you, which are measured from the camera like everything else.
+export const iceLook: { sound: number; marks: IceMark[] } = { sound: FULL, marks: [] };
+const MOST_MARKS = 16;
+export const iceUniforms = {
+  uSoundIce: { value: FULL },
+  uMarks: { value: Array.from({ length: MOST_MARKS }, () => new THREE.Vector4()) },
+  uMarkTurns: { value: new Array<number>(MOST_MARKS).fill(0) }, // each is turned its own way
+};
+export function measureIce(x: number, z: number) {
+  iceUniforms.uSoundIce.value = iceLook.sound;
+  iceUniforms.uMarks.value.forEach((v, i) => {
+    const mark = iceLook.marks[i];
+    if (!mark) { v.set(0, 0, 0, 0); return; }
+    v.set(mark.x - x, mark.z - z, mark.hole, mark.cracks);
+    iceUniforms.uMarkTurns.value[i] = Math.abs(mark.x * 7.31 + mark.z * 3.17) % 1;
+  });
 }
 /** Where the light on the land comes from: the sun, or the moon at night. */
 export const lightFrom = (): THREE.Vector3 => uniforms.uSunDir.value;
@@ -853,7 +873,8 @@ export function createGroundMaterial(): THREE.Material {
 }
 
 // Water, and in winter the ice on it, where `ice` (snowfall.ts `iceAt`) is over 0;
-// without that, it never freezes.
+// without that, it never freezes. Its second number, if it has one, is how thin
+// the ice is there (thinIce.ts `thinnessAt`).
 export function createWaterMaterial(): THREE.Material {
   const mat = new THREE.MeshPhongMaterial({
     color: '#1d4f6e', specular: '#8899aa', shininess: 120, transparent: true, opacity: 0.86,
@@ -862,12 +883,12 @@ export function createWaterMaterial(): THREE.Material {
   mat.onBeforeCompile = shader => {
     addWorldVaryings(shader, WATER_NOISE_GLSL, on);
     addHorizonFog(shader);
-    shader.uniforms.uSnow = snowUniform;
+    Object.assign(shader.uniforms, iceUniforms, { uSnow: snowUniform });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow; attribute float ice; varying float vIce;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 flow; varying vec3 vFlow; attribute vec2 ice; varying vec2 vIce;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFlow = flow; vIce = ice;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uSnow; uniform vec4 uCurrent; varying vec3 vFlow; varying float vIce;')
+      .replace('#include <common>', `#include <common>\nuniform float uTime, uSnow, uSoundIce, uMarkTurns[${MOST_MARKS}]; uniform vec4 uCurrent, uMarks[${MOST_MARKS}]; varying vec3 vFlow; varying vec2 vIce;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 at = vHaze.xz + uEye; // metres from home
         vec2 q = at * 0.6; float e = 0.15;
@@ -895,11 +916,31 @@ export function createWaterMaterial(): THREE.Material {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.86), foam * 0.6);
         diffuseColor.a = mix(diffuseColor.a, 1.0, foam * 0.6);
         // Ice, bare and dark in patches where the wind has swept it, with pale
-        // cracks across it, and snow drifted over the rest.
-        float frozen = uSnow * smoothstep(0.0, 0.015, vIce), drifted = 0.0;
+        // cracks across it, and snow drifted over the rest. Where it's too thin
+        // to walk on it's black, with the water showing through, and no snow.
+        float frozen = uSnow * smoothstep(0.0, 0.015, vIce.x), drifted = 0.0, thin = 0.0, fresh = 0.0;
+        if (frozen > 0.0) {
+          thin = 1.0 - smoothstep(${glsl(HOLDS.crouched)}, ${glsl(HOLDS.running)}, uSoundIce * (1.0 - vIce.y));
+          // Holes in it, their edges jagged, and the cracks running out from them.
+          for (int i = 0; i < ${MOST_MARKS}; i++) {
+            vec4 mark = uMarks[i];
+            vec2 from = vHaze.xz - mark.xy;
+            float off = length(from);
+            if (off >= max(mark.z * 1.15, mark.w) || off < 0.001) continue;
+            float turn = atan(from.y, from.x) / 6.2831853 + 0.5 + uMarkTurns[i];
+            float jag = abs(fract(turn * 5.0) - 0.5) + abs(fract(turn * 8.0 + 0.3) - 0.5); // 0 to 1; whole numbers, to meet where it comes round
+            if (off < mark.z * (0.85 + 0.3 * jag)) { frozen = 0.0; continue; }
+            float bend = 0.10 * sin(off * 2.3 + uMarkTurns[i] * 40.0) + 0.05 * sin(off * 6.1);
+            float ray = abs(fract(turn * 7.0 + bend) - 0.5) / 7.0 * 6.2831853 * off; // metres from the nearest
+            float ring = abs(off - mark.w * (0.42 + 0.16 * jag));
+            fresh = max(fresh, (1.0 - smoothstep(0.012, 0.035, min(ray, ring))) * (1.0 - smoothstep(0.6, 1.0, off / max(mark.w, 0.001))));
+          }
+        }
         if (frozen > 0.0) {
           float lie = ${on.noise(0.035, 11)} * 0.6 + ${on.noise(0.09, 5, 0.2)} * 0.28 + ${on.noise(0.5, 0, 1.1)} * 0.12;
-          drifted = smoothstep(0.42, 0.56, lie) * 0.92;
+          drifted = smoothstep(0.42, 0.56, lie) * 0.92 * (1.0 - smoothstep(0.0, 0.5, thin));
+          vec3 opened = mix(vec3(0.62, 0.70, 0.74), vec3(0.07, 0.13, 0.17), drifted); // new cracks: pale in bare ice, dark through snow
+          drifted *= 1.0 - fresh;
           // It's cracked into plates some 9 m across: how near the edge between the two nearest middles.
           vec2 bent = at / 9.0 + ${on.shift(1 / 9)} + 0.12 * vec2(${on.noise(0.5)}, ${on.noise(0.5, 40)}), first = vec2(9.0), second = vec2(9.0);
           for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
@@ -909,7 +950,12 @@ export function createWaterMaterial(): THREE.Material {
           float crack = 1.0 - smoothstep(0.002, 0.012, dot(0.5 * (first + second), normalize(second - first)));
           crack *= smoothstep(0.3, 0.55, ${on.noise(0.13, 70)}); // closed up here and there
           vec3 sheet = mix(vec3(0.17, 0.27, 0.33), vec3(0.34, 0.45, 0.50), ${on.noise(0.07, 30)});
-          sheet = mix(sheet, vec3(0.62, 0.70, 0.74), crack * 0.6 * resolved(at * 1.2));
+          sheet = mix(sheet, vec3(0.03, 0.06, 0.08), thin * 0.9);
+          // Feathers of frost and frozen bubbles, or you'd take it for open water.
+          float frost = smoothstep(0.45, 0.8, ${on.grain(0.8, 20)}) * 0.3 + smoothstep(0.66, 0.84, ${on.grain(9.7)}) * 0.45 * resolved(at * 14.0);
+          sheet = mix(sheet, vec3(0.45, 0.52, 0.56), thin * frost);
+          sheet = mix(sheet, vec3(0.62, 0.70, 0.74), crack * 0.6 * (1.0 - 0.8 * thin) * resolved(at * 1.2));
+          sheet = mix(sheet, opened, fresh * 0.9);
           sheet = mix(sheet, ${SNOW}, drifted) * (1.0 + (${on.noise(1.9)} - 0.5) * 0.12 * resolved(at * 1.9));
           diffuseColor = mix(diffuseColor, vec4(sheet, 1.0), frozen);
           wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), frozen));
