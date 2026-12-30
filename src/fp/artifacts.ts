@@ -68,10 +68,10 @@ export const isArtifact = (id: string): id is ArtifactId => id in ARTIFACTS;
 // steel, is etched with what may well be a serial number in that same strange,
 // unreadable script from the ruins. You quickly earn its undying loyalty."
 
-export const RUINS_HAVE = 0.5;   // the chance that a ruins has one
-export const TRADERS_HAVE = 0.5; // and that a village's trader does
-export const COIL_RECHARGE = 1;  // days
-export const CUFF_MENDS = 2;     // times as fast
+export const RUINS_HAVE = 0.5;    // the chance that a ruins has one
+export const TRADERS_HAVE = 0.75; // and that a village's trader does
+export const COIL_RECHARGE = 1;   // days
+export const CUFF_MENDS = 2;      // times as fast
 
 /** Yours, for good. */
 export function own(stats: PlayerStats, id: ArtifactId) {

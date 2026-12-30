@@ -37,15 +37,15 @@ describe('artifacts', () => {
     for (let i = 0; i < 100; i++) expect(artifactsLeft(`s${i}`, RUINS, [], new Set(RUINS)).get('ruins_0') ?? null).toBeNull();
   });
 
-  it('are had by about half of traders, never one you own, nor after a sale', () => {
+  it('are had by about three traders in four, never one you own, nor after a sale', () => {
     let have = 0;
     for (let i = 0; i < 1000; i++) {
       if (traderHas('s', `v${i}`, [], false)) have++;
       expect(traderHas('s', `v${i}`, ['night_lenses'], false)).not.toBe('night_lenses');
       expect(traderHas('s', `v${i}`, [], true)).toBeNull();
     }
-    expect(have / 1000).toBeGreaterThan(0.44);
-    expect(have / 1000).toBeLessThan(0.56);
+    expect(have / 1000).toBeGreaterThan(0.69);
+    expect(have / 1000).toBeLessThan(0.81);
   });
 
   it.each(ARTIFACT_IDS)('%s says which key uses it, if any', id => {

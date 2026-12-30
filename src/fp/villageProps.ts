@@ -56,12 +56,13 @@ export const WARES: Ware[] = [
     } },
 ];
 
-// An artifact, on a dark cloth of its own at the front, where nothing hides it from you.
+// An artifact, at the front between the hat and the boots, all of it on the
+// blanket's raised middle, or it would hang over the edge of that.
 export function artifactWare(id: ArtifactId): Ware {
-  const [w, h, d] = SIZE[id], x = 0, y = 0.095, z = 0.6;
+  const [w, h, d] = SIZE[id], x = -0.28, y = 0.09, z = 0.475;
   return {
     item: id, count: 1, called: `the ${ITEMS[id].name.toLowerCase()}`, box: [x, y + h / 2, z, w + 0.04, h, d],
-    draw: b => { b.box(x, 0.085, z, 0.3, 0.008, 0.21, '#2a2833', false).posed([x, y, z], [0, 0, 0], () => drawArtifact(b, id)); },
+    draw: b => { b.posed([x, y, z], [0, 0, 0], () => drawArtifact(b, id)); },
   };
 }
 
