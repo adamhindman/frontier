@@ -134,8 +134,9 @@ export function traps(b: Builder, x: number, y: number, z: number) {
   });
 }
 
-// The shield of a soldier in one of the armies that met when the empire fell:
-// its own foot's, round and red, or the riders' who broke it, long and blue.
+// The shield of a soldier in one of the armies the Brennoi walked away from: the
+// empire's own foot's, round and red, or the Hargan riders', long and blue, whom
+// the second capital had hired (brennoiVillage.ts).
 // Drawn lying against a wall at `at`, facing +z unless turned.
 export type Army = 'empire' | 'riders';
 export function shield(b: Builder, at: Point, facing: number, army: Army, s = 1, roll = 0) {

@@ -102,20 +102,11 @@ describe('updateStats rest', () => {
     expect(stats.energy).toBeGreaterThan(20);
   });
 
-  it('restores warmth to near 82 after resting in a shelter', () => {
+  it('still loses warmth in the cold when resting without a fire', () => {
     const stats = createStats();
     stats.daysTraveled = 20 / 24; // 8 PM
-    stats.warmth = 60;
-    // Half-day rest: realSecs = max(min(0.5, 5), 1) * 1.5 = 1.5 s, so 1.5 s is the whole rest.
-    stats.activeAction = rest();
-    updateStats(stats, 1.5, 0, plainsBiome, 28, 'shelter');
-    expect(stats.warmth).toBeCloseTo(82, 0);
-  });
-
-  it('still loses warmth in the cold when resting without shelter or fire', () => {
-    const stats = createStats();
-    stats.daysTraveled = 20 / 24;
     stats.warmth = 80;
+    // Half-day rest: realSecs = max(min(0.5, 5), 1) * 1.5 = 1.5 s, so 1.5 s is the whole rest.
     stats.activeAction = rest();
     updateStats(stats, 1.5, 0, plainsBiome, 28, false);
     expect(stats.warmth).toBeLessThan(80);

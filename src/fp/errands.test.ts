@@ -116,7 +116,7 @@ describe('what’s said', () => {
   it('tells you plainly how it’s done', () => {
     const p = { nation: 'hargan', woman: false } as const;
     expect(told(p, tasks[0], at)).toBe('The wolves come at night to the carcasses south of the village. By day they lie up about 2 miles northeast. Kill the big white one that leads them, and the rest won’t come back.');
-    expect(told(p, tasks[2], at)).toBe('Take it to the elder of an Aurenni homestead, about 4 miles east of here. It’s marked on your map.');
+    expect(told(p, tasks[2], at)).toBe('Take it to the elder of an Oranti homestead, about 4 miles east of here. It’s marked on your map.');
     expect(told(p, tasks[3], at)).toBe('Bring him eight pieces of meat. Raw, cooked or smoked will do.');
   });
 
@@ -135,7 +135,7 @@ describe('what’s said', () => {
 
   it('lists what you’re on in the journal, till you’re far off, but a bundle till it’s delivered', () => {
     expect(entry(errand(tasks[0]))).toEqual({ title: 'Kill the white wolf that raids a Hargan village', detail: 'The wolves come at night to the carcasses south of the village. By day they lie up about 2 miles northeast.' });
-    expect(entry(errand(tasks[2])).title).toBe('Take a bundle to the elder of an Aurenni homestead');
+    expect(entry(errand(tasks[2])).title).toBe('Take a bundle to the elder of an Oranti homestead');
     expect(entry(errand(tasks[4])).title).toBe('Bring five fish to the hunter of a Hargan village');
     const far = { x: 5000, y: 0 };
     expect(isListed(errand(tasks[0]), at)).toBe(true);

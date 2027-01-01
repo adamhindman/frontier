@@ -1,6 +1,7 @@
-// A Brennoi village, for village.html. Their forebears were soldiers of both
-// the armies that met when the empire fell, who hung up their arms in the trees
-// the night before the battle and walked into the forest together. There are
+// A Brennoi village, for village.html. Their forebears had left the empire and
+// built a second capital, and hired Hargan riders to fight the first. The night
+// before the battle, the soldiers of both sides hung up their arms in the trees
+// and walked into the forest together. There are
 // many such villages, and each is built round a great oak of its own, hung with
 // arms handed down from the war, to stand for that night. It can't be seen from
 // outside: the only way in is hidden, and turf roofs look like the forest floor.

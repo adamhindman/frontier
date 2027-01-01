@@ -16,7 +16,7 @@ export const PASSAGES: Passage[] = [
     '“The long-awaited day has arrived, wouldn’t you say? Time to take the first steps into this new continent we’ve journeyed to.”',
   ],
   [
-    '“Transpelagia was almost forgotten, along with the secrets of the Aurenni who were once its masters. A shameful and tragic loss for the world, which at last we have the means to redress. And I’m just the man to do it!”',
+    '“Transpelagia was almost forgotten, along with the secrets of the Aurantines who were once its masters. A shameful and tragic loss for the world, which at last we have the means to redress. And I’m just the man to do it!”',
     '“With your help, of course.”',
     '“The lamps are lit again, and His Majesty asks you to do your duty.”',
   ],
@@ -25,10 +25,10 @@ export const PASSAGES: Passage[] = [
     '“On your way, you are charged with surveying what ruins you may find, mapping your route to give advantage to the settlers we both know are on their way.”',
   ],
   [
-    '“How to find the ruins of one dead city on an empty continent? Never fear, we’ve one scrap to go on. The scholars promise this page from a traveler’s journal is genuine, and that it will lead you at least as far as the first set of ruins. After that, you must look for what clues the Aurenni have left behind to lead you on your way.”',
+    '“How to find the ruins of one dead city on an empty continent? Never fear, we’ve one scrap to go on. The scholars promise this page from a traveler’s journal is genuine, and that it will lead you at least as far as the first set of ruins. After that, you must look for what clues the Aurantines have left behind to lead you on your way.”',
   ],
   [
-    '“We’ve seen the fires of scattered bands of natives. Primitive, debased descendants of Aurenni stragglers, living among the potsherds of their forebears. Still, you’ll want to establish good relations with them, and learn their languages. What an opportunity!”',
+    '“We’ve seen the fires of scattered bands of natives. Primitive, debased descendants of Aurantine stragglers, living among the potsherds of their forebears. Still, you’ll want to establish good relations with them, and learn their languages. What an opportunity!”',
   ],
   [
     `“The rest of us will follow your trail, some days behind. I fear our expedition does not travel light. If God grants it, we’ll meet you next in ${CITY_NAME}, having earned great renown for ourselves, and even greater glory for His Majesty.”`,
@@ -42,14 +42,14 @@ export const PASSAGES: Passage[] = [
 
 export const FAREWELL: Passage = { title: COMMODORE, lines: [
   '“That’s everything. Off you go, then. Good luck, and mind the guy ropes.”',
-  'W A S D to walk, Shift to run. Follow the directions in your journal (Q).',
+  '`W` `A` `S` `D` to walk, `Shift` to run. Follow the directions in your journal (`Q`).',
 ] };
 
 /** What he says when you report to him at the City. A placeholder: the words will be the user's. */
 export const WELCOME: Passage[] = [{ title: COMMODORE, lines: ['[Placeholder: the Commodore welcomes you to the City, gives you a medal, and tells you to take what’s on the table.]'] }];
 
 /** What you're told once he's done talking. */
-export const TAKE_THEM: Passage = { title: 'Your things', lines: ['Look at each thing on the table, and the pack on the floor, and click to take it, or press Enter to take them all.'] };
+export const TAKE_THEM: Passage = { title: 'Your things', lines: ['Look at each thing on the table, and the pack on the floor, and click to take it, or press `Enter` to take them all.'] };
 
 export class Briefing {
   /** He's done talking, and you're to take your things. */

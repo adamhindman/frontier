@@ -14,7 +14,7 @@ export interface ArtifactDef {
   emoji: string;
   price: number;  // in pelts, from a trader whose nation neither likes nor dislikes you
   flavor: string; // how it looks, told as you find it
-  use: string;    // and what it does
+  use: string;    // and what it does, with its key marked (prose.ts)
   key?: string;   // what you press to use it, unless it works by itself
 }
 
@@ -22,12 +22,12 @@ export const ARTIFACTS: Record<ArtifactId, ArtifactDef> = {
   worklight_lantern: {
     emoji: '🏮', price: 45, key: 'L',
     flavor: 'A dense lattice of dark red glass, warm to the touch even in the coldest wind. There is no wick, no oil, and no visible source for the light inside it, only a faint, steady thrum.',
-    use: 'Press L to light it or put it out. Its glow lets you survey and work at night.',
+    use: 'Press `L` to light it or put it out. Its glow lets you survey and work at night.',
   },
   night_lenses: {
     emoji: '👓', price: 75, key: '3',
     flavor: 'Two dark lenses in a wire frame. Something in the bridge ticks as you put them on, and the world goes grey, all but your own hands, which glow.',
-    use: 'Press 3 to put them on or take them off. Whatever is warm shines through the dark, but the ground is hard to make out, and by day everything is too warm to tell apart.',
+    use: 'Press `3` to put them on or take them off. Whatever is warm shines through the dark, but the ground is hard to make out, and by day everything is too warm to tell apart.',
   },
   mending_cuff: {
     emoji: '⚙️', price: 45,
@@ -37,7 +37,7 @@ export const ARTIFACTS: Record<ArtifactId, ArtifactDef> = {
   shrieking_coil: {
     emoji: '🌀', price: 80, key: '2',
     flavor: 'Wire, wound tight round a dull core that is heavier than it should be. To you it only hums. Birds go up from the trees when you touch the end of it.',
-    use: 'Press 2 to set it off. Every animal that can hear it runs, whatever it was about to do. It then takes a day to gather itself again.',
+    use: 'Press `2` to set it off. Every animal that can hear it runs, whatever it was about to do. It then takes a day to gather itself again.',
   },
   balance_wheel: {
     emoji: '🛞', price: 60,
@@ -47,7 +47,7 @@ export const ARTIFACTS: Record<ArtifactId, ArtifactDef> = {
   landmark_gem: {
     emoji: '💎', price: 60, key: '4',
     flavor: 'A cut gem that fills your palm, cold and very heavy. A light wakes deep inside it, and however you turn the stone, slides from facet to facet to stay on the same side.',
-    use: 'Press 4 to take it out or put it away. The light moves towards the nearest landmark that would earn you renown, whether or not it’s one you’re looking for, and beats faster the nearer you get.',
+    use: 'Press `4` to take it out or put it away. The light moves towards the nearest landmark that would earn you renown, whether or not it’s one you’re looking for, and beats faster the nearer you get.',
   },
   water_striders: {
     emoji: '🌊', price: 50,

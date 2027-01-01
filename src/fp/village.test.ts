@@ -29,7 +29,7 @@ function stroll(village: Village, from: [number, number], points: [number, numbe
 // Seeds that between them have every layout, way in, lamp and trade.
 const AURENNI = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
-describe('Aurenni villages', () => {
+describe('Oranti villages', () => {
   it('come in every sort there is', () => {
     const plans = AURENNI.map(planAurenni), sorts = (of: (p: AurenniPlan) => unknown[]) => new Set(plans.flatMap(of)).size;
     expect(sorts(p => [p.layout])).toBe(3);
@@ -272,7 +272,7 @@ describe('Hargan riders', () => {
 
 describe('a trader’s blanket', () => {
   const stalls: [string, () => Village][] = [
-    ['Aurenni', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
+    ['Oranti', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
     ['Brennoi', () => new BrennoiVillage(material, '3')], ['Lethmari', () => new LethmariVillage(material, '3')],
   ];
 
@@ -367,7 +367,7 @@ describe('a fire to warm yourself by', () => {
 
 describe('a village’s chief', () => {
   it.each([
-    ['Aurenni', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
+    ['Oranti', () => new AurenniVillage(material, '3')], ['Hargan', () => new HarganVillage(material, '3')],
     ['Brennoi', () => new BrennoiVillage(material, '3')], ['Lethmari', () => new LethmariVillage(material, '3')],
   ] as [string, () => Village][])('is found in an %s village', (_, make) => {
     expect(make().chief?.person.who.role).toBe('chief');
@@ -376,7 +376,7 @@ describe('a village’s chief', () => {
 
 describe('a homestead’s elder', () => {
   it.each([
-    ['Aurenni', AurenniHomestead], ['Hargan', HarganHomestead], ['Brennoi', BrennoiHomestead], ['Lethmari', LethmariHomestead],
+    ['Oranti', AurenniHomestead], ['Hargan', HarganHomestead], ['Brennoi', BrennoiHomestead], ['Lethmari', LethmariHomestead],
   ] as const)('heads an %s homestead of one family or two, grey-haired, and no chief with them', (_, Home) => {
     for (const families of [1, 2] as const) {
       const home = new Home(material, families), elders = home.people.filter(v => v.person.who.role === 'elder');

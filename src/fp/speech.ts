@@ -4,11 +4,15 @@
 // shows it too.
 
 import type { Passage } from './briefing';
+import { prose } from './prose';
 
 const STYLE = `
   #speech { position: fixed; inset: 0; display: grid; place-content: center; background: #0004; color: #fff; font: 500 19px/1.45 Alegreya, Georgia, serif; font-variant-numeric: lining-nums; }
   #speech * { margin: 0; box-sizing: border-box; }
-  #speech > div { width: min(600px, 92vw); max-height: 92vh; overflow: auto; padding: 26px 32px 22px; border-radius: 12px; background: #000c; outline: none; }
+  #speech > div { width: min(600px, 92vw); max-height: 92vh; overflow: auto; padding: 24px 38px 30px; border-radius: 4px; background: #000c; outline: none; }
+  /* The same rim and keys as a notice's, in index.html. */
+  #speech > div { border: 7px solid #ffe2a830; box-shadow: inset 2px 2px 1px #000c, inset -1px -1px #ffd98a99, -1px -1px #ffe9c070, 1px 1px #000b, 0 4px 18px #0006; }
+  #speech kbd { display: inline-block; min-width: 1.65em; margin: 0 2px; padding: 0 0.45em; border-radius: 4px; background: linear-gradient(#fffaf0, #dccfb4); box-shadow: inset 0 1px #fff, 0 2px #8d7f62, 0 3px 4px #000a; color: #2c2418; font: 600 0.76em/1.6 system-ui, sans-serif; text-align: center; vertical-align: 0.14em; opacity: 1; }
   #speech .pages { display: grid; }
   /* All in one place, so the box is as tall as the longest and the buttons keep still. */
   #speech section { grid-area: 1 / 1; }
@@ -46,7 +50,7 @@ export function showSpeech(pages: Passage[], done: string, onEnd: () => void, be
   box.setAttribute('aria-label', pages[0].title);
   const sections = pages.map(({ title, lines }) => {
     const el = make('section');
-    el.append(make('h2', '', title), ...lines.map(line => make('p', '', line)));
+    el.append(make('h2', '', title), ...lines.map(line => { const p = make('p'); p.append(...prose(line)); return p; }));
     return el;
   });
   leaves.append(...sections);

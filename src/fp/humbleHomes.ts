@@ -67,7 +67,7 @@ export interface Variation {
   army?: Army; turf?: string[]; bloom?: string; hives?: boolean;
 }
 
-// ── Aurenni ───────────────────────────────────────────────────────────────────
+// ── Oranti ────────────────────────────────────────────────────────────────────
 // Camped in the corner of something great: two ancient walls, the rest closed
 // in with wattle, and roofed with whatever tiles were left, then thatch.
 function aurenni(b: Builder, { tallest = 5.6, column = true, face = true, garden = true, tiles = 0.34, cloth = ['#d8c9a8', '#a3302a', '#b98a54'] }: Variation = {}): Plan {

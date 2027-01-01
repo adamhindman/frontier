@@ -25,6 +25,7 @@ export interface FirstPersonSave {
   startX: number; startY: number;
   camp?: CampStage; // the expedition's camp at the start (expeditionCamp.ts); absent in saves from before there was one
   yaw: number;
+  survivable?: true; // absent in saves from when the game could be saved with you past saving
   expedition: ExpeditionSave;
   tilesPerMile?: number; // what a mile was when it was saved; absent in saves from when it was 20
   milesCounted?: number; // on the distance counter since it was last reset

@@ -136,7 +136,7 @@ describe('what people do', () => {
   it('a chief without a gift says nothing, and how to give one is told', () => {
     const { lines } = aloof(chief, rand);
     expect(lines[0]).toMatch(/^She .*“_[^”]+_[.?!]”$/);
-    expect(lines[1]).toBe('G offers the chief a gift.');
+    expect(lines[1]).toBe('`G` offers the chief a gift.');
     expect(aloof({ ...chief, fluency: 1 }, rand).lines[0]).toMatch(/gift/);
   });
 

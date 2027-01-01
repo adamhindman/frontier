@@ -1,4 +1,4 @@
-// The City's houses, shops and baths, as the Aurenni still remember how to build
+// The City's houses, shops and baths, as the Oranti still remember how to build
 // them (homeShapes.ts): grey masonry, red tiles and columns by the door. Each
 // drawn at the origin, its front at +z. What's come down of each came down in one
 // place, so walls, floor and roof all break off round the same hole.
@@ -151,7 +151,7 @@ function baths(b: CityBuilder, { w, d }: Lot) {
   b.scrub(hw - 1, -hd + 1, 1);
 }
 
-// Something the Aurenni still do: a carved face over the gable of a public building.
+// Something the Oranti still do: a carved face over the gable of a public building.
 export function pediment(b: CityBuilder, w: number, y: number, z: number, rise: number) {
   gable(b, w, y, rise, z, 0.5, OLD_BASE);
   b.box(0, y - 0.45, z + 0.05, w + 0.5, 0.5, 0.8, OLD_PALE, false);

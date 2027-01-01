@@ -61,8 +61,9 @@
 // fruit on them), and berries=40 puts that many in your pack.
 // rack=10 puts a smoking rack in front of you with that much raw meat on it.
 // traps lays a rabbit trap in each state in front of you, and trap=3 gives you
-// that many to set. pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll and
-// coat, with worn=0.5 for how worn those clothes are, from 0 to 1. camp makes camp as you start.
+// that many to set. pelts=20 gives you that many, and likewise hat, boots, trousers, bedroll, coat
+// and tent, with worn=0.5 for how worn those are, from 0 to 1. camp makes camp as you start, and
+// shelter=leanTo or tent with it puts that over your bed.
 // slope=55 starts you at the brow of the nearest slope that steep or steeper,
 // facing down it (footing.ts). injury=ankle or wrist starts you with one.
 // own=night_lenses,shrieking_coil starts you with those artifacts (artifacts.ts),
@@ -117,7 +118,7 @@ import { WeatherFx } from './weatherFx';
 import { overhead } from './overhead';
 import { CampfireSprites } from './campfires';
 import { CampModel, SEAT_HEIGHT } from './campModel';
-import { findCampSpot, spotOn } from './campSite';
+import { findCampSpot, findShelterSpot, spotOn } from './campSite';
 import { Repose } from './repose';
 import { struggling, washUp } from './undertow';
 import { tooSteepForCanoe, CAREFUL_FROM, CATCH_HOLD, Footing, harm, hindrance, INJURED, MENDS, OUT_COLD_FROM, SPLINT_IT, surfaceOf, TAKE_CARE, type Injury, type Mishap } from './footing';
@@ -189,6 +190,8 @@ import { TRAP_SMELT, TRAP_WORK_DAYS, type Trap } from './traps';
 import { RABBIT_AT, TrapModels } from './trapModels';
 import { FIRE_GUARDS, RACK_HOLDS, RACK_WORK_DAYS, rackState, SMOKE_DAYS, smeltFrom, type Rack } from './smoking';
 import { Racks } from './smokingRack';
+import { atMouth, LEAN_TO_DAYS, PITCH_DAYS, SIZE, swingOut, TENT_NIGHTS, type LeanTo, type Pitched } from './campShelter';
+import { CampShelters, type Standing } from './campShelterModels';
 import { HARVEST, peltsOf } from './harvest';
 import { FallingLeaves } from './fallingLeaves';
 import { LITTER_REACH, frostAt, inFruit, litterAt } from './foliage';
@@ -237,8 +240,9 @@ document.body.prepend(renderer.domElement);
 
 const scene   = new THREE.Scene();
 // Nothing nearer than NEAR metres is drawn, or things far off would flicker; NEAR_HIM is for
-// when the Commodore's hands are right in front of you (`reportToHim`), or you'd see inside them.
-const NEAR = 0.3, NEAR_HIM = 0.05;
+// when the Commodore's hands are right in front of you (`reportToHim`), or you'd see inside them,
+// and NEAR_ROOF for when you're in or beside a shelter (`stoopUnder`).
+const NEAR = 0.3, NEAR_HIM = 0.05, NEAR_ROOF = 0.1;
 const camera  = new THREE.PerspectiveCamera(settings.fov, 1, NEAR, 12000);
 camera.rotation.order = 'YXZ';
 const world   = new THREE.Group(); // tile units in, metres out
@@ -410,7 +414,7 @@ const debris = new Debris(terrain, solids, s => ground.groundColor(s), (x, y, ra
     && !roadside.covers(x, y, radius) && !cityAt(x, y, radius) && !campGround?.covers(x, y, radius) && !inCityCamp(x, y, radius)
     && solids.floorAt(x * m, y * m, Infinity) === null
     && !campAt(expedition.racks, 1.4) && !campAt(expedition.traps, 1) && !campAt(expedition.fires, 1.5) && !campAt(expedition.ashes, 1.5) && !campAt(expedition.canoes, 3.5)
-    && !campAt(expedition.camp ? [expedition.camp] : [], 1.6);
+    && !campAt(expedition.camp ? [expedition.camp] : [], 1.6) && !campAt(expedition.leanTos.map(l => l.leanTo), 1.6);
 });
 debris.isPicked = patch => expedition.isPicked(patch);
 scene.add(debris.group);
@@ -522,6 +526,9 @@ const canoes = new Canoes();
 scene.add(canoes.group);
 const racks = new Racks(solids);
 scene.add(racks.group);
+const campShelters = new CampShelters<LeanTo | Pitched>(solids);
+campShelters.onGone = (x, z) => grass.replant(x / settings.metresPerTile, z / settings.metresPerTile, 3 / settings.metresPerTile);
+scene.add(campShelters.group);
 const trapModels = new TrapModels();
 scene.add(trapModels.group);
 
@@ -533,7 +540,7 @@ for (const id of (params.get('own') ?? '').split(',')) if (isArtifact(id)) own(e
 for (const id of expedition.stats.artifacts) if (isArtifact(id) && !inventory.has(id)) inventory.add(id); // from before they were in your pack
 if (params.has('lenses') && expedition.stats.artifacts.includes('night_lenses')) lensesUniform.value = 1;
 const workshop = new Workshop(inventory, save?.workshop);
-if (params.has('worn')) workshop.wearFor(num('worn', 0) * WEARS_OUT); // for testing
+if (params.has('worn')) { workshop.wearFor(num('worn', 0) * WEARS_OUT); workshop.wearTent(num('worn', 0) * TENT_NIGHTS); } // for testing
 const relations = new Relations(save?.relations);
 settlementModels.artifactFor = site => {
   const sells = params.get('sells') ?? ''; // for testing
@@ -542,6 +549,7 @@ settlementModels.artifactFor = site => {
 if (params.has('regard')) for (const n of NATION_IDS) relations.changeRegard(n, num('regard', 0) - relations.regard(n));
 if (params.has('fluency')) for (const n of NATION_IDS) relations.learn(n, num('fluency', 0) - relations.fluency(n));
 expedition.insulation = (sleepingInCamp, wet) => insulation(item => inventory.has(item), sleepingInCamp, wet, id => workshop.wear(id));
+expedition.tentWear = () => workshop.wear('tent');
 const knownPlaces = () => journey.places.filter(p => p.known !== 'rumoured');
 const sketchMap = new SketchMap(document.getElementById('map') as HTMLCanvasElement, terrain, sketch, knownPlaces,
   () => journey.seenStops.map(({ id, name, x, y, marked }) => ({ id, name, x, y, marked })),
@@ -1034,7 +1042,7 @@ function act(code: string) {
   if (code === 'KeyX') { crouch(); return; }
   if (code === 'KeyE') { eat(); return; }
   if (code === 'KeyG') { giveGift(); return; }
-  const ids = { KeyC: ['build_campfire'], KeyV: ['survey'], KeyB: ['build_canoe', 'build_rack', 'build_trap'] }[code];
+  const ids = { KeyC: ['build_campfire'], KeyV: ['survey'], KeyB: ['build_canoe', 'build_rack', 'build_trap', 'build_shelter', 'pitch_tent'] }[code];
   if (!ids || player.fly) return;
   // The same key or button again stops the action.
   if (expedition.action && ids.includes(expedition.action.id)) { expedition.cancelAction(); return; }
@@ -1046,6 +1054,7 @@ function act(code: string) {
     if (expedition.canoeOption(x, y) !== 'build') refusal = workCanoe();
     else if (camp && inCamp(x, y)) refusal = 'The Commodore won’t have trees cut in his camp.';
     else if (expedition.unfinishedRack(x, y)) refusal = workRack();
+    else if (expedition.unfinishedLeanTo(x, y)) refusal = raiseShelter('leanTo');
     else void chooseBuild();
   }
   if (code === 'KeyV') {
@@ -1126,25 +1135,69 @@ function takeUpTrap(trap: Trap) {
 expedition.rabbitsFeed = (x, y) => rabbitsFeed(terrain, seed, x, y, settings.metresPerTile, herds.shuns);
 expedition.onTrapMade = () => { inventory.add('trap'); persist(); };
 
+// Builds a lean-to over your bed, or goes on with one, or pitches your tent there. The bed, pack and
+// seat move to suit it. Returns why not, if it can't.
+function raiseShelter(kind: 'leanTo' | 'tent'): string | null {
+  const { x, y } = player, m = settings.metresPerTile, { camp } = expedition;
+  const refusal = kind === 'tent' ? expedition.tentRefusal(x, y) : expedition.leanToRefusal(x, y);
+  if (refusal || !camp) return refusal;
+  const begun = kind === 'leanTo' ? expedition.unfinishedLeanTo(x, y) : null, own = camp.fire && { x: camp.fire.x * m, z: camp.fire.y * m };
+  let said: string | null;
+  if (begun) said = expedition.startLeanTo(x, y, begun, begun.open);
+  else {
+    const spot = findShelterSpot(own, { x: camp.x * m, z: camp.y * m, heading: camp.heading }, { x: x * m, z: y * m }, { height: drawnAt, isClear: clearForCamp(camp.fire) });
+    if (!spot) return `There’s no room by your bed for a ${kind === 'tent' ? 'tent' : 'lean-to'}. Camp on flatter, more open ground.`;
+    const layout = {
+      x: spot.x / m, y: spot.z / m, heading: spot.heading, packX: spot.packX / m, packY: spot.packZ / m, packFacing: spot.packFacing,
+      seat: { x: spot.seat!.x / m, y: spot.seat!.z / m, facing: spot.seat!.facing, kind: camp.seat?.kind ?? (expedition.hasFirewood(x, y) ? 'log' as const : 'stone' as const) },
+    };
+    said = kind === 'tent' ? expedition.pitchTent(x, y, layout, spot.open) : expedition.startLeanTo(x, y, layout, spot.open);
+    if (!said) debris.relay(layout.x, layout.y, 2.2 / m);
+  }
+  if (!said) { wince('wrist'); persist(); }
+  return said;
+}
+
+// Every shelter there is, for drawing.
+function sheltersUp(): Map<LeanTo | Pitched, Standing> {
+  const { camp } = expedition, all = new Map<LeanTo | Pitched, Standing>(expedition.leanTos.map(({ leanTo: l }) => [l, { x: l.x, y: l.y, heading: l.heading, open: l.open, built: l.built, kind: 'leanTo' }]));
+  if (camp?.tent && camp.tent.built >= 1) all.set(camp.tent, { x: camp.x, y: camp.y, heading: camp.heading, ...camp.tent, kind: 'tent' });
+  return all;
+}
+
+// The fire or ashes by a finished lean-to under the pointer (screen position), if it's in reach and your camp isn't there already.
+function leanToUnder(sx: number, sy: number) {
+  if (player.fly || seated || bed) return null;
+  const hit = campShelters.pickInside(reachFor(sx, sy)), found = hit && expedition.leanTos.find(l => l.leanTo === hit), own = expedition.camp?.fire;
+  return found && found.leanTo.built >= 1 && !(own && own.x === found.ring.x && own.y === found.ring.y) ? found.ring : null;
+}
+
+function campInLeanTo(ring: NonNullable<ReturnType<typeof leanToUnder>>) {
+  const refusal = expedition.action ? 'Your hands are busy.' : expedition.campIn(player.x, player.y, ring);
+  if (refusal) hud.say(refusal);
+}
+
 // With nothing beside you to go on with, you choose which to build, or to set a trap you've made.
 async function chooseBuild() {
-  const { x, y } = player, boat = expedition.canoeRefusal(x, y), rack = expedition.rackRefusal(x, y);
+  const { x, y } = player, boat = expedition.canoeRefusal(x, y), rack = expedition.rackRefusal(x, y), inCamp = expedition.isInCamp(x, y);
   const carried = inventory.count('trap'), trap = expedition.trapRefusal(x, y, carried);
-  if (boat && rack && trap && !carried) { hud.say(boat.replace('build a canoe', 'build anything')); return; }
+  if (boat && rack && trap && !carried && !inCamp) { hud.say(boat.replace('build a canoe', 'build anything')); return; }
   const choice = (id: string, name: string, note: string, days: number, refusal: string | null, share = 0) => {
     const hours = Math.round(days * 24);
-    return { id, name, count: '', note, progress: hours ? `${hours} hour${hours === 1 ? '' : 's'}` : '', cost: refusal ?? '', share, unavailable: refusal !== null };
+    return { id, name, count: '', note, progress: days && days * 24 < 0.75 ? 'Half an hour' : hours ? `${hours} hour${hours === 1 ? '' : 's'}` : '',cost: refusal ?? '', share, unavailable: refusal !== null };
   };
   const chosen = await ask({
     title: 'What will you build?', text: [], cancel: true,
     choices: [
-      choice('canoe', 'Canoe', 'For rivers and lakes too deep to wade.', CANOE_WORK_DAYS, boat),
+      choice('leanTo', 'Lean-to', 'Goes over your bed, open to the fire, and keeps off rain, snow and wind. You leave it behind, but can come back to it.', expedition.leanToDays(x, y) ?? LEAN_TO_DAYS, expedition.leanToRefusal(x, y)),
+      ...(inventory.has('tent') ? [choice('tent', 'Pitch your tent', 'Goes over your bed, and is warmer than a lean-to. It’s packed up with your camp.', PITCH_DAYS, expedition.tentRefusal(x, y))] : []),
+      choice('canoe','Canoe', 'For rivers and lakes too deep to wade.', CANOE_WORK_DAYS, boat),
       choice('rack', 'Smoking rack', `Smokes up to ${RACK_HOLDS} pieces of raw meat overnight, to keep for weeks. The smell may draw predators to camp.`, RACK_WORK_DAYS, rack),
       { ...choice('trap', 'Rabbit trap', 'To set near a warren overnight. You can carry three.', TRAP_WORK_DAYS, trap, expedition.trapBegun), count: carried ? `You have ${carried}` : '' },
       ...(carried ? [choice('set', 'Set a trap', 'Just in front of you. While it’s unsprung, you can click it to take it up again.', 0, trapSpot().refusal)] : []),
     ],
   });
-  const refusal = chosen === 'canoe' ? workCanoe() : chosen === 'rack' ? workRack() : chosen === 'trap' ? expedition.startTrap(player.x, player.y, inventory.count('trap')) : chosen === 'set' ? setTrap() : null;
+  const refusal = chosen === 'leanTo' || chosen === 'tent' ? raiseShelter(chosen) : chosen === 'canoe' ? workCanoe() : chosen === 'rack' ? workRack() : chosen === 'trap' ? expedition.startTrap(player.x, player.y, inventory.count('trap')) : chosen === 'set' ? setTrap() : null;
   if (chosen === 'trap' && !refusal) wince('wrist');
   if (refusal) hud.say(refusal);
   syncMouse();
@@ -1842,6 +1895,20 @@ function tendCamp(dt: number) {
   persist();
 }
 
+// Whether a spot, in metres, is clear ground to lay camp out on: off anything standing, in the water or
+// built, and off every other fire and its lean-to. `own` is the fire you're camping by.
+function clearForCamp(own: { x: number; y: number } | null) {
+  const m = settings.metresPerTile, others = <T extends { x: number; y: number }>(all: T[]) => all.filter(a => !own || a.x !== own.x || a.y !== own.y);
+  const taken = [
+    ...others([...expedition.fires, ...expedition.ashes]).map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
+    ...expedition.racks.map(r => ({ x: r.x * m, z: r.y * m, r: 1.5 })),
+    ...expedition.canoes.flatMap(c => [-1.8, -0.9, 0, 0.9, 1.8].map(along => ({ ...spotOn(c.x * m, c.y * m, c.heading, 0, along), r: 0.9 }))),
+    ...expedition.leanTos.filter(l => others([l.ring]).length).flatMap(({ leanTo: l }) => [-0.8, 0, 0.8].map(along => ({ ...spotOn(l.x * m, l.y * m, l.heading, 0, along), r: 1.1 }))),
+  ];
+  return (px: number, pz: number) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
+    && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r);
+}
+
 // Makes camp just ahead: a fire if there's wood, with your bedroll and pack
 // on clear ground round it. By a fire already lit, you only lay those out, the
 // way they were before if nothing's in the way. In a camp whose fire has burned
@@ -1857,22 +1924,18 @@ function makeCamp(): string | null {
   const lit = expedition.fireToCampBy(x, y);
   const hasFire = lit !== null || expedition.hasFirewood(x, y);
   let fx = x - Math.sin(yaw) * reach, fy = y - Math.cos(yaw) * reach;
-  // Near where a fire burned before, you build on it.
-  const old = hasFire && !lit ? expedition.ashesNear(fx, fy) : null;
+  // Near where a fire burned before, you build on it, and from anywhere about a lean-to, on the one it's by.
+  const byLeanTo = expedition.ashes.find(a => a.leanTo && Math.min(Math.hypot(a.x - x, a.y - y), Math.hypot(a.leanTo.x - x, a.leanTo.y - y)) * m < REACH);
+  const old = hasFire && !lit ? byLeanTo ?? expedition.ashesNear(fx, fy) : null;
   const at = lit ?? old;
   if (at) ({ x: fx, y: fy } = at);
   if (solids.floorAt(x * m, y * m, player.feet) !== null
     || (hasFire && !lit && (solids.floorAt(fx * m, fy * m, Infinity) !== null || raisedAt(fx, fy) > 0.1))) {
     return 'There’s something in the way. Make camp on open ground.';
   }
-  const taken = [
-    ...[...expedition.fires, ...expedition.ashes.filter(a => a !== old)].map(f => ({ x: f.x * m, z: f.y * m, r: 0.95 })),
-    ...expedition.racks.map(r => ({ x: r.x * m, z: r.y * m, r: 1.5 })),
-    ...expedition.canoes.flatMap(c => [-1.8, -0.9, 0, 0.9, 1.8].map(along => ({ ...spotOn(c.x * m, c.y * m, c.heading, 0, along), r: 0.9 }))),
-  ];
-  const isClear = (px: number, pz: number) => terrain.sample(px / m, pz / m).wet <= 0 && solids.floorAt(px, pz, Infinity) === null && ruins.raised(px, pz) < 0.1
-    && !(settings.trees && trees.blocks(px / m, pz / m, 0.25, m)) && !taken.some(t => Math.hypot(t.x - px, t.z - pz) < t.r);
-  const before = lit?.layout;
+  // Where there's a lean-to, the bed goes back in it.
+  if (at?.leanTo) return expedition.startCamp(x, y, fx, fy, at.leanTo);
+  const isClear = clearForCamp(at), before = lit?.layout;
   if (before?.seat && isClear(before.seat.x * m, before.seat.y * m) && isClear(before.packX * m, before.packY * m) && [-0.9, 0, 0.9].every(along => {
     const p = spotOn(before.x * m, before.y * m, before.heading, 0, along);
     return isClear(p.x, p.z);
@@ -1892,12 +1955,48 @@ function makeCamp(): string | null {
 // goes to the seat: you get up where you stood. The clock keeps its own pace,
 // and you can look about. Esc or a walking key gets you up.
 const SITTING = { eye: SEAT_HEIGHT + 0.72, down: 1.3, up: 0.8, pitch: -0.3 }; // metres above the ground, seconds, and radians down to your work
-let seated: { eye: THREE.Vector3; yaw: number; from: { yaw: number; pitch: number }; now: 'sitting' | 'choosing' | 'working' | 'rising' } | null = null;
+let seated: { eye: THREE.Vector3; aside: THREE.Vector3; yaw: number; from: { yaw: number; pitch: number }; now: 'sitting' | 'choosing' | 'working' | 'rising' } | null = null;
 let satDown = 0; // 0 standing to 1 seated
 let toCamp = params.has('camp') && !expedition.camp; // for testing
+let toShelter = (['leanTo', 'tent'] as const).find(kind => kind === params.get('shelter')) ?? null; // likewise
+if (toShelter === 'tent' && !inventory.has('tent')) inventory.add('tent');
+
+// The open side of the lean-to or tent over your bed, or of the frame of one you've begun.
+const mouthOfCamp = () => expedition.bedOpens ?? (expedition.camp && expedition.unfinishedLeanTo(expedition.camp.x, expedition.camp.y)?.open) ?? null;
+
+// How far aside you swing on the way from a spot, in metres, to one in your camp's shelter, to keep off the post at its corner (`swingOut`).
+function roundThePost(from: THREE.Vector3, to: { x: number; z: number }): THREE.Vector3 {
+  const { camp } = expedition, open = mouthOfCamp(), m = settings.metresPerTile;
+  if (!camp || !open) return new THREE.Vector3();
+  const out = new THREE.Vector3(Math.cos(camp.heading) * open, 0, -Math.sin(camp.heading) * open);
+  const place = (p: { x: number; z: number }) => {
+    const dx = p.x - camp.x * m, dz = p.z - camp.y * m;
+    return { across: dx * out.x + dz * out.z, along: dz * out.x - dx * out.z };
+  };
+  return out.multiplyScalar(swingOut(place(from), place(to)));
+}
+
+// Keeps your eyes under the roof of a shelter you're in, so that you stoop to get in and out, and
+// lets things be nearer them there without being cut away.
+let stoop = 0; // metres
+function stoopUnder(dt: number) {
+  const most = player.fly ? null : campShelters.eyesAt(camera.position, !!(bed || seated));
+  stoop = Math.max(most === null ? 0 : camera.position.y - most, stoop * Math.exp(-dt * 8));
+  if (stoop < 0.001) stoop = 0;
+  camera.position.y -= stoop;
+  const near = most === null ? NEAR : NEAR_ROOF;
+  if (camera.near === near || camera.near === NEAR_HIM) return;
+  camera.near = near;
+  camera.updateProjectionMatrix();
+}
 
 // Your bed, seat or pack under the pointer (screen position), if in reach.
-const campUnder = (sx: number, sy: number) => player.fly || seated || bed ? null : campModel.pick(reachFor(sx, sy));
+const campUnder = (sx: number, sy: number) => {
+  if (player.fly || seated || bed) return null;
+  const ray = reachFor(sx, sy);
+  ray.far = Math.min(ray.far, campShelters.pick(ray)?.distance ?? Infinity); // not through the roof over it
+  return campModel.pick(ray);
+};
 
 function sitDown() {
   const seat = expedition.camp?.seat, m = settings.metresPerTile;
@@ -1906,7 +2005,7 @@ function sitDown() {
   if (refusal) { hud.say(refusal); return; }
   const x = seat.x * m, z = seat.y * m;
   velocity.x = velocity.y = 0;
-  seated = { eye: new THREE.Vector3(x, drawnAt(x, z) + SITTING.eye, z), yaw: seat.facing, from: { yaw, pitch }, now: 'sitting' };
+  seated = { eye: new THREE.Vector3(x, drawnAt(x, z) + SITTING.eye, z), aside: roundThePost(camera.position, { x, z }), yaw: seat.facing, from: { yaw, pitch }, now: 'sitting' };
 }
 
 function standUp() {
@@ -1973,7 +2072,7 @@ function sit(dt: number) {
     camera.rotation.x = pitch; camera.rotation.y = yaw;
     if (satDown === 1) void chooseWork();
   }
-  camera.position.lerp(seated.eye, share);
+  camera.position.lerp(seated.eye, share).addScaledVector(seated.aside, 2 * share * (1 - share));
   if (satDown === 0) seated = null;
 }
 
@@ -1983,6 +2082,7 @@ const LYING = { eye: 0.42, pitch: 0.62, fromMiddle: 0.72 }; // metres above the 
 const WALK_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const repose = new Repose();
 const cameFrom = new THREE.Vector3(); // from the bedside to where your eyes were when you turned in, in metres
+let aside = new THREE.Vector3();      // and how far aside of the straight way you swing (`roundThePost`)
 let bed: { eye: THREE.Vector3; yaw: number } | null = null; // where you lie, until you're up again
 const asleepEl = document.getElementById('asleep')!;
 const isResting = () => expedition.action?.id === 'rest';
@@ -2348,18 +2448,23 @@ function packUpCamp() {
 function turnIn() {
   const { camp } = expedition, m = settings.metresPerTile;
   if (!camp?.made) return;
-  // Once the camp's fire is out, the bedroll is only waiting to be rolled up.
-  if (expedition.campFireOut()) { packUpCamp(); return; }
+  // Once the camp's fire is out, the bedroll is only waiting to be rolled up, unless there's a shelter over it.
+  if (expedition.campFireOut() && !expedition.bedOpens) { packUpCamp(); return; }
   const refusal = expedition.action ? 'Your hands are busy.' : expedition.startRest(camp.x, camp.y);
   if (refusal) { hud.say(refusal); return; }
   cameFrom.set(player.x * m, player.eye, player.y * m);
-  player.x = camp.x; player.y = camp.y;
+  // You get up from it where there's room to stand.
+  const open = mouthOfCamp();
+  Object.assign(player, open ? atMouth(camp, open) : { x: camp.x, y: camp.y });
   player.eye = floorHeight(player.x, player.y).eye;
-  cameFrom.sub(new THREE.Vector3(player.x * m, player.eye, player.y * m));
+  const bedside = new THREE.Vector3(player.x * m, player.eye, player.y * m);
+  aside = roundThePost(cameFrom, bedside);
+  cameFrom.sub(bedside);
   velocity.x = velocity.y = 0;
   const head = spotOn(camp.x * m, camp.y * m, camp.heading, 0, LYING.fromMiddle);
   bed = { eye: new THREE.Vector3(head.x, drawnAt(head.x, head.z) + LYING.eye, head.z), yaw: camp.heading + Math.PI };
-  repose.start(true);
+  // Under a roof, you go round to the open side before you lie down.
+  repose.start(true, open ? THREE.MathUtils.clamp((cameFrom.length() + aside.length() / 2) / 1.6, 0.4, 1.8) : 0);
 }
 
 // The ice has gone from the lakes: whatever was out on it is found on the
@@ -2398,12 +2503,21 @@ function spoilMeat() {
 
 // Your clothes wear out as the days go by, however they do (crafting.ts), and you're told when some are
 // threadbare, once you're awake.
-let dressedAt = expedition.stats.daysTraveled, threadbare: string[] = [];
+const NIGHT_HOURS = 10; // about how long you sleep
+let dressedAt = expedition.stats.daysTraveled, threadbare: string[] = [], tentLeaks = false;
 function wearClothes() {
   const now = expedition.stats.daysTraveled;
-  threadbare.push(...workshop.wearFor(Math.max(0, now - dressedAt)).map(id => ITEMS[id].name.toLowerCase()));
+  const days = Math.max(0, now - dressedAt);
+  threadbare.push(...workshop.wearFor(days).map(id => ITEMS[id].name.toLowerCase()));
+  // Your tent, by the nights you sleep in it.
+  if (days && isResting() && expedition.shelterAt(player.x, player.y)?.kind === 'tent' && workshop.wearTent(days * 24 / NIGHT_HOURS).length) tentLeaks = true;
   dressedAt = now;
-  if (!threadbare.length || isHelpless() || dead || repose.lids === 1) return;
+  if (isHelpless() || dead || repose.lids === 1) return;
+  if (tentLeaks) {
+    tentLeaks = false;
+    hud.say('Your tent is threadbare, and has begun to let the rain in. Sit down in camp to mend it.');
+  }
+  if (!threadbare.length) return;
   const one = threadbare.length === 1 && !threadbare[0].endsWith('s');
   hud.say(`Your ${listed(threadbare)} ${one ? 'is' : 'are'} threadbare, and not as warm. Sit down in camp to mend ${one ? 'it' : 'them'}.`);
   threadbare = [];
@@ -2506,7 +2620,7 @@ function settle(dt: number) {
   // With your eyes shut you turn, so as to get up facing the way you lay.
   if (resting && repose.lids === 1) { yaw = bed.yaw; pitch = 0; }
   const { down, away } = repose;
-  camera.position.addScaledVector(cameFrom, away).lerp(bed.eye, down);
+  camera.position.addScaledVector(cameFrom, away).addScaledVector(aside, 2 * away * (1 - away)).lerp(bed.eye, down);
   const turned = Math.atan2(Math.sin(bed.yaw - yaw), Math.cos(bed.yaw - yaw));
   camera.rotation.y += turned * down;
   // You look to where you're lying down on the way, and up at the sky once there.
@@ -2531,6 +2645,7 @@ function villagerUnder(sx: number, sy: number) {
 // of you tells you the way to their nearest village. They raise one thing at a
 // time, the first of these that applies.
 const fedIn = new Map<string, number>(); // village ids, and the day you were last fed there
+const loreHeard = new Set<string>();     // what people have told you of themselves this session (lore.ts)
 function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof villagerUnder>>) {
   const { who } = villager.person, nation = village.nation, fluency = relations.fluency(nation), p = { nation, woman: !!who.woman, fluency };
   const speaker = { role: villager.role, nation, woman: !!who.woman, child: !!who.child, as: who.role, fluency }, title = titleOf(speaker);
@@ -2582,8 +2697,8 @@ function speakWith({ village, site, villager }: NonNullable<ReturnType<typeof vi
     if (said) { say(said); return; }
   }
   if (who.role === 'elder' && tellsTheWay(gifted, relations.regard(nation))) { say(wayFrom(site, p)); return; }
-  const said = greeting(speaker, Math.random, relations.regard(nation));
-  if (head && !gifted) said.lines.push('G offers a gift.');
+  const said = greeting(speaker, Math.random, relations.regard(nation), loreHeard);
+  if (head && !gifted) said.lines.push('`G` offers a gift.');
   relations.meet(nation);
   say(said);
 }
@@ -2839,7 +2954,7 @@ function barter({ village, site, ware }: NonNullable<ReturnType<typeof wareUnder
 function fireAt(sx: number, sy: number) {
   if (player.fly || seated) return null;
   const ray = reachFor(sx, sy);
-  ray.far = campModel.pick(ray)?.distance ?? ray.far;
+  ray.far = Math.min(ray.far, campModel.pick(ray)?.distance ?? Infinity, campShelters.pick(ray)?.distance ?? Infinity);
   return fires.pick(ray);
 }
 
@@ -3090,10 +3205,11 @@ function takeCover(now: number, weather: WeatherEvent) {
   if (!/rain|storm|snow|blizzard/.test(weather.type) || player.fly) { keptOff = weatherFx.roofed = weatherFx.wooded = 0; return; }
   if (now - coverAsked < 400) return;
   coverAsked = now;
-  const over = coverOver(player.x, player.y, camera.position);
-  weatherFx.roofed = weatherFx.sheltered ? 1 : over.roof;
+  const over = coverOver(player.x, player.y, camera.position), roof = weatherFx.sheltered ? 1 : over.roof, m = settings.metresPerTile;
+  // Your own shelter only thins what you see: expedition.ts counts it for itself.
+  weatherFx.roofed = Math.max(roof, expedition.shelterAt(camera.position.x / m, camera.position.z / m)?.keepsOff ?? 0);
   weatherFx.wooded = over.trees;
-  keptOff = Math.max(weatherFx.roofed, over.trees);
+  keptOff = Math.max(roof, over.trees);
 }
 
 // You shiver, wet through and cold enough for it to be costing you your health, till you begin to warm up.
@@ -3543,7 +3659,7 @@ function setPaused(on: boolean) {
   endFlight();
   persist();
 }
-overlay.addEventListener('click', begin);
+overlay.addEventListener('click', begin); // anywhere on it, its Resume button included
 function begin() { setPaused(false); }
 
 // --- Flying to the next waypoint, for testing ---
@@ -3674,7 +3790,7 @@ const isClickable = (x: number, y: number) => {
   const rack = rackUnder(x, y);
   if (rack) return rack.hung.length > 0 || !!rawFood();
   if (trapUnder(x, y) || fishUnder(x, y)) return true;
-  return inscriptionUnder(x, y) !== null || wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || carcassUnder(x, y) !== null || patchUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null || castUnder(x, y) !== null;
+  return inscriptionUnder(x, y) !== null || wareUnder(x, y) !== null || villagerUnder(x, y) !== null || fireAt(x, y) !== null || campUnder(x, y) !== null || leanToUnder(x, y) !== null || carcassUnder(x, y) !== null || patchUnder(x, y) !== null || stopUnder(x, y) !== null || findUnder(x, y) !== null || castUnder(x, y) !== null;
 };
 
 // What to say of what's under the screen position, in the order a click looks
@@ -3698,9 +3814,9 @@ function labelAt(x: number, y: number): string | null {
   const fire = fireAt(x, y), own = expedition.camp?.fire;
   if (fire) return own && own.x === fire.x && own.y === fire.y ? 'Douse fire and pack up camp' : 'Douse fire';
   const thing = campUnder(x, y);
-  if (!thing) return castUnder(x, y) ? 'Cast your line' : null;
+  if (!thing) return leanToUnder(x, y) ? 'Lay out your bed' : castUnder(x, y) ? 'Cast your line' : null;
   if (thing.what === 'seat') return 'Sit and work';
-  return thing.what === 'pack' || expedition.campFireOut() ? 'Pack up camp' : 'Sleep';
+  return thing.what === 'pack' || (expedition.campFireOut() && !expedition.bedOpens) ? 'Pack up camp' : 'Sleep';
 }
 
 // The reticle: a dot that opens into a ring over anything you can click, with
@@ -3803,6 +3919,8 @@ view.addEventListener('pointerup', e => {
     const fire = fireAt(sx, sy);
     const inCamp = fire ? null : campUnder(sx, sy);
     if (inCamp) { if (inCamp.what === 'seat') sitDown(); else if (inCamp.what === 'pack') packUpCamp(); else turnIn(); return; }
+    const ring = fire ? null : leanToUnder(sx, sy);
+    if (ring) { campInLeanTo(ring); return; }
     const inscription = fire ? null : inscriptionUnder(sx, sy);
     if (inscription === MESSAGE) { readMessage(); return; }
     if (inscription) { tell(inscription.title, inscription.lines); return; }
@@ -4286,8 +4404,9 @@ function move(dt: number) {
 
 function persist() {
   if (dead || leaving || autorun || isFalling() || (fell && !fell.out)) return; // never mid-fall: the last save is from before it
+  if (expedition.isPastSaving(player.x, player.y)) return; // nor when you're as good as dead, likewise
   saveFirstPerson(seed, {
-    x: player.x, y: player.y, startX: start.x, startY: start.y, tilesPerMile: TILES_PER_MILE, camp: campStage, yaw, milesCounted, expedition: expedition.toSave(),
+    survivable: true, x: player.x, y: player.y, startX: start.x, startY: start.y, tilesPerMile: TILES_PER_MILE, camp: campStage, yaw, milesCounted, expedition: expedition.toSave(),
     journey: journey.toSave(), sketch: sketch.toSave(), renown: renown.toSave(), inventory: inventory.toSave(), workshop: workshop.toSave(),
     relations: relations.toSave(),
   });
@@ -4330,8 +4449,10 @@ function updateGrass(wind: number, budgetMs: number) {
     bare.push({ x: c.x * m - Math.sin(c.heading) * along, z: c.y * m - Math.cos(c.heading) * along, r: 0.6 });
   }
   const { camp } = expedition;
+  const shelters = sheltersUp();
+  for (const s of shelters.values()) for (const along of [-0.8, 0, 0.8]) bare.push({ ...spotOn(s.x * m, s.y * m, s.heading, 0.1 * s.open, along), r: 0.95 });
   if (camp) {
-    for (const along of [-0.8, -0.27, 0.27, 0.8]) bare.push({ ...spotOn(camp.x * m, camp.y * m, camp.heading, 0, along), r: 0.45 });
+    if (![...shelters.values()].some(s => s.x === camp.x && s.y === camp.y)) for (const along of [-0.8, -0.27, 0.27, 0.8]) bare.push({ ...spotOn(camp.x * m, camp.y * m, camp.heading, 0, along), r: 0.45 });
     bare.push({ x: camp.packX * m, z: camp.packY * m, r: 0.3 });
     const { seat } = camp;
     if (seat) for (const along of [-0.45, 0, 0.45]) bare.push({ x: seat.x * m + Math.cos(seat.facing) * along, z: seat.y * m - Math.sin(seat.facing) * along, r: 0.45 });
@@ -4447,6 +4568,7 @@ function tick(now: number) {
   settle(dt);
   tumble();
   stagger(dt);
+  stoopUnder(dt);
   hurt *=Math.exp(-dt * 0.9);
   hurtEl.style.opacity = String(Math.min(1, hurt * 1.3));
   if (climb) { camera.rotation.x -= climb.stoop * 0.35; camera.rotation.z += climb.stoop * 0.07; }
@@ -4593,6 +4715,12 @@ function tick(now: number) {
   probe.lap('sky');
   fires.update(expedition.fires, expedition.ashes, clock, camera.position, groundPoint);
   campModel.update(expedition.camp, settings.metresPerTile, drawnAt, inventory.has('bedroll'));
+  campShelters.update(sheltersUp(), settings.metresPerTile, drawnAt);
+  if (toShelter && expedition.camp?.made && !expedition.action) { // for testing
+    const refusal = raiseShelter(toShelter);
+    if (refusal) hud.say(refusal);
+    toShelter = null;
+  }
   if (toRack) { // for testing
     const { fx, fy } = justAhead(3);
     expedition.racks.push({ x: fx, y: fy, heading: yaw, built: 1, hung: Array<number>(Math.min(RACK_HOLDS, toRack)).fill(expedition.stats.daysTraveled), days: 0 });
@@ -4664,6 +4792,7 @@ player.feet = groundAt(player.x * settings.metresPerTile, player.y * settings.me
   for (let up = 0.5; up < 15 && solids.blocked(x, z, player.feet); up += 0.5) player.feet = Math.max(from, solids.floorAt(x, z, from + up) ?? -Infinity);
 }
 player.eye =floorHeight(player.x, player.y).eye + num('fly', 0);
+if (save && !save.survivable && expedition.isPastSaving(player.x, player.y)) expedition.reprieve();
 settlementModels.prepare(player.x, player.y);
 ground.update(player.x, player.y, Infinity);
 trees.update(player.x, player.y, Infinity);
@@ -4672,7 +4801,7 @@ updateGrass(0, Infinity);
 // The loading screen becomes the pause screen.
 function readyToPause() {
   overlay.querySelector('h1')!.textContent = 'Paused';
-  newGameButton.hidden = false;
+  document.getElementById('resume')!.hidden = newGameButton.hidden = false;
 }
 // The shaders compile side by side before the first frame, rather than one by one in it, which froze it.
 // What's only added later (animals, villages, fires) still compiles as it first appears.

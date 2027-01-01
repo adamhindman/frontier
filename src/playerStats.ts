@@ -17,7 +17,7 @@ export interface PlayerStats {
   health: number; // 0–100
   canoes: number; // canoes carried
   energy: number; // 0–100
-  warmth: number; // 0–100; drops in cold, restored by campfire/shelter
+  warmth: number; // 0–100; drops in cold, restored by a campfire
   milesTraveled: number;
   daysTraveled: number;
   daysTraveledSinceRest: number; // resets when a rest completes
@@ -158,7 +158,7 @@ export function updateStats(
   tilesMoved: number,
   biome: BiomeProperties,
   ambientTempF = 70,
-  warming: 'campfire' | 'shelter' | false = false,
+  warming: 'campfire' | false = false,
   weatherEffects?: WeatherEffects,
   portaging = false,
   resolvedWeather?: WeatherEvent,
@@ -196,7 +196,7 @@ export function updateStats(
       stats.wetPenalty = Math.max(stats.wetPenalty, unprotectedInWater === 'icy' ? WET_PENALTY_ICY : WET_PENALTY_SOAKED);
       if (unprotectedInWater === 'icy') stats.warmth = Math.max(0, stats.warmth - gameDays * 24 * ICY_WATER_DRAIN_PER_HOUR);
     } else {
-      stats.wetPenalty = wetAfter(stats.wetPenalty, gameDays * 24, { weather: resolvedWeather, cover: warming === 'shelter' ? 1 : cover, byFire: !!warming, airF });
+      stats.wetPenalty = wetAfter(stats.wetPenalty, gameDays * 24, { weather: resolvedWeather, cover, byFire: !!warming, airF });
     }
     // Not the air itself changing — you just experience it as colder while wet.
     const effectiveAmbientTempF = ambientTempF - stats.wetPenalty;
@@ -210,9 +210,6 @@ export function updateStats(
       stats.warmth = stats.warmth < most
         ? Math.min(most, stats.warmth + gameDays * FIRE_RATE_PER_DAY)
         : Math.max(most, stats.warmth - drain);
-    } else if (warming === 'shelter') {
-      // Shelter blocks all outside cold and warms you instantly — snap straight into the Warm range.
-      stats.warmth = Math.min(82, Math.max(81, stats.warmth + gameDays * WARMTH_RESTORE_PER_DAY_MAX * 4));
     } else if (effectiveAmbientTempF < WARMTH_COMFORT_F) {
       const coldFactor = (WARMTH_COMFORT_F - effectiveAmbientTempF) / WARMTH_COMFORT_F;
       const drainMult  = (weatherEffects?.warmthDrainMult ?? 1) * chill;
@@ -221,9 +218,8 @@ export function updateStats(
       const warmFactor = Math.min(1, (effectiveAmbientTempF - WARMTH_COMFORT_F) / 35);
       stats.warmth = Math.min(100, stats.warmth + gameDays * warmFactor * WARMTH_RESTORE_PER_DAY_MAX);
     }
-    // Shelter protects from cold health drain — warmth recovers at its own pace inside.
     const coldHealthDrainRate =
-      stats.warmth < 50 && warming !== 'shelter'
+      stats.warmth < 50
         ? ((50 - stats.warmth) / 50) * WARMTH_HEALTH_DRAIN_PER_DAY
         : 0;
 
@@ -247,10 +243,9 @@ export function updateStats(
     const starvation = hungerHealthLoss(stats.hunger);
     stats.health = Math.max(0, stats.health - gameDays * starvation);
 
-    // Health recovers while you have energy left and aren't starving; resting in a shelter speeds it.
-    const shelterRestBonus = (warming === 'shelter' && stats.activeAction?.id === 'rest') ? 3 : 1;
+    // Health recovers while you have energy left and aren't starving.
     if (!starvation && stats.energy > 0 && stats.health > 0 && stats.health < 100) {
-      stats.health = Math.min(100, stats.health + gameDays * HEALTH_REGEN_PER_DAY * shelterRestBonus);
+      stats.health = Math.min(100, stats.health + gameDays * HEALTH_REGEN_PER_DAY);
     }
 
     if (stats.activeAction) {
@@ -263,7 +258,7 @@ export function updateStats(
           stats.daysTraveledSinceRest = 0; // any completed rest clears fatigue
           stats.activeAction = null;
         }
-      } else if (stats.activeAction.id === 'build_canoe' || stats.activeAction.id === 'build_rack' || stats.activeAction.id === 'build_trap' || stats.activeAction.id === 'build_shelter') {
+      } else if (stats.activeAction.id === 'build_canoe' || stats.activeAction.id === 'build_rack' || stats.activeAction.id === 'build_trap') {
         if (!isDaylight(stats.daysTraveled) && !stats.worklightOn) {
           stats.activeAction = null;
         } else {
@@ -271,8 +266,8 @@ export function updateStats(
             stats.activeAction = null;
           }
         }
-      } else if (stats.activeAction.id === 'build_campfire' || stats.activeAction.id === 'harvest') {
-        // These can be done at night.
+      } else if (stats.activeAction.id === 'build_campfire' || stats.activeAction.id === 'harvest' || stats.activeAction.id === 'build_shelter' || stats.activeAction.id === 'pitch_tent') {
+        // These can be done at night, a lean-to by firelight (expedition.ts).
         if (stats.activeAction.progressDays >= stats.activeAction.durationDays) {
           stats.activeAction = null;
         }

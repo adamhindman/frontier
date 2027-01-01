@@ -9,11 +9,12 @@ import {
 } from '../playerStats';
 import {
   CAMPFIRE_BASE_DAYS, campfireBuildDays, campfireBurnHours, createRestAction, getTravel, isBedtime, restUntilDawnDays,
-  FREEZING_WARMTH_THRESHOLD, TREELINE_ELEV,
+  FREEZING_WARMTH_THRESHOLD, timberMult, TREELINE_ELEV,
 } from '../survival';
 import { computeAmbientTemp } from '../worldQueries';
 import { createWeatherSystem, dayOfYear, getWeatherEffects, isWinter, resolveWeatherForTemp, seasonTemp, type WeatherEvent, type WeatherType } from '../weather';
 import { COIL_RECHARGE, CUFF_MENDS, isArtifact } from './artifacts';
+import { isUnder, layoutOf, LEAN_TO_DAYS, PITCH_DAYS, shelterOf, windIn, type LeanTo, type Pitched, type Shelter, type Side } from './campShelter';
 import { doneness, freePlace, STONE_LEFT, type Doneness, type Steak } from './cooking';
 import type { ProjectId, Workshop } from './crafting';
 import { FISH_PACE, type Landed } from './fishing';
@@ -43,7 +44,10 @@ const RACK_SECONDS = 4;   // and a smoking rack
 const RACK_ENERGY = 10;
 const TRAP_SECONDS = 3;   // and a rabbit trap
 const TRAP_ENERGY = 4;
-const DOZED_OFF = 0.5 / 24; // days into a rest by which your eyes are shut
+const LEAN_TO_SECONDS = 2.5; // and a lean-to, for each hour it takes
+const LEAN_TO_ENERGY = 5;    // likewise
+const PITCH_SECONDS = 3;     // and to pitch a tent
+const DOZED_OFF = 0.5 / 24;// days into a rest by which your eyes are shut
 const WAKING = 0.005;       // and days after one that they're still opening
 const RACK_REACH = 0.7;   // tiles: near enough to a rack to go on building it
 const RACKS_WATCHED = 150; // tiles, 900 m: this near one, any bear that comes to it is really there (LIVE in herds.ts)
@@ -52,6 +56,9 @@ export const CRAFT_PACE = 4; // how many times faster the day goes by while you 
 const FISH_FROM = 0.6;    // metres of water you can still stand and fish from
 const TOO_TIRED = 10;    // energy below which you can't work
 
+const TIME_TO_ACT = 3;   // game hours, 75 real seconds: enough to find wood and light a fire, which takes 40 seconds at worst
+const TIME_BY_FIRE = 3;  // and by it, in which you'd be over the worst: it takes 2 to dry out, soaked
+const REPRIEVE = { health: 75, warmth: 75 };
 const FIRE_WARMTH_RADIUS = 1.25; // tiles
 const FIRE_NOT_ENOUGH = 'On a night like this a fire isn’t enough without furs to wear or sleep in.';
 export const RUN_SPEED  = 1.9;
@@ -88,10 +95,12 @@ export interface Campfire {
   turned?: number;           // which way from the middle its flat stone lies, in radians from east to south
   steaks?: Steak[];          // cooking on the stone
   layout?: CampLayout;       // how camp was last laid out round it, to put it back the same way
+  leanTo?: LeanTo;           // built beside it (campShelter.ts), begun or finished
 }
 
-// What's left of a campfire put out or burned out: cold, charred wood. In tiles.
-export interface Ashes { x: number; y: number; turned?: number }
+// What's left of a campfire put out or burned out: cold, charred wood, and any
+// lean-to beside it, which stands as long as that does. In tiles.
+export interface Ashes { x: number; y: number; turned?: number; leanTo?: LeanTo }
 const MOST_ASHES = 5;        // the oldest are forgotten after this many
 const RELIGHT = 0.5;         // tiles, 3 m: a new fire this near where an old one burned is built in its place
 
@@ -106,6 +115,7 @@ export interface CampSeat { x: number; y: number; facing: number; kind: 'log' | 
 export interface Camp extends CampLayout {
   fire: { x: number; y: number } | null; // the fire it was made with, lit or not
   made: boolean;                         // false while you're still at it
+  tent?: Pitched;                        // your tent, over the bed. It's packed up with the rest
 }
 const CAMP_RADIUS = 10 / 6;  // tiles from your bed: in camp
 const CAMP_LEFT = 50 / 6;   // tiles from your bed: beyond it, you've packed up and gone
@@ -189,6 +199,8 @@ export class Expedition {
   // How much of the rain and snow is kept off you where you are, or off another
   // spot, by trees or a roof, from 0 to 1. Without it, none is.
   rainCover: ((at?: { x: number; y: number }) => number) | null = null;
+  // How worn your tent is, from 0 to 1. Without it, not at all.
+  tentWear: (() => number) | null = null;
   // Whether somebody else's fire, in a village or homestead, burns within `reach` tiles of a spot.
   hearthNear: ((x: number, y: number, reach: number) => boolean) | null = null;
 
@@ -218,6 +230,7 @@ export class Expedition {
     this.fires = (save?.fires ?? []).filter(f => f.litDays !== null);
     this.ashes = (save?.ashes ?? []).slice(-MOST_ASHES);
     this.camp = save?.camp ?? null;
+    if (this.camp?.tent && this.camp.tent.built < 1) delete this.camp.tent; // saved while it was going up
     this.canoes = save?.canoes ?? [];
     this.racks = save?.racks ?? [];
     this.traps = save?.traps ?? [];
@@ -405,6 +418,7 @@ export class Expedition {
     if (refusal) return refusal;
     const lit = this.fireToCampBy(x, y);
     if (lit) {
+      if (lit.leanTo) layout = layoutOf(lit.leanTo);
       this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: CAMPFIRE_BASE_DAYS, progressDays: 0 });
       this.camp = { ...layout, fire: { x: lit.x, y: lit.y }, made: false };
       lit.layout = layout;
@@ -413,6 +427,7 @@ export class Expedition {
     const { biome, weather } = this.conditions(x, y);
     const on = campfireBuildDays(biome, weather) === null ? null : this.ashesNear(fx, fy);
     if (on) ({ x: fx, y: fy } = on);
+    if (on?.leanTo) layout = layoutOf(on.leanTo);
     const fireDays = campfireBuildDays(biome, weather, this.rainCover?.({ x: fx, y: fy }));
     if (fireDays !== null && this.terrain.sample(fx, fy).wet > 0) return `You can’t build a fire ${this.isIce(fx, fy) ? 'on the ice' : 'in the water'}.`;
     this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: fireDays ?? CAMPFIRE_BASE_DAYS, progressDays: 0 });
@@ -420,7 +435,7 @@ export class Expedition {
     if (fireDays === null) return null;
     // Its flat stone is on your side, or where the old fire's was.
     const turned = on ? on.turned : Math.atan2(y - fy, x - fx);
-    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, layout, ...(on ? { on } : {}) });
+    this.fires.push({ x: fx, y: fy, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned, layout, ...(on ? { on } : {}), ...(on?.leanTo && { leanTo: on.leanTo }) });
     if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
@@ -438,14 +453,14 @@ export class Expedition {
     if (refusal) return refusal;
     const { camp } = this;
     if (!camp?.fire || !this.canRelight(x, y)) return 'There’s no fire here to light.';
-    const { fire, made: _, ...layout } = camp;
+    const { fire } = camp, layout = layoutOf(camp);
     // Wood from by the fire, or from where you are if it's just over the edge of the trees.
     const cover = this.rainCover?.(fire), there = this.conditions(fire.x, fire.y), here = this.conditions(x, y);
     const fireDays = campfireBuildDays(there.biome, there.weather, cover) ?? campfireBuildDays(here.biome, here.weather, cover);
     if (fireDays === null) return 'There’s nothing here to burn for a fire.';
     this.begin(x, y, { id: 'build_campfire', label: 'Lighting the fire', durationDays: fireDays, progressDays: 0 });
     const on = this.ashes.find(a => a.x === fire.x && a.y === fire.y);
-    this.fires.push({ ...fire, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned: on?.turned, layout, ...(on ? { on } : {}) });
+    this.fires.push({ ...fire, litDays: null, burnDays: campfireBurnHours(this.stats.daysTraveled) / 24, turned: on?.turned, layout, ...(on ? { on } : {}), ...(on?.leanTo && { leanTo: on.leanTo }) });
     if (on) this.ashes = this.ashes.filter(a => a !== on);
     return null;
   }
@@ -478,8 +493,111 @@ export class Expedition {
     if (fire.litDays === null || !this.fires.includes(fire)) return false;
     this.clearStone(fire);
     this.fires = this.fires.filter(f => f !== fire);
-    this.ashes = [...this.ashes, { x: fire.x, y: fire.y, turned: fire.turned }].slice(-MOST_ASHES);
+    this.ashes = [...this.ashes, { x: fire.x, y: fire.y, turned: fire.turned, ...(fire.leanTo && { leanTo: fire.leanTo }) }].slice(-MOST_ASHES);
     return true;
+  }
+
+  // ── Lean-tos and the tent (campShelter.ts) ──
+
+  // Every lean-to there is, begun or finished, each with the fire or ashes it's by.
+  get leanTos(): { ring: Campfire | Ashes; leanTo: LeanTo }[] {
+    return [...this.fires, ...this.ashes].flatMap(ring => ring.leanTo ? [{ ring, leanTo: ring.leanTo }] : []);
+  }
+
+  // The finished shelter over a spot, if any.
+  shelterAt(x: number, y: number): Shelter | null {
+    const { camp } = this;
+    if (camp?.tent && camp.tent.built >= 1 && isUnder(camp, camp.tent.open, x, y)) return shelterOf('tent', this.tentWear?.() ?? 0);
+    return this.leanTos.some(({ leanTo: l }) => l.built >= 1 && isUnder(l, l.open, x, y)) ? shelterOf('leanTo') : null;
+  }
+
+  // Which side of your bed is open, if there's a finished shelter over it.
+  get bedOpens(): Side | null {
+    const { camp } = this, tent = camp?.tent;
+    if (!camp?.made) return null;
+    if (tent && tent.built >= 1) return tent.open;
+    const own = this.campRing()?.leanTo;
+    return own && own.built >= 1 ? own.open : null;
+  }
+
+  // The fire your camp was made by, or its ashes.
+  private campRing(): Campfire | Ashes | null {
+    const own = this.camp?.fire;
+    return own ? [...this.fires, ...this.ashes].find(r => r.x === own.x && r.y === own.y) ?? null : null;
+  }
+
+  // The lean-to you've begun by this camp and not finished, if any.
+  unfinishedLeanTo(x: number, y: number): LeanTo | null {
+    const own = this.isInCamp(x, y) ? this.campRing()?.leanTo : null;
+    return own && own.built < 1 ? own : null;
+  }
+
+  // How long one takes here, in days, or null where there's no wood.
+  leanToDays(x: number, y: number): number | null {
+    const by = this.camp?.fire ?? { x, y }, scarce = timberMult(this.conditions(by.x, by.y).biome) ?? timberMult(this.conditions(x, y).biome);
+    return scarce === null ? null : LEAN_TO_DAYS * scarce;
+  }
+
+  // Why you can't build a lean-to here, or go on with one, or null.
+  leanToRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (!this.isInCamp(x, y)) return 'Make camp first. A lean-to goes beside the fire.';
+    if (this.camp?.tent) return 'Your tent is pitched here.';
+    const ring = this.campRing();
+    if (ring?.leanTo && ring.leanTo.built >= 1) return 'There’s a lean-to here already.';
+    if (this.leanToDays(x, y) === null) return 'There’s no wood here for a lean-to.';
+    if (!ring) return 'A lean-to goes beside a fire, and there isn’t one.';
+    if (!isDaylight(this.stats.daysTraveled) && !this.stats.worklightOn && !this.isByFire(x, y)) return `It’s too dark to work. Light a fire${this.stats.worklightLantern > 0 ? ' or your lantern' : ''}.`;
+    return this.unfitToWork(x, y);
+  }
+
+  // Builds one over your bed, which goes where `layout` says, or goes on with the one you've begun.
+  startLeanTo(x: number, y: number, layout: CampLayout, open: Side): string | null {
+    const refusal = this.leanToRefusal(x, y), ring = this.campRing(), days = this.leanToDays(x, y);
+    if (refusal || !ring || days === null || !this.camp) return refusal;
+    const leanTo = ring.leanTo ??= { ...layoutOf(layout), open, built: 0 };
+    this.begin(x, y, { id: 'build_shelter', label: 'Building lean-to', durationDays: days, progressDays: leanTo.built * days });
+    Object.assign(this.camp, layoutOf(leanTo));
+    if ('burnDays' in ring) ring.layout = layoutOf(leanTo);
+    this.building = leanTo;
+    return null;
+  }
+
+  // Why you can't pitch your tent here, or null. The game sees to whether you have one.
+  tentRefusal(x: number, y: number): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    if (!this.isInCamp(x, y)) return 'Make camp first. The tent goes over your bed.';
+    if (this.camp?.tent) return 'Your tent is pitched already.';
+    return this.campRing()?.leanTo ? 'There’s a lean-to here already.' : null;
+  }
+
+  pitchTent(x: number, y: number, layout: CampLayout, open: Side): string | null {
+    const refusal = this.tentRefusal(x, y);
+    if (refusal || !this.camp) return refusal;
+    this.begin(x, y, { id: 'pitch_tent', label: 'Pitching tent', durationDays: PITCH_DAYS, progressDays: 0 });
+    this.camp = { ...layoutOf(layout), fire: this.camp.fire, made: true, tent: { open, built: 0 } };
+    const ring = this.campRing();
+    if (ring && 'burnDays' in ring) ring.layout = layoutOf(layout);
+    this.building = this.camp.tent!;
+    return null;
+  }
+
+  // Lays out your bed in a lean-to without lighting its fire.
+  campIn(x: number, y: number, ring: Campfire | Ashes): string | null {
+    if (this.hasCanoe) return 'You need both hands for the canoe.';
+    const refusal = this.campBlocked(x, y, 'camp');
+    if (refusal || !ring.leanTo) return refusal;
+    this.begin(x, y, { id: 'build_campfire', label: 'Making camp', durationDays: CAMPFIRE_BASE_DAYS, progressDays: 0 });
+    this.camp = { ...layoutOf(ring.leanTo), fire: { x: ring.x, y: ring.y }, made: false };
+    return null;
+  }
+
+  // How much of the rain and snow is kept off you at a spot, by whatever does it best.
+  private keptOff(x: number, y: number): number { return Math.max(this.rainCover?.() ?? 0, this.shelterAt(x, y)?.keepsOff ?? 0); }
+
+  // What you wear and sleep in, and any shelter over you, in °F warmer.
+  private kept(x: number, y: number, asleep: boolean, wet: number): number {
+    return (this.insulation?.(asleep && this.isInCamp(x, y), wet) ?? 0) + (this.shelterAt(x, y)?.warms ?? 0);
   }
 
   // ── Cooking ──
@@ -968,6 +1086,7 @@ export class Expedition {
     for (const f of this.fires) if (f.litDays === null && f.on) this.ashes = [...this.ashes, f.on].slice(-MOST_ASHES);
     this.fires = this.fires.filter(f => f.litDays !== null);
     if (!this.camp?.made) this.camp = null;
+    if (this.camp?.tent && this.camp.tent.built < 1) delete this.camp.tent; // half up, it comes down again
   }
 
   // Carried along in the canoe, by the current or its own way: you haven't
@@ -1002,11 +1121,50 @@ export class Expedition {
     if (!this.isByFire(x, y)) return 'Too cold to sleep. Build a fire first.';
     // Even by one, on the coldest nights. However wet you are, it'll dry you.
     const { tempF, weather } = this.conditions(x, y);
-    const felt = tempF - rainChill(weather, this.rainCover?.()) + (this.insulation?.(this.isInCamp(x, y), 0) ?? 0);
+    const felt = tempF - rainChill(weather, this.keptOff(x, y)) + this.kept(x, y, true, 0);
     return fireWarmth(felt) < FREEZING_WARMTH_THRESHOLD ? `Too cold to sleep. ${FIRE_NOT_ENOUGH}` : null;
   }
 
   // ── Simulation step ──
+
+  // What the weather is to you at a spot: how much of it is kept off, how warm it feels, and its wind.
+  private exposure(at: { x: number; y: number }, { tempF, weather, effects }: ReturnType<Expedition['conditions']>, asleep: boolean) {
+    const cover = this.keptOff(at.x, at.y);
+    return {
+      cover,
+      felt: tempF - rainChill(weather, cover) + this.kept(at.x, at.y, asleep, this.stats.wetPenalty),
+      effects: { ...effects, warmthDrainMult: windIn(effects.warmthDrainMult, this.shelterAt(at.x, at.y)) },
+    };
+  }
+
+  // What the water you're standing in does to you: soaks you, or in winter, over your boots, freezes you.
+  private waterAt(x: number, y: number, { waterLevel, height }: TerrainSample): true | 'icy' {
+    return (isWinter(this.stats.daysTraveled) || this.inHole(x, y)) && waterLevel - height > OVER_BOOTS ? 'icy' : true;
+  }
+
+  // Whether you're as good as dead: going on as you are for as long as it takes
+  // to light a fire, and then sitting by it, you'd die all the same. The game
+  // isn't saved then (`persist` in main.ts), or loading it would only be to die
+  // again.
+  isPastSaving(x: number, y: number): boolean {
+    const here = this.conditions(x, y), { inWater, usingCanoe, effectiveBiome } = this.travel(x, y, 0, false);
+    const { cover, felt, effects } = this.exposure({ x, y }, here, this.action?.id === 'rest');
+    const water = inWater && !usingCanoe && this.waterAt(x, y, here.sample);
+    const stats = { ...this.stats, activeAction: null }, STEPS_PER_HOUR = 12;
+    for (let i = 0; i < (TIME_TO_ACT + TIME_BY_FIRE) * STEPS_PER_HOUR && stats.health > 0; i++) {
+      const lit = i >= TIME_TO_ACT * STEPS_PER_HOUR;
+      updateStats(stats, RULES_SECONDS_PER_DAY / 24 / STEPS_PER_HOUR, 0, effectiveBiome, felt, lit || here.byFire ? 'campfire' : false, effects, false, here.weather, !lit && water, { cover, airF: here.tempF });
+    }
+    return stats.health <= 0;
+  }
+
+  // Gives you a fighting chance, in a game that was saved when you were past saving.
+  reprieve() {
+    const { stats } = this;
+    stats.health = Math.max(stats.health, REPRIEVE.health);
+    stats.warmth = Math.max(stats.warmth, REPRIEVE.warmth);
+    stats.wetPenalty = 0;
+  }
 
   // dt is real seconds. Returns messages to show.
   update(dt: number, x: number, y: number, tilesMoved: number, rise = 0, running = false): string[] {
@@ -1029,7 +1187,7 @@ export class Expedition {
       this.cancelAction();
       messages.push(unfit.replace(' to work.', ' to keep working.'));
     }
-    const unlit = stats.activeAction?.id === 'craft' ? this.craftRefusal(x, y) : null;
+    const unlit = stats.activeAction?.id === 'craft' ? this.craftRefusal(x, y) : stats.activeAction?.id === 'build_shelter' ? this.leanToRefusal(x, y) : null;
     if (unlit) {
       this.cancelAction();
       messages.push(unlit.replace(' to work.', ' to keep working.'));
@@ -1053,13 +1211,16 @@ export class Expedition {
       : before?.id === 'build_canoe' ? dt * CANOE_WORK_DAYS * RULES_SECONDS_PER_DAY / CANOE_SECONDS
       : before?.id === 'build_rack' ? dt * RACK_WORK_DAYS * RULES_SECONDS_PER_DAY / RACK_SECONDS
       : before?.id === 'build_trap' ? dt * TRAP_WORK_DAYS * RULES_SECONDS_PER_DAY / TRAP_SECONDS
+      : before?.id === 'build_shelter' ? dt / 24 * RULES_SECONDS_PER_DAY / LEAN_TO_SECONDS
+      : before?.id === 'pitch_tent' ? dt * PITCH_DAYS * RULES_SECONDS_PER_DAY / PITCH_SECONDS
       : harvest ? dt * harvest.hours / 24 * RULES_SECONDS_PER_DAY / harvest.seconds
       : dt * (before?.id === 'craft' ? CRAFT_PACE : before?.id === 'fish' ? FISH_PACE : 1) * RULES_SECONDS_PER_DAY / SECONDS_PER_DAY;
-    const cover = this.rainCover?.() ?? 0;
-    const felt = here.tempF - rainChill(here.weather, cover) + (this.insulation?.(before?.id === 'rest' && this.isInCamp(x, y), stats.wetPenalty) ?? 0);
+    // Working at something, you're on your seat, which may be under a shelter though you stood outside it.
+    const at = before?.id === 'craft' && this.camp?.seat || { x, y };
+    const { cover, felt, effects } = this.exposure(at, here, before?.id === 'rest');
     updateStats(
-      stats, ruleDelta, tilesMoved, biome, felt, here.byFire ? 'campfire' : false, here.effects, false, here.weather,
-      inWater && !usingCanoe && ((isWinter(stats.daysTraveled) || this.inHole(x, y)) && here.sample.waterLevel - here.sample.height > OVER_BOOTS ? 'icy' : true),
+      stats, ruleDelta, tilesMoved, biome, felt, here.byFire ? 'campfire' : false, effects, false, here.weather,
+      inWater && !usingCanoe && this.waterAt(x, y, here.sample),
       { cover, airF: here.tempF },
     );
 
@@ -1067,6 +1228,7 @@ export class Expedition {
     if (before?.id === 'build_canoe') stats.energy = Math.max(0, stats.energy - days / CANOE_WORK_DAYS * CANOE_ENERGY);
     if (before?.id === 'build_rack') stats.energy = Math.max(0, stats.energy - days / RACK_WORK_DAYS * RACK_ENERGY);
     if (before?.id === 'build_trap') stats.energy = Math.max(0, stats.energy - days / TRAP_WORK_DAYS * TRAP_ENERGY);
+    if (before?.id === 'build_shelter') stats.energy = Math.max(0, stats.energy - days * 24 * LEAN_TO_ENERGY);
     if (harvest) stats.energy = Math.max(0, stats.energy - days * 24 * HARVEST_ENERGY);
     if (before?.id === 'craft' && this.making) {
       const { id, workshop } = this.making, stopped = workshop.work(id, days * 24);
@@ -1094,6 +1256,9 @@ export class Expedition {
       } else if (before.id === 'build_rack' && this.building) {
         this.building.built = Math.min(1, before.progressDays / before.durationDays);
         if (this.building.built < 1) messages.push('It’s too dark to work. The rack will wait for morning.');
+        this.building = null;
+      } else if ((before.id === 'build_shelter' || before.id === 'pitch_tent') && this.building) {
+        this.building.built = 1;
         this.building = null;
       } else if (before.id === 'build_trap' && this.building) {
         if (before.progressDays >= before.durationDays) {

@@ -15,6 +15,16 @@ describe('Repose', () => {
     expect(r.isSettling(true)).toBe(false);
   });
 
+  it('gets you to the bedside before you lie down, if there’s a roof to go round', () => {
+    const r = new Repose();
+    r.start(true, 1);
+    run(r, 0.7, true, () => expect(r.down).toBe(0));
+    expect(r.away).toBeLessThan(0.3);
+    expect(r.isSettling(true)).toBe(true);
+    run(r, 5, true);
+    expect([r.down, r.lids, r.away]).toEqual([1, 1, 0]);
+  });
+
   it('only closes your eyes anywhere else', () => {
     const r = new Repose();
     r.start(false);

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { TENT_NIGHTS } from './campShelter';
 import { insulation, PATCH_HOURS, PROJECT_IDS, PROJECTS, RAGGED, WEARS_OUT, Workshop } from './crafting';
 import { Inventory, ITEMS } from './inventory';
 
@@ -25,11 +26,20 @@ describe('projects', () => {
     expect(warm(true)).toBeGreaterThan(one + 20);
   });
 
-  it('lose half their warmth once you’re soaked, but not the bedroll', () => {
+  it('in bed, the bedroll you set out with is worth a little, and the fur one takes its place', () => {
+    const plain = insulation(() => false, true);
+    expect(plain).toBeGreaterThan(0);
+    expect(plain).toBeLessThan(PROJECTS.bedroll.warms / 2);
+    expect(insulation(i => i === 'bedroll', true)).toBe(PROJECTS.bedroll.warms);
+    expect(insulation(() => false, true, 30)).toBeCloseTo(plain / 2);
+    expect(insulation(i => i === 'tent', false)).toBe(0); // it isn't clothes
+  });
+
+  it('lose half their warmth once you’re soaked, and the bedroll too', () => {
     const warm = (item: string, asleep: boolean, wet: number) => insulation(i => i === item, asleep, wet);
     expect(warm('coat', false, 15)).toBeCloseTo(PROJECTS.coat.warms * 0.75);
     for (const wet of [30, 100]) expect(warm('coat', false, wet)).toBeCloseTo(PROJECTS.coat.warms / 2);
-    expect(warm('bedroll', true, 30)).toBe(PROJECTS.bedroll.warms);
+    expect(warm('bedroll', true, 30)).toBeCloseTo(PROJECTS.bedroll.warms / 2);
   });
 
   it('warm you less the more they’re worn, but never nothing', () => {
@@ -138,6 +148,20 @@ describe('mending', () => {
     expect([shop.task('bedroll'), shop.condition('bedroll'), shop.wear('bedroll')]).toEqual([null, null, 0]);
   });
 
+  it('is for the tent only by the nights you sleep in it, and it mends as clothes do', () => {
+    const pack = new Inventory({ tent: 1, pelts: 10 }), shop = new Workshop(pack);
+    shop.wearFor(WEARS_OUT);
+    expect([shop.wear('tent'), shop.task('tent')]).toEqual([0, null]);
+    const told = Array.from({ length: TENT_NIGHTS }, () => shop.wearTent(1)).flat();
+    expect(told).toEqual(['tent']);
+    expect(shop.wear('tent')).toBeCloseTo(1);
+    shop.wearTent(1);
+    expect(shop.task('tent')).toEqual({ mending: true, hours: PROJECTS.tent.patches * PATCH_HOURS, count: PROJECTS.tent.patches });
+    expect(shop.work('tent', 100)).toBe('done');
+    expect([shop.wear('tent'), pack.count('tent')]).toEqual([0, 1]);
+    expect(new Workshop(new Inventory({})).wearTent(50)).toEqual([]);
+  });
+
   it('tells you once as each becomes threadbare, and leaves alone what you haven’t got', () => {
     const shop = new Workshop(new Inventory({ hat: 1 }));
     expect(shop.wearFor(WEARS_OUT * 0.4)).toEqual([]);
@@ -187,10 +211,21 @@ describe('mending', () => {
       for (const id of CLOTHES) shop.work(id, 100);
       for (const id of CLOTHES) expect(shop.wear(id)).toBeLessThan(1 / PROJECTS[id].patches);
     }
-    expect(hours / 60).toBeGreaterThan(1);
-    expect(hours / 60).toBeLessThan(2.5);
-    expect(evenings).toBeGreaterThan(15);
-    expect(evenings).toBeLessThan(35);
-    expect(100 - pack.count('pelts')).toBeLessThan(40); // over a year
+    expect(hours / 60).toBeGreaterThan(0.3);
+    expect(hours / 60).toBeLessThan(1);
+    expect(evenings).toBeGreaterThan(7);
+    expect(evenings).toBeLessThan(18);
+    expect(100 - pack.count('pelts')).toBeLessThan(20); // over a year
+  });
+
+  it('goes on in a game saved when a patch took three hours, and each still does its good', () => {
+    const pack = new Inventory({ trousers: 1, pelts: 0 });
+    // Two patches wanted: the first sewn on, and the second, its pelt cut, half or nearly done.
+    for (const hours of [4.5, 5.9]) {
+      const shop = new Workshop(pack, { trousers: { hours, used: 2, patches: 2 }, wear: { trousers: 0.7 - 1 / 3 } });
+      expect(shop.share('trousers')).toBeCloseTo(hours / 6);
+      expect(shop.work('trousers', 100)).toBe('done');
+      expect(shop.wear('trousers')).toBeCloseTo(0.7 - 2 / 3);
+    }
   });
 });

@@ -93,7 +93,7 @@ export function aloof(chief: Someone, rand: () => number): Done {
     `${He} doesn’t answer. Someone nearby nudges you, nods at your pack and then at ${him}: “${said}”`,
     `${He} raises a hand, not in greeting, and waits. A woman nearby mimes holding something out to ${him}: “${said}”`,
   ], rand);
-  return { lines: [line, 'G offers the chief a gift.'] };
+  return { lines: [line, '`G` offers the chief a gift.'] };
 }
 
 // The chief (or a homestead's elder) takes your gift. `before` is how many you've given here already; `shunned`, if they think ill of you.

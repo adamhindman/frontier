@@ -107,20 +107,27 @@ export function campfireBurnHours(daysTraveled: number): number {
   return Math.max(CAMPFIRE_MIN_BURN_HOURS, hoursUntilNextDawn(daysTraveled) + CAMPFIRE_DAWN_BURN_BUFFER_HOURS);
 }
 
-// Null means a fire is impossible here: the biome has nothing to burn. cover is
-// how much of the rain or snow is kept off it, from 0 to 1.
-export function campfireBuildDays(biome: Biome, weather: WeatherEvent, cover = 0): number | null {
+// How many times longer it takes to gather wood here than in a forest, for a
+// fire or a lean-to, or null where there's none.
+export function timberMult(biome: Biome): number | null {
   const timber = BIOMES[biome].baseResources.timber;
   if (timber < CAMPFIRE_MIN_TIMBER) return null;
   const plenty = Math.min(1, (timber - CAMPFIRE_MIN_TIMBER) / (CAMPFIRE_IDEAL_TIMBER - CAMPFIRE_MIN_TIMBER));
-  const timberMult = 2.5 - plenty * 1.5;
+  return 2.5 - plenty * 1.5;
+}
+
+// Null means a fire is impossible here: the biome has nothing to burn. cover is
+// how much of the rain or snow is kept off it, from 0 to 1.
+export function campfireBuildDays(biome: Biome, weather: WeatherEvent, cover = 0): number | null {
+  const scarce = timberMult(biome);
+  if (scarce === null) return null;
 
   const i = weather.intensity - 1;
   const weatherMult =
     weather.type === 'blizzard' ? CAMPFIRE_BLIZZARD_MULT :
     weather.type === 'snow' ? CAMPFIRE_SNOW_MULT_BY_INTENSITY[i] :
     weather.type === 'rain' || weather.type === 'thunderstorm' ? CAMPFIRE_RAIN_MULT_BY_INTENSITY[i] : 1;
-  return CAMPFIRE_BASE_DAYS * timberMult * (1 + (weatherMult - 1) * (1 - cover));
+  return CAMPFIRE_BASE_DAYS * scarce * (1 + (weatherMult - 1) * (1 - cover));
 }
 
 // ── Display ───────────────────────────────────────────────────────────────────

@@ -20,7 +20,8 @@ export const ITEMS = {
   hat: { name: 'Fur hat', note: 'Flaps for your ears. Keeps a little of the cold off.', worn: true },
   boots: { name: 'Fur-lined boots', note: 'Warm feet, on cold ground.', worn: true },
   trousers: { name: 'Fur trousers', note: 'Heavy, and worth it when the wind blows.', worn: true },
-  bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all.' },
+  bedroll: { name: 'Fur bedroll', note: 'For sleeping through nights a fire can’t warm, or without a fire at all. It’s not as warm wet.' },
+  tent: { name: 'Hide tent', note: 'Pitch it over your bed in camp. It keeps you dry, and out of the wind.' },
   coat: { name: 'Fur coat', note: 'Down to the knee, with a deep hood. The warmest thing you can wear.', worn: true },
   // The line is from traders (trade.ts), and fish are caught with it (fishing.ts).
   fishing: { name: 'Fishing line and hooks', note: 'Waxed line on a wooden winder, and a few steel hooks stuck in a cork.' },

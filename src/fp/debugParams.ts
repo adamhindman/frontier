@@ -102,6 +102,7 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     { key: 'pitch', label: 'Looking up or down', kind: 'number', range: [-89, 89], blank: '0', hint: 'Degrees, down if negative.' },
     { key: 'fly', label: 'Flying', kind: 'number', range: [0, 5000], hint: 'Metres up.' },
     { key: 'camp', label: 'Make camp', kind: 'flag' },
+    { key: 'shelter', label: 'With a shelter', kind: 'choice', options: [['leanTo', 'Lean-to'], ['tent', 'Tent']], blank: 'None', hint: 'If you make camp. A lean-to needs wood.' },
   ] },
   { title: 'Time and weather', params: [
     { key: 'day', label: 'Day', kind: 'number', range: [0, 9999], blank: '0', hint: 'Spring 0, summer 15, fall 30, winter 45, spring again 60.' },
@@ -133,7 +134,7 @@ export const GROUPS: readonly { title: string; params: readonly Param[] }[] = [
     ...(['pelts', 'goods', 'meat', 'cooked', 'smoked', 'fish', 'cookedFish', 'smokedFish', 'berries', 'trap'] as const).map(item => count(item)),
     { key: 'fishing', label: ITEMS.fishing.name, kind: 'flag' },
     ...PROJECT_IDS.map((key): Param => ({ key, label: ITEMS[key].name, kind: 'flag' })),
-    { key: 'worn', label: 'How worn those clothes are', kind: 'number', range: [0, 1], blank: '0', hint: '0 to 1, which is worn out.' },
+    { key: 'worn', label: 'How worn those are', kind: 'number', range: [0, 1], blank: '0', hint: '0 to 1, which is worn out.' },
   ] },
   { title: 'Animals and hunting', params: [
     { key: 'bold', label: 'Wolves’ boldness', kind: 'number', range: [0, 4], hint: '0 to 1, or 4 to have the nearest pack hunt you at once.' },

@@ -1,4 +1,4 @@
-// What's in an Aurenni village, each piece drawn at the origin facing +z (its
+// What's in an Oranti village, each piece drawn at the origin facing +z (its
 // front, where you'd go to it), for aurenniVillage.ts to set down wherever
 // aurenniPlan.ts says. Collision is drawn with each piece. All of it is either
 // the ancients' stonework, standing where it fell, or wood, cloth and clay.
@@ -123,7 +123,7 @@ export function longTable(b: Builder) {
 }
 
 // ── The lamp ──────────────────────────────────────────────────────────────────
-// Every Aurenni village keeps a lamp burning in something the ancients built,
+// Every Oranti village keeps a lamp burning in something the ancients built,
 // filled with the oil they press, and someone to keep it. `keeper` is where they
 // stand: x, z, facing.
 

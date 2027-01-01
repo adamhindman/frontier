@@ -1,5 +1,5 @@
 // The ancients' stonework, laid stone by stone: shared by the ruined houses you
-// find (landmarkShapes.ts) and what the Aurenni still live in (homeShapes.ts,
+// find (landmarkShapes.ts) and what the Oranti still live in (homeShapes.ts,
 // humbleHomes.ts), so that you can tell they're the same people's work.
 
 import * as THREE from 'three';

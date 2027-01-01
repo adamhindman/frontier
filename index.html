@@ -131,7 +131,10 @@
       #centre { position: absolute; bottom: max(18%, 264px); left: 0; right: 0; display: grid; justify-items: center; gap: 12px; text-align: center; }
       #messages { display: grid; gap: 4px; font-size: 20px; }
       #action { display: grid; gap: 6px; min-width: 260px; }
-      #notice { position: absolute; top: var(--under-menu, 56px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, 92vw); padding: 14px 24px 16px; font-size: 18px; border-radius: 12px; background: #000a; text-align: center; opacity: 0; }
+      #notice { position: absolute; top: var(--under-menu, 56px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(592px, 92vw); padding: 16px 34px 22px; font-size: 18px; border-radius: 4px; background: #000a; text-align: center; opacity: 0; }
+      /* A raised rim round a sunken panel, lit from the top left. speech.ts has the same, and the same keys. */
+      #notice { border: 7px solid #ffe2a830; box-shadow: inset 2px 2px 1px #000c, inset -1px -1px #ffd98a99, -1px -1px #ffe9c070, 1px 1px #000b, 0 4px 18px #0006; }
+      #notice kbd { display: inline-block; min-width: 1.65em; margin: 0 2px; padding: 0 0.45em; border-radius: 4px; background: linear-gradient(#fffaf0, #dccfb4); box-shadow: inset 0 1px #fff, 0 2px #8d7f62, 0 3px 4px #000a; color: #2c2418; font: 600 0.76em/1.6 system-ui, sans-serif; text-align: center; text-shadow: none; vertical-align: 0.14em; opacity: 1; }
       #notice h2 { font-size: 22px; }
       #notice p { margin-top: 6px; text-wrap: balance; }
       #notice .striking { background: linear-gradient(currentColor, currentColor) 0 55% / 0% 2px no-repeat; } /* hud.ts draws the line */
@@ -141,7 +144,7 @@
       .cover { font-size: 18px; }
       .cover h1 { font-size: 34px; margin-bottom: 8px; }
       #start { cursor: pointer; }
-      #new-game { justify-self: center; margin-top: 8px; }
+      #resume, #new-game { justify-self: center; width: 180px; margin-top: 8px; }
       #start:has(~ #modal:not([hidden])) { visibility: hidden; }
       #death, #modal { background: #000c; gap: 14px; }
       #modal { justify-items: center; }
@@ -252,6 +255,7 @@
     </div>
     <div id="start" class="cover">
       <h1>Loading…</h1>
+      <button id="resume" hidden>Resume</button>
       <button id="new-game" hidden>New game</button>
       <div id="debug" hidden></div>
     </div>

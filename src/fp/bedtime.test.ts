@@ -59,7 +59,7 @@ describe('a village at night', () => {
   });
 
   it('has someone you’re speaking to stay till you’ve done, then go', () => {
-    const village = PLACES['two Aurenni families’ home'](), elder = village.head!, bed = elder.night?.bed ?? 23.3;
+    const village = PLACES['two Oranti families’ home'](), elder = village.head!, bed = elder.night?.bed ?? 23.3;
     at(village, 22.95);
     const eye = elder.person.position.clone().setY(1.6); eye.x += 1.5;
     village.attend(elder);
@@ -70,7 +70,7 @@ describe('a village at night', () => {
   });
 
   it('leaves those you’ve shot where they fell', () => {
-    const village = PLACES['two Aurenni families’ home'](), v = village.people[1];
+    const village = PLACES['two Oranti families’ home'](), v = village.people[1];
     at(village, 20);
     village.wound(v);
     at(village, 3);

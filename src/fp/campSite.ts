@@ -75,7 +75,60 @@ export function findCampSpot(centre: Spot, you: Spot, hasFire: boolean, ground: 
   return null;
 }
 
-const SEAT = { from: [1.7, 2, 2.4], room: 0.65, across: 0.35, step: 0.6 }; // metres: from the fire, from the bed, pack and you, half its length, and the most the ground may differ from the fire's
+// Where they go with a shelter over the bed (campShelter.ts), open towards the
+// fire: the pack outside one end, and the seat at the mouth, under the edge of
+// the roof, so you can work out of the rain. The bed stays as near as it can to
+// where it is now. Null if there's no room for one round the fire.
+const SHELTERED = {
+  fromFire: [2.4, 2.8, 3.2],           // metres to the bed's middle, so the roof's edge is clear of the flames
+  steepest: 0.6,                       // most the ground may rise and fall under it all
+  across: [-0.95, -0.4, 0.2, 0.7, 1.1], along: [-1.25, -0.6, 0, 0.6, 1.25], // the ground it covers, across towards the fire
+  seat: { across: 0.72, along: -0.55 },
+  packs: [[0, 1.55], [0, -1.55], [0.75, 0.8]],
+};
+export function findShelterSpot(fire: Spot | null, bed: Spot & { heading: number }, you: Spot, ground: CampGround): (CampSpot & { open: 1 | -1 }) | null {
+  let best: { x: number; z: number; heading: number; open: 1 | -1 } | null = null, least = Infinity;
+  const consider = (x: number, z: number, heading: number, open: 1 | -1, score: number) => {
+    if (score >= least) return;
+    const heights: number[] = [];
+    for (const u of SHELTERED.along) for (const v of SHELTERED.across) {
+      const p = spotOn(x, z, heading, v * open, u);
+      // You mustn't be where its roof comes down.
+      if (!ground.isClear(p.x, p.z) || (v < 0.6 && Math.hypot(p.x - you.x, p.z - you.z) < 0.6)) return;
+      heights.push(ground.height(p.x, p.z));
+    }
+    const rise = Math.max(...heights) - Math.min(...heights);
+    if (rise > SHELTERED.steepest || score + rise >= least) return;
+    least = score + rise;
+    // Your head goes at the higher end.
+    const head = spotOn(x, z, heading, 0, 1), foot = spotOn(x, z, heading, 0, -1);
+    best = ground.height(head.x, head.z) >= ground.height(foot.x, foot.z) ? { x, z, heading, open } : { x, z, heading: heading + Math.PI, open: -open as 1 | -1 };
+  };
+  if (fire) {
+    for (const d of SHELTERED.fromFire) for (let i = 0; i < AROUND * 2; i++) {
+      const a = i / (AROUND * 2) * Math.PI * 2, x = fire.x + Math.cos(a) * d, z = fire.z + Math.sin(a) * d;
+      consider(x, z, -a, -1, Math.hypot(x - bed.x, z - bed.z) * 0.5);
+    }
+  } else {
+    // With no fire, it's open on your side.
+    const open = Math.sign((you.x - bed.x) * Math.cos(bed.heading) - (you.z - bed.z) * Math.sin(bed.heading)) === -1 ? -1 : 1;
+    for (const d of [0, 0.5, 1, 1.5]) for (let i = 0; i < (d ? 8 : 1); i++) {
+      const a = i / 8 * Math.PI * 2;
+      consider(bed.x + Math.cos(a) * d, bed.z + Math.sin(a) * d, bed.heading, open, d * 0.5);
+    }
+  }
+  if (!best) return null;
+  const { x, z, heading, open } = best as { x: number; z: number; heading: number; open: 1 | -1 };
+  const at = (across: number, along: number) => spotOn(x, z, heading, across * open, along);
+  const [px, pz] = SHELTERED.packs.map(([v, u]) => at(v, u)).filter((p, i, all) => i === all.length - 1 || (ground.isClear(p.x, p.z) && Math.hypot(p.x - you.x, p.z - you.z) > YOUR_ROOM)).map(p => [p.x, p.z])[0];
+  const seat = at(SHELTERED.seat.across, SHELTERED.seat.along), out = at(5, 0), to = fire ?? out;
+  return {
+    x, z, heading, open, packX: px, packZ: pz, packFacing: Math.atan2(to.x - px, to.z - pz),
+    seat: { x: seat.x, z: seat.z, facing: Math.atan2(seat.x - to.x, seat.z - to.z) },
+  };
+}
+
+const SEAT = { from:[1.7, 2, 2.4], room: 0.65, across: 0.35, step: 0.6 }; // metres: from the fire, from the bed, pack and you, half its length, and the most the ground may differ from the fire's
 
 // Facing the fire, or the bed if there's none, a little to one side of you.
 function findSeat(centre: Spot, you: Spot, bed: { x: number; z: number; heading: number }, pack: Spot, ground: CampGround): SeatSpot | null {

@@ -7,7 +7,7 @@
 // followed you always will. No DOM or Three.js.
 
 import { randomFrom } from './landmarks';
-import type { NationId } from './peoples';
+import { NATIONS, type NationId } from './peoples';
 
 // A syllable is an onset, a vowel and a coda; blanks make them likelier to be left out.
 interface Sounds { onsets: string[]; vowels: string[]; codas: string[] }
@@ -15,7 +15,7 @@ interface Sounds { onsets: string[]; vowels: string[]; codas: string[] }
 export const SOUNDS: Record<NationId, Sounds> = {
   // Nearest the ancients' speech, as in the ruins' names.
   aurenni: { onsets: ['c', 'v', 's', 'm', 'r', 't', 'l', 'd', 'n', 'p', 'qu', 'st', ''], vowels: ['a', 'e', 'i', 'o', 'u', 'ae', 'ia', 'e'], codas: ['', '', '', 's', 'n', 'r', 'm', 'x', 'l'] },
-  // Clipped and hard, from the steppes the cavalry came out of.
+  // Clipped and hard, from the open country beyond the empire's cities.
   hargan: { onsets: ['t', 'g', 'k', 'br', 'dr', 'h', 'v', 'r', 'd', 'gr', 'tr', 'y', ''], vowels: ['a', 'o', 'u', 'e', 'y', 'aa'], codas: ['r', 'k', 'g', 'sk', 'rd', 'n', 'sh', 't', 'z', ''] },
   // Soft and running on, like the water.
   lethmari: { onsets: ['l', 'm', 'n', 's', 'p', 'w', 'th', 'r', 'y', '', ''], vowels: ['a', 'e', 'i', 'o', 'ay', 'ee', 'ou', 'a'], codas: ['', '', '', '', 'n', 'l', 'th', 'v', 'sh'] },
@@ -48,7 +48,10 @@ export function difficulty(english: string, line = ''): number {
   return randomFrom(`understood ${english.toLowerCase()} in ${line}`)();
 }
 
-export const understood = (english: string, fluency: number, line = '') => difficulty(english, line) < fluency;
+// Names are the same in every tongue, so you always catch them. Any new one said aloud needs adding.
+const NAMES = new Set<string>([...Object.values(NATIONS).map(n => n.name), 'Aurantine', 'Aurantines', 'Ormandros', 'Nicaphon', 'Thrayle', 'Yosk', 'Teval', 'Maerona', 'Luvessa', 'Dorvan', 'Duthen', 'Wethern', 'Grull', 'Dreel', 'Gant', 'Stobb', 'Selmari']);
+
+export const understood = (english: string, fluency: number, line = '') => NAMES.has(english) || difficulty(english, line) < fluency;
 
 // What's said, as you hear it with `fluency` (0 to 1): the words you know in
 // English, and runs of those you don't in the tongue, between underscores,

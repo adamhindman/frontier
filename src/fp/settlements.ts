@@ -3,7 +3,7 @@
 // a cell of its own grid, at the spot in that cell where it sits most
 // naturally, or there's none: better rarer than forced. Nations aren't kept
 // apart. Each cell's goes by what its land suits, and the nations whose land
-// it is take their chance: the Aurenni the uplands, the Hargan open country
+// it is take their chance: the Oranti the uplands, the Hargan open country
 // near a river, the Lethmari still water or a slow river, and the Brennoi deep
 // forest.
 //
@@ -57,7 +57,7 @@ export const GRIDS: Record<Size, Grid> = {
 const RIVER_VILLAGE: Grid = { ...GRIDS.village, out: 38, across: 54, deep: 14, deepWet: 0.2, back: 22 };
 export const waterGrid = (s: Site) => s.size === 'village' && s.river ? RIVER_VILLAGE : GRIDS[s.size];
 const KEEP_APART = 30; // tiles between a homestead's reach and a village's
-const UPLAND = 0.47;   // the lowest the Aurenni live, as elevation
+const UPLAND = 0.47;   // the lowest the Oranti live, as elevation
 const RIVER_NEAR = 45; // tiles a Hargan village may be from a river or lake
 const TRIES = 6;       // the likeliest spots each nation looks at closely
 const LETHMARI: Record<Size, number> = { village: 0.3, homestead: 0.5 }; // the share of cells where the Lethmari are looked for at all
@@ -87,7 +87,7 @@ function fitAt(terrain: SettleTerrain, x: number, y: number, reach: number, outs
 }
 
 // Where each nation on land would live, by the ground at the middle, and the share of the spot that's the right country.
-// The Aurenni, who live in the hills, are used to terracing them, and will dig a little deeper.
+// The Oranti, who live in the hills, are used to terracing them, and will dig a little deeper.
 const LAND: Record<Exclude<Nation, 'lethmari'>, { suits: (s: TerrainSample, b: Biome) => boolean; country: Biome[]; share: number; deeper?: number }> = {
   aurenni: { suits: (s, b) => s.elev >= UPLAND && b !== 'forest' && b !== 'swamp', country: ['hills', 'plains', 'desert'], share: 0.8, deeper: 1.3 },
   hargan:  { suits: (s, b) => b === 'plains' || b === 'desert', country: ['plains', 'desert'], share: 0.8 },

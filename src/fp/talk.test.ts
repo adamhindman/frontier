@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { randomFrom } from './landmarks';
+import { LORE, tale } from './lore';
 import { NATION_IDS } from './peoples';
 import { Relations } from './relations';
-import { greeting, titleOf } from './talk';
+import { greeting, titleOf, type Speaker } from './talk';
 import { LEARNED_FROM_EACH, SOUNDS, difficulty, speak, word, wordFor } from './tongues';
 
 describe('each tongue', () => {
@@ -81,8 +82,10 @@ describe('a greeting', () => {
   });
 
   it('is warm from those who like you, wary or hostile from those who don’t, and filled in for everyone', () => {
-    const rand = randomFrom('tones'), all = (regard: number, child: boolean) => new Set(Array.from({ length: 60 }, () =>
-      greeting({ role: 'someone', nation: 'brennoi', woman: false, child }, rand, regard).lines[0].replace(/“.*/, '')));
+    // Leaving out their people's own stories, which are told the same way whether they like you or not.
+    const stories = LORE.brennoi!.map(t => `“${t.line}”`), rand = randomFrom('tones');
+    const all = (regard: number, child: boolean) => new Set(Array.from({ length: 180 }, () =>
+      greeting({ role: 'someone', nation: 'brennoi', woman: false, child, fluency: 1 }, rand, regard).lines[0]).filter(l => !stories.some(s => l.includes(s))).map(l => l.replace(/“.*/, '')));
     const stranger = all(0, false), warm = all(0.6, false), wary = all(-0.2, false), hostile = all(-0.8, false);
     for (const set of [warm, wary, hostile]) for (const line of set) expect(stranger.has(line)).toBe(false);
     for (const line of wary) expect(hostile.has(line)).toBe(false);
@@ -90,12 +93,58 @@ describe('a greeting', () => {
     expect([...hostile].some(l => /spits|back on you|way out/.test(l))).toBe(true);
   });
 
+  it('is often one of their people’s own stories, from anyone grown who has nothing against you', () => {
+    const rand = randomFrom('stories'), lines = LORE.hargan!.map(t => t.line);
+    const share = (s: Partial<Speaker>, regard: number) => {
+      let told = 0;
+      for (let i = 0; i < 300; i++) {
+        const said = greeting({ role: 'someone', nation: 'hargan', woman: false, child: false, fluency: 1, ...s }, rand, regard).lines[0];
+        expect(said).toMatch(/^He [^{]*$/);
+        if (lines.some(l => said.includes(`“${l}”`))) told++;
+      }
+      return told / 300;
+    };
+    for (const regard of [0, 0.6]) {
+      expect(share({}, regard)).toBeGreaterThan(0.55);
+      expect(share({}, regard)).toBeLessThan(0.78);
+      for (const as of ['trader', 'chief', 'elder', 'hunter', 'keeper'] as const) {
+        expect(share({ as }, regard), as).toBeGreaterThan(0.2);
+        expect(share({ as }, regard), as).toBeLessThan(0.47);
+      }
+      expect(share({ child: true }, regard)).toBe(0);
+    }
+    for (const regard of [-0.2, -0.8]) expect(share({}, regard)).toBe(0);
+    expect(share({ nation: 'lethmari' }, 0)).toBe(0); // who tell their own, not the Hargan's
+  });
+
+  it('never tells the same story twice till you’ve heard them all, nor one only the other sex would tell', () => {
+    const rand = randomFrom('again');
+    for (const woman of [true, false]) {
+      const heard = new Set<string>(), theirs = LORE.hargan!.filter(t => t.by !== (woman ? 'man' : 'woman')).map(t => t.line);
+      for (let round = 0; round < 2; round++) {
+        const told = theirs.map(() => tale('hargan', woman, heard, rand));
+        expect(new Set(told)).toEqual(new Set(theirs));
+      }
+    }
+    for (const [nation, count] of [['hargan', 47], ['aurenni', 55], ['brennoi', 51], ['lethmari', 44]] as const) expect(new Set(LORE[nation].map(t => t.line)).size).toBe(count);
+  });
+
+  it('leaves the names of peoples as they are, however little you follow', () => {
+    expect(speak('hargan', 'The Oranti lie.', 0)).toMatch(/^_[A-Z][a-z]*_ Oranti _[a-z]+_\.$/);
+    expect(speak('hargan', 'That was Yosk.', 0)).toMatch(/^_[A-Z][a-z]* [a-z]+_ Yosk\.$/);
+    // Any capital in the middle of a sentence is a name, but these, and those in the names of plays.
+    const titles = new Set(['Emperor', 'Emperor’s', 'Hunter', 'Hunter’s', 'City', 'Great', 'Gathering', 'Slack', 'Water', ...'The Miller’s Three Weddings Ram Ladder'.split(' ')]);
+    for (const tales of Object.values(LORE)) for (const { line } of tales) for (const [, name] of line.matchAll(/[a-z,] ([A-Z][A-Za-z’]+)/g)) {
+      if (!titles.has(name)) expect(speak('lethmari', line, 0), line).toContain(name);
+    }
+  });
+
   it('names everyone sensibly', () => {
-    expect(titleOf({ role: 'the lampkeeper', nation: 'aurenni', woman: false, child: false, as: 'keeper' })).toBe('An Aurenni lampkeeper');
+    expect(titleOf({ role: 'the lampkeeper', nation: 'aurenni', woman: false, child: false, as: 'keeper' })).toBe('An Oranti lampkeeper');
     expect(titleOf({ role: 'someone going about', nation: 'brennoi', woman: true, child: false })).toBe('A Brennoi woman');
     expect(titleOf({ role: 'a child', nation: 'lethmari', woman: false, child: true })).toBe('A Lethmari boy');
     expect(titleOf({ role: 'the chief', nation: 'hargan', woman: false, child: false, as: 'chief' })).toBe('A Hargan chief');
-    expect(titleOf({ role: 'the elder', nation: 'aurenni', woman: true, child: false, as: 'elder' })).toBe('An Aurenni elder');
+    expect(titleOf({ role: 'the elder', nation: 'aurenni', woman: true, child: false, as: 'elder' })).toBe('An Oranti elder');
   });
 });
 

@@ -1,9 +1,9 @@
-// A Lethmari village, for village.html. Their forebears floated the empire's
-// timber down the rivers on great rafts, and got away on them with everyone they
-// could carry. Many rafts did, and a village grew wherever one fetched up,
-// against whatever of the empire's was at the water's edge: a fallen bridge, a
-// quay, or only a stone to tie up to. The street runs out over the lake from
-// there, or a little way out and along the river, the raft is their market and
+// A Lethmari village, for village.html. Their forebears carried the empire's
+// goods, by water and by land, and settled on the water little by little as it
+// failed. Their own legend is that each village stands where a raft fetched up.
+// Each is built out from whatever of the empire's was at the water's edge: a
+// fallen bridge, a quay, or only a stone to tie up to. The street runs out over
+// the lake from there, or a little way out and along the river, a great raft is their market and
 // kitchen, and the huts stand in the water along lanes off it.
 // Anything else goes by boat. Where everything is comes from lethmariPlan.ts,
 // and no two seeds give the same village; what it looks like is in

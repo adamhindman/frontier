@@ -112,7 +112,7 @@ export function canoe(b: Builder, x: number, z: number, long: number, hex: strin
   b.limb([[x, top(1) - 0.04, along(0.985)], [x, top(1) + 0.08, along(1) + 0.1], [x, top(1) + 0.24, along(1) + 0.16]], [0.07, 0.05, 0.035], WOOD, 6);
 }
 
-// ── Aurenni ───────────────────────────────────────────────────────────────────
+// ── Oranti ────────────────────────────────────────────────────────────────────
 // A whole house of the ancients, the best kept in the village and mended with thatch.
 function aurenni(b: Builder): Omit<Home, 'model'> {
   const STONES = OLD_STONES, WALL = OLD_BASE, PALE = OLD_PALE, CUT = '#6b665c';

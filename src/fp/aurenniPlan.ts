@@ -1,4 +1,4 @@
-// How one Aurenni village is laid out, worked out from its seed, with nothing
+// How one Oranti village is laid out, worked out from its seed, with nothing
 // drawn. Every village is camped in the paved middle of some ancient town: a
 // common fire and a long table, the chief's house up on the platform an old
 // temple stood on, houses in the corners of what's left, a lamp kept burning in
@@ -109,7 +109,7 @@ export function planAurenni(seed: string): AurenniPlan {
     if (typeof plan !== 'string') return plan;
     snags[plan] = (snags[plan] ?? 0) + 1;
   }
-  throw new Error(`No Aurenni village fits for seed ${seed}: ${JSON.stringify({ ...sort, snags })}`);
+  throw new Error(`No Oranti village fits for seed ${seed}: ${JSON.stringify({ ...sort, snags })}`);
 }
 
 interface Sort extends Pick<AurenniPlan, 'layout' | 'way' | 'holder'> { count: number } // count is of houses

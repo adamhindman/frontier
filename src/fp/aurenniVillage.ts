@@ -1,4 +1,4 @@
-// An Aurenni village, for village.html. They're the ancients' own descendants,
+// An Oranti village, for village.html. They're the ancients' own descendants,
 // too few now to build as their forebears did, living in the corners of what
 // those forebears left: a town long broken, its paving still underfoot. The
 // chief's house stands on the platform of an old temple, and every village keeps

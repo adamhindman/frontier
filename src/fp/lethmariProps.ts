@@ -31,8 +31,8 @@ export const COVERS = { sail: sail, thatch: thatched, cloths: cloths };
 export const ABOARD = { trader: [0.3, 6.8], keeper: [0.4, -6.9], cook: [0, 5.4], eating: [[-1.4, 1, true], [-2.8, 1, false], [-3.5, -1, true], [-1.9, -1, false]] as const };
 const MAST = 1, YARD = 4.8, AFT = -6.6;
 
-// The great raft their forebears floated the empire's timber down the rivers on,
-// and got away on with everyone they could carry: whole trunks side by side,
+// The great raft every village keeps, of the kind their forebears carried goods
+// on, and which their legend says each village began with: whole trunks side by side,
 // poles lashed across them, and a floor of split logs over those, the size of a
 // hall. The street is to its -x, and its table is shaded by `cover`.
 export function raft(b: Builder, cover: keyof typeof COVERS): Drawn {
@@ -101,7 +101,7 @@ export function raft(b: Builder, cover: keyof typeof COVERS): Drawn {
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 1.5; b.posed([Math.sin(a) * 2.75, deck + 1.0 + Math.cos(a) * 1.75, cz + 0.1], [0, 0, -a * 0.75], () => b.box(0, 0, 0, 0.58, 0.09, 4.2, i % 2 ? CORAL : '#c25c40', false)); }
   b.add(new THREE.BoxGeometry(3.1, 1.95, 0.06).translate(0, deck + 1.05, front - 0.1), '#e0a052', 0.05, 0.55);
   b.light([0, deck + 1.5, front + 0.1], 2.4, '#ffb35a');
-  for (let i = 0; i < 17; i++) { // one for everyone this raft carried
+  for (let i = 0; i < 17; i++) { // their history: people, places, events, even instructions, in patterns only elders can read
     const bx = -1.5 + i * 0.1875, gap = Math.abs(i - 8) < 2, many = gap ? 6 : 20 - (i * 7) % 5;
     for (let k = 0; k < many; k++) b.rock(bx, deck + 2.02 - k * 0.088, front + 0.02 + (i % 2) * 0.05, 0.034, 0.038, 0.034, GLASS[(i * 3 + Math.floor(k / 2) * 2 + k) % 5], 0, 0);
   }

@@ -1,7 +1,7 @@
 // How one Lethmari village is laid out, worked out from its seed, with nothing
 // drawn. Every village is built out over a lake from something of the empire's
 // at the water's edge: a street of planks on posts runs out to the chief's house
-// at its end, the raft that brought their forebears lies alongside as market,
+// at its end, a raft like those of their legend lies alongside as market,
 // kitchen and the keeping of the beads, and lanes run off to everyone's huts.
 // The hunter's rack is ashore, and boats go round outside it all. What changes
 // is the street's shape, what it starts from, what shades the raft's table, how

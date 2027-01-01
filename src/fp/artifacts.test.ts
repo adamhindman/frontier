@@ -49,7 +49,7 @@ describe('artifacts', () => {
   });
 
   it.each(ARTIFACT_IDS)('%s says which key uses it, if any', id => {
-    expect(ARTIFACTS[id].use.match(/^Press (\S+)/)?.[1]).toBe(ARTIFACTS[id].key);
+    expect(ARTIFACTS[id].use.match(/^Press `(\S+)`/)?.[1]).toBe(ARTIFACTS[id].key);
   });
 
   it.each(ARTIFACT_IDS)('%s has a price, and is drawn within its size', id => {

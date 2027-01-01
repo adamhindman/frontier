@@ -3,6 +3,7 @@
 // own tongue (tongues.ts), of which you follow as much as you've learned. No
 // DOM or Three.js.
 
+import { tale } from './lore';
 import { NATIONS, type NationId, type Role } from './peoples';
 import { saying } from './tongues';
 
@@ -81,19 +82,31 @@ export function toneOf(regard: number): Tone {
   return regard >= 0.35 ? 'warm' : regard >= -0.1 ? 'neutral' : regard >= -0.4 ? 'wary' : 'hostile';
 }
 
-// `regard` is how their people regard you (relations.ts), which sets their manner.
-export function greeting(s: Speaker, rand: () => number, regard = 0): Said {
+// How often someone grown who has nothing against you tells you something of
+// their people's (lore.ts) in place of a greeting: less if they have a part to play.
+const TELLS = { anyone: 2 / 3, role: 1 / 3 };
+// What they do as they tell it, which must suit a joke, a grudge or a sore tooth.
+const TELLING: Partial<Record<Role, string[]>> & { anyone: string[] } = {
+  anyone: ['{He} stops what {he}’s doing: “{say}”', '{He} gives you a long look, and says, “{say}”', '{He} nods to you: “{say}”', '{He} turns to you and says, “{say}”'],
+  chief: MANNER.chief, elder: MANNER.elder,
+};
+
+// `regard` is how their people regard you (relations.ts), which sets their
+// manner. `heard` is what you've been told of their lore, which this adds to.
+export function greeting(s: Speaker, rand: () => number, regard = 0, heard = new Set<string>()): Said {
   const kind = s.as ?? (s.child ? 'child' : 'anyone'), tone = toneOf(regard), age = s.child ? 'child' : 'grown';
-  const manners = tone === 'neutral' ? MANNER[kind] : TONED[tone][age];
+  const tells = !s.child && (tone === 'neutral' || tone === 'warm') && rand() < (s.as ? TELLS.role : TELLS.anyone);
+  const told = tells ? tale(s.nation, s.woman, heard, rand) : null;
+  const manners = told ? (s.as && TELLING[s.as]) || TELLING.anyone : tone === 'neutral' ? MANNER[kind] : TONED[tone][age];
   const manner = manners[Math.floor(rand() * manners.length)];
-  const said = saying(s.nation, tone === 'neutral' ? SAYS[kind] : SAYS_TONED[tone][age], s.fluency ?? 0, rand);
+  const said = saying(s.nation, told ? [told] : tone === 'neutral' ? SAYS[kind] : SAYS_TONED[tone][age], s.fluency ?? 0, rand);
   const he = s.woman ? 'she' : 'he', his = s.woman ? 'her' : 'his';
   const line = manner.replace(/\{He\}/g, he[0].toUpperCase() + he.slice(1)).replace(/\{he\}/g, he).replace(/\{his\}/g, his)
     .replace('{say}', () => said);
   return { title: titleOf(s), lines: [line] };
 }
 
-// "A Hargan trader", "An Aurenni lampkeeper", "A Brennoi woman".
+// "A Hargan trader", "An Oranti lampkeeper", "A Brennoi woman".
 export function titleOf(s: Speaker): string {
   const noun = s.as === 'keeper' ? s.role.replace(/^(the|a|an) /, '') : s.as ?? (s.child ? (s.woman ? 'girl' : 'boy') : s.woman ? 'woman' : 'man');
   const name = NATIONS[s.nation].name;

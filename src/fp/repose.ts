@@ -5,6 +5,7 @@
 const LIE_DOWN = 2.6, GET_UP = 1.7, GET_UP_FAST = 0.7; // seconds
 const CLOSE = 1.4, OPEN = 1.1;
 const GLIDE = 1.6;       // getting over to the bed
+const NEARLY = 0.2;      // the share of the walk there left when you begin to lie down, if you walk there first
 const EYES_FIRST = 0.4;  // eyes must be this far open before you get up
 
 // Worn out, your eyes keep falling shut by themselves, more often and for
@@ -21,6 +22,7 @@ export class Repose {
   private lying = 0;
   private shut = 0;
   private toBed = 0;
+  private walk = 0;
   private inBed = false;
   private nod = 0;                 // 0 open to 1 shut, when nodding off
   private nodTime = -1;            // seconds into the present nod, or -1 between them
@@ -48,8 +50,10 @@ export class Repose {
   }
 
   // You start to rest, in your bed or where you are.
-  start(inBed: boolean) {
+  // walk: seconds to get to the bedside before you lie down, if you can't do both at once.
+  start(inBed: boolean, walk = 0) {
     this.inBed = inBed;
+    this.walk = walk;
     if (inBed) this.toBed = 1;
   }
 
@@ -62,9 +66,9 @@ export class Repose {
 
   // hurry: you're trying to walk off.
   update(dt: number, resting: boolean, hurry: boolean) {
-    this.toBed = Math.max(0, this.toBed - dt / GLIDE);
+    this.toBed = Math.max(0, this.toBed - dt / (this.walk || GLIDE));
     if (resting) {
-      if (this.inBed) this.lying = Math.min(1, this.lying + dt / LIE_DOWN);
+      if (this.inBed && (!this.walk || this.toBed < NEARLY)) this.lying = Math.min(1, this.lying + dt / LIE_DOWN);
       if (!this.isSettling(resting)) this.shut = Math.min(1, this.shut + dt / CLOSE);
     } else {
       this.shut = Math.max(0, this.shut - dt / OPEN);

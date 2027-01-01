@@ -12,6 +12,7 @@ import { ITEMS, type Inventory } from './inventory';
 import { UNREAD, type Journey } from './journey';
 import { type Sketch } from './sketch';
 import { type SketchMap } from './mapView';
+import { prose } from './prose';
 import { type Renown } from './renown';
 import type { Relations } from './relations';
 import { standing } from './reputation';
@@ -94,7 +95,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     };
   };
   const camp = button('C', 'build_campfire');
-  const survey = button('V', 'survey'), build = button('B', 'build_canoe', 'build_rack', 'build_trap');
+  const survey = button('V', 'survey'), build = button('B', 'build_canoe', 'build_rack', 'build_trap', 'build_shelter', 'pitch_tent');
   for (const [id, code] of [['journal-button', 'KeyQ'], ['map-button', 'KeyM'], ['compass-button', 'KeyN'], ['counter', 'KeyT'], ['pack-button', 'KeyI'], ['rifle-button', 'Digit1'], ['crouch-button', 'KeyX']]) {
     $(id).addEventListener('mousedown', e => e.preventDefault());
     $(id).addEventListener('click', () => controls.act(code));
@@ -260,7 +261,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     // Rebuilt only when something changed.
     const worn = inventory.worn.map(({ item, name }) => ({ name, condition: workshop.condition(item as ProjectId) ?? '' })), contents =inventory.contents.filter(({ item }) => !(item in ARTIFACTS));
     const artifacts = ARTIFACT_IDS.filter(id => inventory.has(id)).map(id => ({ id, use: artifactUse(id) }));
-    const shows = JSON.stringify([contents, worn, artifacts]);
+    const tent = workshop.condition('tent'), shows = JSON.stringify([contents, worn, artifacts, tent]);
     if (shows === packShows) return;
     packShows = shows;
     $('artifacts').replaceChildren(...artifacts.map(({ id, use }) => {
@@ -279,8 +280,8 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       return el;
     };
     const wearing = worn.map(({ name, condition }) => row(name, condition));
-    // You only ever have the one rifle, so it goes uncounted.
-    const carrying = contents.map(({ item, name, count }) => row(name, item === 'rifle' ? '' : `${count}`));
+    // You only ever have the one rifle and tent, so they go uncounted.
+    const carrying = contents.map(({ item, name, count }) => row(name, item === 'rifle' ? '' : item === 'tent' ? tent ?? '' : `${count}`));
     $('gear').replaceChildren(...(worn.length ? [heading('Worn'), ...wearing, heading('Carried')] : []), ...carrying);
   }
 
@@ -304,7 +305,7 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
     el.style.width = '';
     const range = document.createRange(), widths = [...el.children].map(c => { range.selectNodeContents(c); return range.getBoundingClientRect().width; });
     const { paddingLeft, paddingRight } = getComputedStyle(el);
-    el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + 1}px`;
+    el.style.width = `${Math.ceil(Math.max(...widths) + parseFloat(paddingLeft) + parseFloat(paddingRight)) + el.offsetWidth - el.clientWidth + 1}px`; // with its rim
     setNoticeAside(false);
     el.getAnimations().forEach(a => a.cancel());
     const showing = el.animate([
@@ -339,11 +340,11 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
 
     // Something bigger, in a box at the top of the screen that comes and goes
     // by itself while you carry on. stay: seconds before it starts to fade.
-    // In lines, words between underscores are a people's tongue, in italics (tongues.ts `speak`).
+    // Lines may have a people's tongue and keys marked in them (prose.ts).
     announce(title: string, lines: string[], stay = 5) {
       const line = (text: string) => {
         const p = document.createElement('p');
-        p.append(...text.split('_').map((part, i) => i % 2 ? Object.assign(document.createElement('em'), { textContent: part }) : part));
+        p.append(...prose(text));
         return p;
       };
       showNotice([Object.assign(document.createElement('h2'), { textContent: title }), ...lines.map(line)], stay);
@@ -424,10 +425,12 @@ export function createHud(expedition: Expedition, journey: Journey, controls: Hu
       camp(expedition.canRelight(s.x, s.y) ? 'Light fire' : 'Make camp', grounded ?? expedition.campRefusal(s.x, s.y));
       survey('Survey', grounded ?? expedition.surveyRefusal());
       const option = expedition.canoeOption(s.x, s.y);
-      // With nothing to go on with, it's a canoe, a smoking rack or a trap, or setting one, whichever you can.
-      const resuming = option === 'build' && expedition.unfinishedRack(s.x, s.y) !== null;
-      const cant = resuming ? expedition.rackRefusal(s.x, s.y) : expedition.canoeRefusal(s.x, s.y);
-      const other = option === 'build' && (inventory.has('trap') || !expedition.rackRefusal(s.x, s.y) || !expedition.trapRefusal(s.x, s.y, 0));
+      // With nothing to go on with, it's a canoe, a shelter, a smoking rack or a trap, or setting one, whichever you can.
+      const rack = option === 'build' && expedition.unfinishedRack(s.x, s.y) !== null, leanTo = option === 'build' && expedition.unfinishedLeanTo(s.x, s.y) !== null;
+      const resuming = rack || leanTo;
+      const cant = rack ? expedition.rackRefusal(s.x, s.y) : leanTo ? expedition.leanToRefusal(s.x, s.y) : expedition.canoeRefusal(s.x, s.y);
+      const other = option === 'build' && (inventory.has('trap') || !expedition.rackRefusal(s.x, s.y) || !expedition.trapRefusal(s.x, s.y, 0)
+        || !expedition.leanToRefusal(s.x, s.y) || (inventory.has('tent') && !expedition.tentRefusal(s.x, s.y)));
       build(resuming ? 'Keep building' : CANOE_LABELS[option], grounded ?? (!resuming && other ? null : cant));
       for (const [code, el] of buttons) el.hidden = s.lacks(code);
       $('hud').style.setProperty('--under-menu', `${$('menu').offsetHeight + 10}px`); // the panels open below it, on one row or two

@@ -545,10 +545,11 @@ describe('Expedition', () => {
 
     it('clothes see you through a winter’s night as long as you mend them when they want it, but not worn out', () => {
       const nearlyDue = (id: ProjectId) => { const p = PROJECTS[id]; return 'patches' in p ? 0.99 / p.patches : 0; };
-      const woke = night(WINTER, plains, CLOTHES, 100, nearlyDue);
+      // Going to bed a little cold, as you mostly do.
+      const woke = night(WINTER, plains, CLOTHES, 80, nearlyDue);
       expect(woke.said).toBe('');
       expect(woke.hour).toBeCloseTo(6, 0);
-      expect(night(WINTER, plains, CLOTHES, 100, () => 1).said).toMatch(/fire isn’t enough/);
+      expect(night(WINTER, plains, CLOTHES, 80, () => 1).said).toMatch(/fire isn’t enough/);
     });
 
     it('snow country in winter wants both, when you come in from a cold day', () => {
@@ -568,6 +569,47 @@ describe('Expedition', () => {
       };
       expect(after([])).toBeLessThan(50);
       expect(after(CLOTHES)).toBeGreaterThan(65);
+    });
+
+    describe('when it’s too late to save the game', () => {
+      const freezing = (health: number) => {
+        const e = create(10); // by day: soaked on a winter’s night, even a fire may not save you
+        e.stats.daysTraveled += WINTER;
+        e.insulation = asleep => insulation(i => (CLOTHES as readonly Item[]).includes(i), asleep);
+        Object.assign(e.stats, { health, warmth: 0, wetPenalty: 30 });
+        return e;
+      };
+
+      it('is once you’re nearly dead of cold, but not by a fire, nor only for being badly hurt', () => {
+        const e = freezing(5), { stats } = e, before = { ...stats };
+        expect(e.isPastSaving(plains.x, plains.y)).toBe(true);
+        expect(stats).toEqual(before); // only looking ahead
+        e.fires.push({ x: plains.x + 0.4, y: plains.y, litDays: 0, burnDays: 1 });
+        expect(e.isPastSaving(plains.x, plains.y)).toBe(false);
+        const hurt = create();
+        hurt.stats.health = 5;
+        expect(hurt.isPastSaving(plains.x, plains.y)).toBe(false);
+      });
+
+      it('leaves time, in the last game that can be saved, to light a fire and live', () => {
+        const e = freezing(100);
+        run(e, plains, SECONDS_PER_DAY, () => e.isPastSaving(plains.x, plains.y));
+        expect(e.dead).toBe(false);
+        run(e, plains, 20); // the save may be this old, or you may take this long to think of it
+        expect(camp(e, plains)).toBeNull();
+        run(e, plains, 120, () => !e.action);
+        run(e, plains, SECONDS_PER_DAY / 24);
+        expect(e.isByFire(plains.x, plains.y)).toBe(true);
+        expect(e.dead).toBe(false);
+        expect(e.isPastSaving(plains.x, plains.y)).toBe(false);
+      });
+
+      it('gives you a chance in a game that was saved too late', () => {
+        const e = freezing(5);
+        e.stats.wetPenalty = 100;
+        e.reprieve();
+        expect(e.isPastSaving(plains.x, plains.y)).toBe(false);
+      });
     });
   });
 

@@ -11,7 +11,7 @@ import { Builder, SEASON, type Model, type Point } from './modelBuilder';
 import { turn } from './solids';
 import { drawTree, type SpeciesId } from './trees';
 
-export const TILES = ['#8f4e3b', '#84452f', '#9a5a44', '#7a4433', '#955339']; // the Aurenni's red tiles, long out in the weather
+export const TILES = ['#8f4e3b', '#84452f', '#9a5a44', '#7a4433', '#955339']; // the Oranti's red tiles, long out in the weather
 export const TIMBER = '#5d4a36';
 export const BRONZE = '#8a6b3c', VERDIGRIS = '#71917f', VERDIGRIS_DARK = '#52695c', IRON = '#3b3835', COPPER = '#9c5f3c';
 export const LEAVES = ['#4f6a34', '#5c7a3a', '#456030', '#6b8542'];

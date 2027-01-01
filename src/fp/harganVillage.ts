@@ -1,5 +1,6 @@
-// A Hargan village, for village.html. Their forebears were the cavalry that
-// broke the empire, and they still camp as cavalry did: carts drawn up in order,
+// A Hargan village, for village.html. Their forebears were the horsemen who
+// fought the empire: its invaders, or its heirs, depending on who you ask
+// (peoples.ts). They still camp as cavalry did: carts drawn up in order,
 // a riding way through the middle, the chief's hall at its head and the common
 // fire before it, and riders going round outside. All of it is on wheels, and
 // the grass grows back when they go. Where everything is comes from

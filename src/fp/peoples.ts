@@ -1,8 +1,10 @@
-// The nations who live on the continent now: mostly descendants of the
-// ancients, mixed with the armies that broke the empire. Names are still
-// provisional. No nation has a complexion: any person in any of them can have
-// any in SKINS, since the empire was wide and its invaders came from
-// everywhere. You tell nations apart by their clothes and houses.
+// The nations who live on the continent now: descendants of the ancients, of
+// the horsemen who fought them, and mostly of both. Who those horsemen were is
+// disputed: invaders and bandits, to the Oranti above all; to the Hargan, a
+// people the empire drove out to its edges, and its heirs. Neither is the
+// plain truth. Names are still provisional. No nation has a complexion: any person in any
+// of them can have any in SKINS, since the empire was wide and its people came
+// from everywhere. You tell nations apart by their clothes and houses.
 
 export interface Nation {
   name: string;
@@ -14,18 +16,18 @@ export interface Nation {
 }
 
 export const NATIONS = {
-  aurenni: {
-    name: 'Aurenni', land: 'hills', descent: 'mostly the ancients',
+  aurenni: { // what they were first called: saved games, URLs and the code know them by it, but nothing on screen may
+    name: 'Oranti', land: 'hills', descent: 'mostly the ancients',
     men: ['Cassian', 'Maurin', 'Domnel'], women: ['Ioveta', 'Serenna', 'Calda'],
     villages: ['Aurovessa', 'Calidon Vey', 'Serrapont'],
   },
   hargan: {
-    name: 'Hargan', land: 'open plains', descent: 'mostly the invaders’ cavalry',
+    name: 'Hargan', land: 'open plains', descent: 'the horsemen who fought the empire (its invaders or its heirs, depending on who you ask), and citizens who joined them',
     men: ['Tolgar', 'Brusk', 'Ordrun'], women: ['Heska', 'Yrsel', 'Dagna'],
     villages: ['Hargath', 'Tol Varresh', 'Ordrumar'],
   },
   lethmari: {
-    name: 'Lethmari', land: 'rivers, lakes and the coast', descent: 'the empire’s raftsmen, and everyone they carried',
+    name: 'Lethmari', land: 'rivers, lakes and the coast', descent: 'the empire’s merchants and carriers, who settled on the water little by little as it failed',
     men: ['Maro', 'Pell', 'Istan'], women: ['Sanniv', 'Lirra', 'Omeya'],
     villages: ['Lethmar', 'Sannoway', 'Pellamere'],
   },

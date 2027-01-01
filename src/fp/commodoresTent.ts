@@ -38,7 +38,7 @@ export const THINGS: Thing[] = [
   { id: 'desk', label: 'Look at the desk', box: [-4.25, 0.9, -0.55, 1, 0.8, 1.5], lines: ['Letters home, three drafts of the same one. “My dear Honoria, you will hardly credit it, but…”'] },
   { id: 'chest', label: 'Look at the chests', box: [4.15, 0.55, -0.5, 1.1, 1.1, 2.1], lines: ['Beads, mirrors, knives and bolts of cloth: gifts for the people of the country.', 'The next chest down is full of flags.'] },
   { id: 'sword', label: 'Look at the hat and sword', box: [3.35, 1.1, -2.9, 0.8, 2, 0.7], lines: ['A cocked hat, and a sword with a gold hilt.'] },
-  { id: 'books', label: 'Look at the books', box: [-3.45, 0.8, -2.95, 1.6, 1.6, 0.7], lines: ['Histories of the Aurenni, mostly written by people who had read other histories of the Aurenni.'] },
+  { id: 'books', label: 'Look at the books', box: [-3.45, 0.8, -2.95, 1.6, 1.6, 0.7], lines: ['Histories of the Aurantines, mostly written by people who had read other histories of the Aurantines.'] },
 ];
 
 /** What there is to say of some of them in the camp at the City, instead. */
@@ -56,7 +56,7 @@ export interface Gear { id: GearId; label: string; title: string; lines: string[
 export const GEAR: Gear[] = [
   {
     id: 'journal', label: 'Take the journal', title: 'Your journal', box: [0.02, TOP + 0.05, 0.18, 0.36, 0.16, 0.42], keys: ['KeyQ', 'KeyM', 'KeyT'],
-    lines: ['Press Q to open it. The traveler’s directions to the first ruins are copied inside, and it keeps what you learn on the way.', 'M opens your map, which fills in as you go.'],
+    lines: ['Press `Q` to open it. The traveler’s directions to the first ruins are copied inside, and it keeps what you learn on the way.', '`M` opens your map, which fills in as you go.'],
     draw(b) {
       b.posed([0.02, TOP, 0.18], [0, Math.PI + 0.2, 0], () => {
         b.box(0, 0, 0, 0.24, 0.012, 0.32, LEATHER, false).box(0.004, 0.012, 0, 0.225, 0.035, 0.305, PAPER, false).box(0, 0.047, 0, 0.24, 0.012, 0.32, LEATHER, false);
@@ -66,7 +66,7 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'spyglass', label: 'Take the spyglass', title: 'Your spyglass', box: [0.47, TOP + 0.05, 0.18, 0.34, 0.16, 0.5], keys: ['KeyV'],
-    lines: ['Press V to look through it, and V again to put it down. Scroll to look closer. Click to mark a spot with a pin.', 'From high ground it shows you ruins, landmarks and villages far off, and they count towards your renown.'],
+    lines: ['Press `V` to look through it, and `V` again to put it down. Scroll to look closer. Click to mark a spot with a pin.', 'From high ground it shows you ruins, landmarks and villages far off, and they count towards your renown.'],
     draw(b) {
       b.posed([0.47, TOP + 0.036, 0.18], [-Math.PI / 2, 0, 0.35], () => {
         b.limb([[0, -0.24, 0], [0, 0, 0]], [0.036, 0.036], LEATHER, 12).limb([[0, 0, 0], [0, 0.13, 0]], [0.028, 0.028], GOLD, 12).limb([[0, 0.13, 0], [0, 0.23, 0]], [0.021, 0.021], GOLD, 12);
@@ -76,7 +76,7 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'ax', label: 'Take the ax', title: 'Your ax', box: [0.93, TOP + 0.05, 0.18, 0.36, 0.16, 0.7], keys: ['KeyC', 'KeyB'],
-    lines: ['Press C to make camp. With trees nearby you’ll cut wood for a fire. Click your bedroll to sleep.', 'Press B near trees to build a canoe, for rivers and lakes too deep to wade, or a rack for smoking meat.'],
+    lines: ['Press `C` to make camp. With trees nearby you’ll cut wood for a fire. Click your bedroll to sleep.', 'Press `B` in camp to build a lean-to, or near trees to build a canoe, for rivers and lakes too deep to wade, or a rack for smoking meat.'],
     draw(b) {
       b.posed([0.93, TOP + 0.02, 0.18], [Math.PI / 2, 0, -0.25], () => {
         b.limb([[0, -0.32, 0], [0.012, -0.05, 0], [0, 0.32, 0]], [0.02, 0.016, 0.018], '#a57c4d', 7);
@@ -88,7 +88,7 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'compass', label: 'Take the compass', title: 'Your compass', box: [1.34, TOP + 0.08, 0.2, 0.26, 0.2, 0.32], keys: ['KeyN'],
-    lines: ['Press N to take it out, and N again to put it away. The red end of the needle points north, and the mark at the top is the way you’re facing.'],
+    lines: ['Press `N` to take it out, and `N` again to put it away. The red end of the needle points north, and the mark at the top is the way you’re facing.'],
     draw(b, north) {
       b.posed([1.34, TOP, 0.18], [0, 0.15, 0], () => {
         b.drum(0, 0, 0, 0.074, 0.08, 0.026, GOLD, 24).drum(0, 0.026, 0, 0.08, 0.076, 0.005, '#e0bd62', 24).drum(0, 0.031, 0, 0.069, 0.069, 0.001, CREAM, 24);
@@ -105,12 +105,12 @@ export const GEAR: Gear[] = [
   },
   {
     id: 'backpack', label: 'Take the backpack', title: 'Your pack', box: [1.3, 0.48, -0.54, 0.64, 0.86, 0.5], keys: ['KeyI', 'KeyE', 'KeyG'],
-    lines: ['Press I to see what you’re carrying. There’s a bedroll, and enough cooked meat for a day or two.', 'Press E to eat. After that, you’ll have to hunt. Meat goes bad: raw, it keeps two days, cooked, four, and smoked, a month.'],
+    lines: ['Press `I` to see what you’re carrying. There’s a bedroll, and enough cooked meat for a day or two.', 'Press `E` to eat. After that, you’ll have to hunt. Meat goes bad: raw, it keeps two days, cooked, four, and smoked, a month.'],
     draw(b) { b.posed([1.3, 0.055, -0.56], [0, Math.PI + 0.3, 0], () => drawPackWithBedroll(b)); }, // on the rug, on your side of the table
   },
   {
     id: 'rifle', label: 'Take the rifle', title: 'Your flintlock rifle', box: [1.9, 0.78, 0, 0.5, 1.5, 0.3], keys: ['Digit1'],
-    lines: ['Press 1 to take it out or put it away. Right-click to aim, then click to fire. It’s slow to load, so make it count. Aim high at anything far off.', 'Click what you’ve killed to harvest it for meat and pelts. X crouches, for creeping up on things.'],
+    lines: ['Press `1` to take it out or put it away. Right-click to aim, then click to fire. It’s slow to load, so make it count. Aim high at anything far off.', 'Click what you’ve killed to harvest it for meat and pelts. `X` crouches, for creeping up on things.'],
     draw(b) { b.posed([1.863, 0.85, 0], [0, 0, 0.28], () => musket(b)); }, // its butt on the rug, leaning on the edge of the table's end
   },
 ];
@@ -119,7 +119,7 @@ export const GEAR: Gear[] = [
 export const GIFTS: (Gear & { id: 'goods' })[] = [
   {
     id: 'goods', label: 'Take the trade goods', title: 'Trade goods', box: [1.28, TOP + 0.09, 0.15, 0.6, 0.24, 0.5], keys: [],
-    lines: ['Beads, mirrors and cloth, for the people of the country. There won’t be any more.', 'Face a chief or a homestead’s elder and press G to give them a piece. Traders will take them too, for whatever else you’re short of.'],
+    lines: ['Beads, mirrors and cloth, for the people of the country. There won’t be any more.', 'Face a chief or a homestead’s elder and press `G` to give them a piece. Traders will take them too, for whatever else you’re short of.'],
     draw(b) {
       [CRIMSON, '#2d4c70', '#c98a2e'].forEach((hex, i) => b.box(1.38, TOP + i * 0.05, 0.16, 0.3 - i * 0.02, 0.048, 0.24, hex, false)); // folded cloth
       b.limb([[1.14, TOP + 0.008, 0.18], [1.12, TOP + 0.008, 0.1]], [0.009, 0.011], GOLD, 6); // a hand mirror, face up
